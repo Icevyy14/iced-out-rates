@@ -3845,6 +3845,25 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-sg-sum-check{display:flex;align-items:center;gap:6px;min-width:0;white-space:normal;line-height:1.2;overflow-wrap:anywhere;font-size:var(--sc-fs-label);font-weight:700;color:var(--c-amber, var(--sc-check));}
   #tab-scanner .sc-sg-sum-check::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;}
   #tab-scanner .sc-sg-sum-check[hidden]{display:none;}
+  /* "3 pricing" (1.14.2): slabs read and still being looked up, next to the header's figure */
+  #tab-scanner .sc-sg-sum-pricing{display:inline-flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;font-size:var(--sc-fs-label);font-weight:700;color:var(--c-dim, var(--sc-muted));}
+  #tab-scanner .sc-sg-sum-pricing::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;animation:sc-sg-breathe .9s ease-in-out infinite alternate;}
+  #tab-scanner .sc-sg-sum-pricing[hidden]{display:none;}
+  /* a slab row still being priced, and one whose lookup failed (red Retry: a tap prices it again) */
+  #tab-scanner .sc-sg-slabrow.sc-sg-pending .sc-sg-name{color:var(--c-dim, var(--sc-muted));}
+  #tab-scanner .sc-sg-pricing{display:inline-flex;align-items:center;gap:6px;min-height:28px;margin-top:4px;padding:0 11px;border-radius:999px;font-size:var(--sc-fs-label);font-weight:700;
+    background:color-mix(in srgb, var(--c-dim, var(--sc-muted)) 14%, transparent);color:var(--c-dim, var(--sc-muted));}
+  #tab-scanner .sc-sg-pricing::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;animation:sc-sg-breathe .9s ease-in-out infinite alternate;}
+  #tab-scanner button.sc-sg-retry{display:inline-flex;align-items:center;gap:6px;min-height:30px;margin-top:4px;padding:0 13px;border:0;border-radius:999px;font:inherit;font-size:var(--sc-fs-label);font-weight:800;cursor:pointer;
+    background:color-mix(in srgb, var(--c-red, var(--sc-err-ink)) 16%, transparent);color:var(--c-red, var(--sc-err-ink));-webkit-tap-highlight-color:transparent;}
+  #tab-scanner .sc-sg-slabrow.sc-sg-failed .sc-sg-sub{color:var(--c-red, var(--sc-err-ink));}
+  /* app 1.14.2: the zoom chip (Classic's 1x / 2x / 3x), at the right of the hint row; a tap steps the app's camera */
+  #tab-scanner .sc-sg-zoom{position:absolute;right:0;bottom:12px;width:40px;height:40px;font:inherit;font-size:13px;font-weight:800;letter-spacing:-.01em;
+    box-shadow:inset 0 0 0 1px var(--sc-line);-webkit-tap-highlight-color:transparent;}
+  #tab-scanner .sc-sg-zoom::before{content:none;} /* words, not an icon */
+  #tab-scanner .sc-sg-zoom[hidden]{display:none;}
+  /* "Barcode found, hold steady" (1.14.2): the hint pill turns teal while the app's camera sees a barcode */
+  #tab-scanner .sc-sg-hint.sc-sg-hint-seen{background:color-mix(in srgb, var(--sc-teal) 90%, transparent);color:var(--sc-ink);box-shadow:inset 0 0 0 1px var(--sc-teal-chip);}
   /* the amber line is a button: a tap goes to the next card that needs a look */
   #tab-scanner button.sc-sg-sum-check{padding:2px 0;margin:0;border:0;background:none;font:inherit;font-size:var(--sc-fs-label);font-weight:700;color:var(--c-amber, var(--sc-check));cursor:pointer;text-align:left;-webkit-tap-highlight-color:transparent;}
   #tab-scanner button.sc-sg-sum-check::after{content:"";flex:none;width:12px;height:12px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat;}
@@ -4077,6 +4096,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     <div class="sc-sg-cam-wait" id="sc-sg-cam-wait" role="status" hidden><span class="sc-sg-spin" aria-hidden="true"></span><span>Starting the camera…</span></div>
     <div class="sc-sg-guide" id="sc-sg-guide" aria-hidden="true"></div>
     <svg class="sc-vf-marks sc-sg-marks" id="sc-sg-marks" aria-hidden="true"></svg>
+    <div class="sc-vf-flash sc-sg-tick" id="sc-sg-tick" aria-hidden="true" hidden></div>
     <div class="sc-sg-cam-off" id="sc-sg-cam-off"><p class="sc-sg-cam-off-text" id="sc-sg-cam-text">Camera off</p></div>
     <button type="button" class="sc-vf-round" id="sc-sg-type-open" aria-label="Type a card" title="Type a card" aria-controls="sc-sg-find" aria-expanded="false"></button>
     <button type="button" class="sc-vf-round" id="sc-sg-cam-on" aria-label="Turn camera on" title="Turn camera on"></button>
@@ -4084,6 +4104,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     <span class="sc-vf-hint sc-sg-matching" id="sc-sg-matching" role="status" hidden></span>
     <div class="sc-sg-bottom" id="sc-sg-bottom">
       <div class="sc-vf-hint sc-sg-hint" id="sc-sg-hint" role="status">Tap the camera to scan cards</div>
+      <button type="button" class="sc-vf-round sc-sg-zoom" id="sc-sg-zoom" aria-label="Zoom" title="Zoom" hidden>2x</button>
     </div>
   </div>
 
@@ -4101,6 +4122,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
         <div class="sc-sg-sum-row">
           <div class="sc-sg-sum-val sc-blank" id="sc-sg-pay">-</div>
           <button type="button" class="sc-sg-sum-check" id="sc-sg-sum-check" hidden></button>
+          <span class="sc-sg-sum-pricing" id="sc-sg-sum-pricing" role="status" hidden></span>
         </div>
       </div>
       <button type="button" class="sc-sg-review-btn" id="sc-sg-review-open" disabled>Review 0</button>
@@ -11561,13 +11583,23 @@ window.ViewPrefs = {
 // (surfaceStateOf), 'penguintap' {id, took: 'slab' | 'none'} (tapAnswerOf), 'penguinphoto' {id, took: 'photo' | 'slab' | 'none', jpeg,
 // width, height, reason} (photoAnswerOf). A cert the native camera reads still comes back through window.penguinScan(raw, format), the
 // same path the old panel used. Nothing in this paragraph is ever sent to an app older than version 6 (they keep the page's own camera).
+// "Barcode seen" (app 1.14.2, no new bridge version: Josh 11/28, "hard to tell if it can see the barcode"): while the app's camera has a
+// cert-shaped code in view it fires 'penguinseen' {state: 'seen' | 'readable' | 'taken' | 'none'} a few times a second (5 to 10). The page
+// says "Barcode found, hold steady" on the hint while 'seen' / 'readable' keep coming (seenStateOf; SEEN_HOLD_MS after the last one), drops
+// it on 'none' or 'taken', and shows the green tick on a take. An app that never fires it (1.14 before 1.14.2) leaves the page as it was:
+// the hint never changes and no tick shows.
+// Zoom (app 1.14.2, no new bridge version): an app that can zoom lists its zoom button's steps in 'penguinsurface' (zoomSteps, e.g. [1, 2, 3];
+// more than one step = the page shows its zoom button), the zoom it comes back to (baseZoom) and whether it pinches the camera itself
+// (nativePinch: Android watches two fingers on the camera box; iOS's camera takes no touches, so the page sends the pinch). The page sends
+// {type: 'setScanZoom', step: 'next'} (the button: 1x, 2x, 3x round, kept on the phone) or {type: 'setScanZoom', zoom, final, save} (a pinch:
+// final false while the fingers move; where it ends is the zoom to come back to). Never sent to an app that listed no steps (1.14 before 1.14.2).
 // The page's text reader (CARD_FROM_VERSION 5 in singles-pane.html) also needs bridge.cardSupported(), which this bridge never has.
 //
 // Pure (embedded whole into the page by rates-portal/build-portal.js): the window is handed in.
 'use strict';
 
 var MESSAGE_TYPES = ['openScanner', 'closeScanner', 'haptic', 'saveFile', 'copyText', 'setSheet', 'setTheme', 'showScanner', 'hideScanner', 'setCamera',
-  'setScanSurface', 'setScanPurpose', 'setScanCamera', 'setScanTorch', 'scanTap', 'takePhoto', 'openAppSettings'];
+  'setScanSurface', 'setScanPurpose', 'setScanCamera', 'setScanTorch', 'setScanZoom', 'scanTap', 'takePhoto', 'openAppSettings'];
 var SHEET_STOPS = ['down', 'mid', 'up'];
 var SHEETS_FROM_VERSION = 2;
 var THEMES_FROM_VERSION = 3;
@@ -11578,6 +11610,11 @@ var SCAN_PURPOSES = ['auto', 'slab', 'raw'];
 var SURFACE_REASONS = ['page', 'denied', 'failed', 'background', 'show', 'panel'];
 var PHOTO_TOOK = ['photo', 'slab', 'none'];
 var TAP_TOOK = ['slab', 'none'];
+var SEEN_STATES = ['seen', 'readable', 'taken', 'none'];
+/** The largest zoom the page ever asks for (the app keeps it inside what its camera can do as well). */
+var ZOOM_LARGEST = 20;
+/** A 'seen' / 'readable' this long ago still counts as seen: the app sends 5 to 10 a second, so one late frame never flickers the hint. */
+var SEEN_HOLD_MS = 450;
 var MAX_WIRE_ID = 2147483647;
 var HEX_COLOUR = /^#[0-9A-Fa-f]{6}$/;
 var THEME_ID = /^[a-z]{1,24}$/;
@@ -11636,6 +11673,13 @@ function createNativeBridge(win) {
     setScanCamera: function (on) { return on === true || on === false ? surfacePost('setScanCamera', { on: on }) : false; },
     /** The surface's flashlight on or off (a real boolean). */
     setScanTorch: function (on) { return on === true || on === false ? surfacePost('setScanTorch', { on: on }) : false; },
+    /** The zoom button (app 1.14.2): the next of the app's steps (1x, 2x, 3x round), kept on the phone. Only to an app that listed steps. */
+    setScanZoomStep: function () { return surfacePost('setScanZoom', { step: 'next' }); },
+    /** A pinch the page watched (app 1.14.2, iOS): `zoom` a number above 0 (at most ZOOM_LARGEST), `final` false while the fingers move. */
+    setScanZoom: function (zoom, final) {
+      if (typeof zoom !== 'number' || !isFinite(zoom) || zoom <= 0 || (final !== true && final !== false)) return false;
+      return surfacePost('setScanZoom', { zoom: Math.round(Math.min(zoom, ZOOM_LARGEST) * 100) / 100, final: final });
+    },
     /** Slab's tap: the code under the finger (`point`, CSS px of the box). `id` names the 'penguintap' answer. */
     scanTap: function (id, point) {
       var p = pointWire(point);
@@ -11766,7 +11810,24 @@ function surfaceStateOf(ev) {
     torch: flag(d.torch), torchOn: flag(d.torchOn),
     purpose: SCAN_PURPOSES.indexOf(d.purpose) >= 0 ? d.purpose : '',
     zoom: typeof d.zoom === 'number' && isFinite(d.zoom) && d.zoom > 0 ? d.zoom : null,
+    // app 1.14.2: the zoom button's steps (none from an older app: no button), the zoom it comes back to, and whether it pinches itself
+    zoomSteps: zoomStepsOf(d.zoomSteps),
+    baseZoom: typeof d.baseZoom === 'number' && isFinite(d.baseZoom) && d.baseZoom > 0 && d.baseZoom <= ZOOM_LARGEST ? d.baseZoom : null,
+    nativePinch: d.nativePinch === true,
   };
+}
+/** The zoom button's steps from 'penguinsurface': up to 6 numbers above 0 (at most ZOOM_LARGEST), rising; anything else is no steps. */
+function zoomStepsOf(v) {
+  if (!Array.isArray(v) || v.length > 6) return [];
+  for (var i = 0; i < v.length; i++) {
+    if (typeof v[i] !== 'number' || !isFinite(v[i]) || v[i] <= 0 || v[i] > ZOOM_LARGEST || (i > 0 && v[i] <= v[i - 1])) return [];
+  }
+  return v.slice();
+}
+/** The zoom button's words: '2x', '1.5x'. */
+function zoomLabel(z) {
+  if (typeof z !== 'number' || !isFinite(z) || z <= 0) return '';
+  return String(Math.round(z * 10) / 10) + 'x';
 }
 /** What a 'penguinphoto' event says, or null: { id, took, jpeg, width, height, reason }. A 'photo' without a JPEG string is 'none'. */
 function photoAnswerOf(ev) {
@@ -11784,6 +11845,21 @@ function tapAnswerOf(ev) {
   var d = ev && ev.detail;
   if (!d || typeof d !== 'object' || !isWireId(d.id) || TAP_TOOK.indexOf(d.took) < 0) return null;
   return { id: d.id, took: d.took };
+}
+
+/** What a 'penguinseen' event says, or null: { state } with `state` one of 'seen' (a cert-shaped code in the card frame), 'readable' (read,
+    not taken yet), 'taken' (it went to the page) or 'none' (nothing in view). Anything else is not one. */
+function seenStateOf(ev) {
+  var d = ev && ev.detail;
+  if (!d || typeof d !== 'object') return null;
+  // iOS 1.14.2 says 'found' for a barcode seen and not read yet: the same as 'seen' here (review 11/28).
+  var st = d.state === 'found' ? 'seen' : d.state;
+  if (SEEN_STATES.indexOf(st) >= 0) return { state: st };
+  // An app that says only { seen, readable, taken } (booleans, no state): read the same way.
+  if (d.state === undefined && typeof d.seen === 'boolean' && typeof d.readable === 'boolean' && typeof d.taken === 'boolean') {
+    return { state: d.taken ? 'taken' : d.readable ? 'readable' : d.seen ? 'seen' : 'none' };
+  }
+  return null;
 }
 
 /** The stop a 'penguinsheet' event names, or null for anything else. */
@@ -11941,6 +12017,11 @@ window.NativeBridge = {
   surfaceStateOf: surfaceStateOf,
   photoAnswerOf: photoAnswerOf,
   tapAnswerOf: tapAnswerOf,
+  seenStateOf: seenStateOf,
+  SEEN_STATES: SEEN_STATES,
+  zoomLabel: zoomLabel,
+  ZOOM_LARGEST: ZOOM_LARGEST,
+  SEEN_HOLD_MS: SEEN_HOLD_MS,
   PANEL_MIN_GAP_MS: PANEL_MIN_GAP_MS,
   PANEL_SETTLE_MS: PANEL_SETTLE_MS,
   createNativeBridge: createNativeBridge,
@@ -12134,6 +12215,20 @@ var GRADE_TAIL_RE = /^(.*\S)\s+(?:PSA|BGS|CGC|SGC)\s+\d+(?:\.\d+)?(?:\s+(?:GEM[-
 var BRAND_FIRST_RE = /^Pok[eé]mon\s+(?!(?:go|center|card)\b)/i;
 // A language code after a set code ("SVP EN EEVEE"): the set code and the language are the set, the rest is the card.
 var LANG_CODE_RE = /^(?:EN|ENG|JP|JPN|KOR|CHN)$/;
+// A name may carry a full stop where a word is cut short ("LT. SURGE'S PIKACHU", "MR. MIME", "MIME JR."): a stop at a word's end only.
+// A stop inside a word ("IGLYBF.GX") is a code, never a name. (Josh, 11/28: "LT. SURGE'S PIKACHU-HOLO #25 LV.10" showed as "LV.10 #25".)
+var NAME_RE = /^[A-Za-z](?:[A-Za-z0-9'\u2019&\/\- ]|\.(?=\s|$))*$/;
+// A level written into a name ("PIKACHU LV.10", "Lv.X") keeps its stop: it is part of the name, not a code.
+var LEVEL_DOT_RE = /\bLV\.(?=\s?(?:\d|X\b))/gi;
+// Where a card's own name starts inside PSA's label line ("JAPANESE GYM LT. SURGE'S PIKACHU-HOLO"): a title cut short ("LT.", "MR.") starts a
+// name, and so does a trainer's card ("SURGE'S", "ROCKET'S"), together with the title or "TEAM" just before it ("TEAM ROCKET'S MEWTWO").
+var TITLE_WORD_RE = /^(?:LT|MR|MRS|MS|DR|PROF|CAPT|SGT)\.$/i;
+var OWNER_WORD_RE = /^[A-Za-z][A-Za-z0-9.\-]*['\u2019]S$/i;
+var BEFORE_OWNER_RE = /^(?:TEAM|PROFESSOR|CAPTAIN|LIEUTENANT|(?:LT|MR|MRS|MS|DR|PROF|CAPT|SGT)\.)$/i;
+// A language written out in full before the card ("2002 POKEMON JAPANESE MR. MIME-HOLO"): the language is the set's, the card follows it.
+var LANG_WORD_RE = /^(?:JAPANESE|KOREAN|CHINESE|ENGLISH)$/i;
+// What a mixed-case title can have after its number that is only a level or a print, never the card ("... Lt. Surge's Pikachu #25 LV.10").
+var TAG_ONLY_RE = /^(?:LV\.?\s?\d+|LV\.?\s?X|1st\s+Ed(?:ition|\.)?|Holo|Reverse\s+Holo|Shadowless|Unlimited)$/i;
 // What stays in capitals when a shouting title is put in title case.
 var KEEP_CAPS = {};
 ('EX GX V VMAX VSTAR VUNION SIR SAR UR AR SR HR RR CHR CSR SSR TAG DX FA EN ENG JP JPN KOR CHN SVP SWSH SV SM XY BW DP HGSS PCG TCG CCG ' +
@@ -12157,6 +12252,18 @@ function titleToken(t) {
 function titleCase(s) {
   var t = String(s == null ? '' : s);
   return isShouting(t) ? t.replace(/[A-Za-z0-9]+(?:'[A-Za-z]+)?/g, titleToken) : t;
+}
+
+/**
+ * The index of the word a card's own name starts at in `words` (PSA's label line, the year and brand already off), or -1 when nothing marks
+ * it: a trainer's card ("SURGE'S", with "LT." or "TEAM" before it) or a title cut short ("MR. MIME"). 0 is a name from the first word.
+ */
+function nameStart(words) {
+  for (var i = 0; i < words.length - 1; i++) {
+    if (TITLE_WORD_RE.test(words[i])) return i;
+    if (OWNER_WORD_RE.test(words[i])) return i > 0 && BEFORE_OWNER_RE.test(words[i - 1]) ? i - 1 : i;
+  }
+  return -1;
 }
 
 /**
@@ -12186,24 +12293,26 @@ function shortCard(title) {
   if (y) { year = y[1]; rest = before.slice(y[0].length); }
   rest = rest.replace(BRAND_FIRST_RE, '').trim();
   var shouting = isShouting(rest + ' ' + after);
+  var named = !!rest && NAME_RE.test(rest.replace(LEVEL_DOT_RE, 'LV '));
+  var words = rest.split(' ');
+  var start = named ? nameStart(words) : -1;
   var card;
   var bits; // the set line's parts, each already in its final case
-  if (after && !shouting) { // Card Ladder's order: year, set, #number, then the card
+  if (after && !shouting && !(named && start >= 0 && TAG_ONLY_RE.test(after))) { // Card Ladder's order: year, set, #number, then the card
     card = after;
     bits = [year, titleCase(rest)];
-  } else if (!after && !shouting) { // nothing after the number and no label capitals: the card cannot be told from its set
+  } else if (!after && !shouting && start <= 0) { // nothing after the number and no label capitals: the card cannot be told from its set
     return whole;
-  } else if (!rest || (after && !/^[A-Za-z][A-Za-z0-9'&\/\- ]*$/.test(rest))) {
-    // PSA's order, but what is before the number is a code ("TGPI/CLFA/IGLYBF.GX"), not a name: the card is what follows
+  } else if (!named) {
+    // PSA's order, but what is before the number is a code ("TGPI/CLFA/IGLYBF.GX"), not a name: the card is what follows it
     if (!after) return whole;
     card = after;
     bits = [year, rest];
-  } else { // PSA's label order: year, the card, #number, then the set or variety
-    var words = rest.split(' ');
-    var cut = -1;
-    for (var i = 0; i < words.length - 1 && cut < 0; i++) if (LANG_CODE_RE.test(words[i])) cut = i;
-    card = cut >= 0 ? words.slice(cut + 1).join(' ') : rest;
-    bits = [year, cut >= 0 ? titleCase(words.slice(0, cut + 1).join(' ')) : '', titleCase(after)];
+  } else { // PSA's label order: year, the card, #number, then the set or variety (or a mixed-case title the card can be told in)
+    var cut = start; // the first word of the card (nameStart), else the word after a language ("SVP EN EEVEE", "JAPANESE MIME JR.")
+    if (cut < 0) for (var i = 0; i < words.length - 1 && cut < 0; i++) if (LANG_CODE_RE.test(words[i]) || LANG_WORD_RE.test(words[i])) cut = i + 1;
+    card = cut > 0 ? words.slice(cut).join(' ') : rest;
+    bits = [year, cut > 0 ? titleCase(words.slice(0, cut).join(' ')) : '', titleCase(after)];
   }
   var cardText = titleCase(card);
   return {
@@ -19025,11 +19134,16 @@ window.SinglesPrice = {
     var matching = 0, capturing = false, jobs = 0, seller = 0;
     var autoTaps = []; // Auto's photo taps of the last AUTO_SLAB_MS: { at, done, slab, pick, queueId } (slabTaken drops what a slab read undoes)
     var note = '', noteTimer = null, toastTimer = null, toastUndo = null, flashTimer = null;
+    var SEEN_HINT = 'Barcode found, hold steady'; // Classic's own words
+    var seenNow = false, tickTimer = null; // 1.14.2: the app's camera sees a barcode now; the green tick's timer
     var stream = null, camStarting = false, camGen = 0, camMsg = '';
     var camWhy = '';
     var camSettledAt = -Infinity;
     var camAsking = false, camLive = false, liveTimer = null, LIVE_FALLBACK_MS = 1500;
     var camTrack = null, torchCap = false, torchOn = false;
+    // App 1.14.2: the app camera's zoom button steps (more than one: the chip shows), the zoom it comes back to, and whether this page
+    // watches the pinch (iOS: its camera takes no touches) or the app does (Android). Nothing from an older app: no chip, no pinch.
+    var zoomSteps = [], zoomBase = 0, zoomNow = 0, zoomPinchHere = false, pinch = null, pinchedAt = 0;
     var camPerm = null;
     var shownPay = null;
     var wentAway = false;
@@ -19096,8 +19210,8 @@ window.SinglesPrice = {
       if (!h || !root || !window.SinglesFlow || !window.SinglesPrice) return; // not this page, or a page without the engine: inert
       host = h;
       ['sc-sg', 'sc-sg-cam', 'sc-sg-video', 'sc-sg-guide', 'sc-sg-cam-wait', 'sc-sg-cam-off', 'sc-sg-cam-text', 'sc-sg-cam-on', 'sc-sg-cam-stop',
-        'sc-sg-torch', 'sc-sg-matching', 'sc-sg-bottom', 'sc-sg-hint', 'sc-sg-slab', 'sc-sg-slab-text', 'sc-sg-slab-yes', 'sc-sg-slab-no',
-        'sc-sg-panel', 'sc-sg-pay', 'sc-sg-pay-key', 'sc-sg-sum-check', 'sc-sg-review-open', 'sc-sg-card', 'sc-sg-track', 'sc-sg-dots', 'sc-sg-slabs', 'sc-sg-grab', 'sc-sg-sum', 'sc-sg-tall', 'sc-sg-tall-raw',
+        'sc-sg-torch', 'sc-sg-zoom', 'sc-sg-matching', 'sc-sg-bottom', 'sc-sg-hint', 'sc-sg-slab', 'sc-sg-slab-text', 'sc-sg-slab-yes', 'sc-sg-slab-no',
+        'sc-sg-panel', 'sc-sg-pay', 'sc-sg-pay-key', 'sc-sg-sum-check', 'sc-sg-sum-pricing', 'sc-sg-tick', 'sc-sg-review-open', 'sc-sg-card', 'sc-sg-track', 'sc-sg-dots', 'sc-sg-slabs', 'sc-sg-grab', 'sc-sg-sum', 'sc-sg-tall', 'sc-sg-tall-raw',
         'sc-sg-find', 'sc-sg-search', 'sc-sg-go', 'sc-sg-type-open', 'sc-sg-type-close', 'sc-sg-info', 'sc-sg-shade', 'sc-sg-review', 'sc-sg-review-title', 'sc-sg-review-close', 'sc-sg-tot', 'sc-sg-totals',
         'sc-sg-rows', 'sc-sg-pile-empty', 'sc-sg-confirm', 'sc-sg-confirm-text', 'sc-sg-clear-yes', 'sc-sg-clear-no', 'sc-sg-pile-btns',
         'sc-sg-copy', 'sc-sg-clear', 'sc-sg-ver', 'sc-sg-ver-close', 'sc-sg-vers', 'sc-sg-toast', 'sc-sg-toast-text', 'sc-sg-toast-undo'
@@ -19136,6 +19250,9 @@ window.SinglesPrice = {
         stopCamera(); camMsg = ''; camWhy = ''; render();
       });
       on_(el.torch, 'click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); toggleTorch(); });
+      // App 1.14.2: Classic's zoom chip (1x, 2x, 3x round, kept on the phone by the app).
+      on_(el.zoom, 'click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); try { if (host.zoomStep) host.zoomStep(); } catch (e) { /* no zoom */ } });
+      wirePinch();
       on_(el.video, 'playing', videoLive);
       on_(el.video, 'loadeddata', videoLive);
       // No shutter (Penguin, 11/25): a tap anywhere on the running camera takes the card.
@@ -19144,6 +19261,7 @@ window.SinglesPrice = {
       on_(el.cam, 'pointerup', function (ev) {
         var d = down; down = null;
         if (!d || !stream || (ev.target && ev.target.closest && ev.target.closest('button'))) return;
+        if (pinch || now() - pinchedAt < 400) return; // two fingers zooming are not a tap
         if (!flow || !flow.isTap({ dx: ev.clientX - d.x, dy: ev.clientY - d.y, ms: now() - d.t })) return;
         if (one()) { oneTap(ev); return; }
         shutter();
@@ -19180,6 +19298,12 @@ window.SinglesPrice = {
         var t = ev.target;
         var rm = t && t.closest ? t.closest('[data-slab-rm]') : null;
         if (rm) { try { host.removeSlab(rm.getAttribute('data-slab-rm')); } catch (e) { /* the row stays */ } return; }
+        // a failed slab (1.14.2): the row (its Retry, or anywhere on it) prices it again, and the tray stays where it is
+        var pend = t && t.closest ? t.closest('[data-slab-pending]') : null;
+        if (pend) {
+          if (pend.classList && pend.classList.contains('sc-sg-failed')) { try { host.retrySlab(pend.getAttribute('data-slab-pending')); } catch (e) { /* stays */ } }
+          return;
+        }
         if (t && t.closest && t.closest('[data-slab]')) pullUp();
       });
       on_(el['review-close'], 'click', function () { closeSheets(); });
@@ -19457,6 +19581,7 @@ window.SinglesPrice = {
       try { var f = document.activeElement; if (f && el.root.contains(f) && f.blur) f.blur(); } catch (e) { /* nothing focused */ }
       camAsking = false;
       stopCamera();
+      seenNow = false;
       on = false;
       trayUp(false);
       host.layout.classList.remove('sc-singles-mode');
@@ -19518,12 +19643,15 @@ window.SinglesPrice = {
       var n = t && t.toCheck ? t.toCheck : 0;
       el['sum-check'].hidden = !n;
       el['sum-check'].textContent = n ? n + ' to check' : '';
+      var pricingN = t && t.pricing ? t.pricing : 0; // 1.14.2: slabs read and still being looked up
+      if (el['sum-pricing']) { el['sum-pricing'].hidden = !pricingN; el['sum-pricing'].textContent = pricingN ? pricingN + ' pricing' : ''; }
       el['review-open'].textContent = trayUpNow ? 'Done' : 'Review ' + rows.length;
       el['review-open'].classList.toggle('sc-sg-done', trayUpNow);
       el['review-open'].disabled = false; // the whole slab screen (Rates, Adjust %, type a cert) even before the first slab
       el['review-open'].classList.toggle('sc-sg-zero', !trayUpNow && !rows.length); // it still opens, but reads as quiet like Raw's Review 0
       var pillCls = { pay: 'sc-sg-pay', no: 'sc-sg-no', chk: 'sc-sg-chk' };
       el.slabs.innerHTML = rows.length ? rows.map(function (r) {
+        if (r.pending) return pendingRowHtml(r);
         var pill = r.pill ? '<span class="sc-sg-pill ' + (pillCls[r.pill.kind] || '') + '">' + escHtml(r.pill.text) + '</span>' : '';
         var label = [r.grade, r.cert].filter(Boolean).join(' · ');
         return '<div class="sc-sg-slabrow" data-slab="' + escHtml(r.key) + '">' + (r.thumbHtml || '') +
@@ -19534,6 +19662,20 @@ window.SinglesPrice = {
       }).join('') : '<div class="sc-sg-slide"><div class="sc-sg-empty">' +
         escHtml(t && t.lockOnly ? 'Hold a slab in the frame: your lock screen comes up here. Review shows it any time.'
           : stream ? "Hold a slab's barcode in the frame. Each slab shows up here." : 'Turn the camera on and hold a slab in the frame, or tap search to type the cert.') + '</div></div>';
+    }
+    /** A slab read and not priced yet (1.14.2): "Pricing…" while its lookup runs or waits its turn, a red Retry (tap: price it again) when
+        the lookup failed. Its x takes the row away. No money in it, so it shows the same in Hide mode. */
+    function pendingRowHtml(r) {
+      var failedRow = r.pending === 'failed';
+      var label = [r.grade, r.cert].filter(Boolean).join(' · ');
+      var act = failedRow
+        ? '<button type="button" class="sc-sg-retry" data-slab-retry="' + escHtml(r.key) + '" aria-label="Retry ' + escHtml(label) + '">Retry</button>'
+        : '<span class="sc-sg-pricing">Pricing…</span>';
+      return '<div class="sc-sg-slabrow sc-sg-pending' + (failedRow ? ' sc-sg-failed' : '') + '" data-slab-pending="' + escHtml(r.key) + '">' +
+        '<div class="sc-sg-words"><div class="sc-sg-t"><div class="sc-sg-name">' + escHtml(r.card) + '</div>' +
+        (failedRow ? '<button type="button" class="sc-sg-x" data-slab-rm="' + escHtml(r.key) + '" aria-label="Remove ' + escHtml(label) + '"></button>' : '') + '</div>' +
+        '<div class="sc-sg-sub">' + escHtml(failedRow ? (r.why || "Couldn't price it") : label) + '</div>' +
+        '<div class="sc-sg-acts">' + act + '</div></div></div>';
     }
     // ── the tray pulled up (one screen) ──
     var TRAY_PULL_PX = 24; // a drag this far up on the handle or the header pulls the tray up (down: back down)
@@ -19679,13 +19821,22 @@ window.SinglesPrice = {
         } else {
           stream = null;
           camLive = false;
+          seenNow = false; // no camera, nothing seen
           torchCap = false; torchOn = false;
+          zoomSteps = []; pinch = null;
           camMsg = st.msg ? String(st.msg) : '';
           camWhy = st.msg ? (st.why || 'failed') : '';
         }
       }
       if ('torch' in st) torchCap = !!st.torch;
       if ('torchOn' in st) torchOn = !!st.torchOn;
+      if (st.zoom && typeof st.zoom === 'object') {
+        var z = st.zoom;
+        zoomSteps = Array.isArray(z.steps) ? z.steps.slice() : [];
+        zoomBase = typeof z.base === 'number' && z.base > 0 ? z.base : 0;
+        if (typeof z.now === 'number' && z.now > 0 && !pinch) zoomNow = z.now;
+        zoomPinchHere = z.nativePinch !== true;
+      }
       if (st.live === true && stream) { if (on) { videoLive(); return; } camLive = true; }
       if (on) render();
     }
@@ -20065,6 +20216,61 @@ window.SinglesPrice = {
       clearTimeout(noteTimer);
       noteTimer = setTimeout(function () { note = ''; renderCam(); }, 4000);
       renderCam();
+    }
+    /** '2x', '1.5x' (the app's zoom), or '' for none. */
+    function zoomWords(z) { return typeof z === 'number' && isFinite(z) && z > 0 ? String(Math.round(z * 10) / 10) + 'x' : ''; }
+    /** App 1.14.2 on iOS: two fingers on the camera zoom the app's camera (it sits behind the page and takes no touches). Android pinches
+        its camera itself (nativePinch), so the page leaves it alone there. While the fingers move the zoom goes at most every 50 ms
+        (final: false); where they lift is the zoom the camera comes back to (final: true). */
+    function wirePinch() {
+      var cam = el.cam;
+      if (!cam || !cam.addEventListener) return;
+      var gap = function (t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy); };
+      var lastSent = 0;
+      function can() { return on && one() && !!stream && zoomPinchHere && zoomSteps.length > 1 && !!(host && host.zoomPinch); }
+      function send(final) {
+        if (!pinch) return;
+        var z = Math.max(zoomSteps[0], Math.min(20, pinch.from * pinch.scale)); // the app keeps it inside what its camera can do
+        zoomNow = z;
+        try { host.zoomPinch(z, final); } catch (e) { /* no zoom */ }
+        lastSent = now();
+      }
+      cam.addEventListener('touchstart', function (ev) {
+        if (!ev.touches || ev.touches.length !== 2 || !can()) return;
+        pinch = { d0: Math.max(1, gap(ev.touches)), from: zoomNow || zoomBase || 1, scale: 1 };
+      }, { passive: true });
+      cam.addEventListener('touchmove', function (ev) {
+        if (!pinch || !ev.touches || ev.touches.length !== 2) return;
+        if (ev.cancelable) ev.preventDefault(); // the page never scrolls or zooms under a pinch on the camera
+        pinch.scale = gap(ev.touches) / pinch.d0;
+        if (now() - lastSent >= 50) send(false);
+      }, { passive: false });
+      function end(ev) {
+        if (!pinch || (ev && ev.touches && ev.touches.length >= 2)) return;
+        send(true);
+        pinch = null;
+        pinchedAt = now();
+        renderCam();
+      }
+      cam.addEventListener('touchend', end, { passive: true });
+      cam.addEventListener('touchcancel', end, { passive: true });
+    }
+    /** App 1.14.2: the app's camera sees a barcode (true) or no longer does (false). The hint says "Barcode found, hold steady" meanwhile. */
+    function barcodeSeen(seen) {
+      seen = !!seen && on && one();
+      if (seen === seenNow) return;
+      seenNow = seen;
+      renderCam();
+    }
+    /** App 1.14.2: the green tick over the camera on a take (Classic's), on top of the frame's green flash. */
+    function slabTick() {
+      var t = el.tick;
+      if (!on || !one() || !t) return;
+      t.hidden = true;
+      void t.offsetWidth; // restart the animation when two slabs come close together
+      t.hidden = false;
+      clearTimeout(tickTimer);
+      tickTimer = setTimeout(function () { t.hidden = true; }, 750);
     }
 
     // ── a scan: the photo match identifies the card (the phone's own text reader comes with bridge version 5) ──
@@ -20960,15 +21166,24 @@ window.SinglesPrice = {
       el['cam-on'].hidden = !view.off;
       el['cam-stop'].hidden = view.off;
       el.torch.hidden = !(ready && torchCap);
+      if (el.zoom) {
+        var zl = zoomWords(zoomBase || zoomNow);
+        el.zoom.hidden = !(ready && one() && zoomSteps.length > 1 && zl);
+        if (el.zoom.textContent !== zl) el.zoom.textContent = zl;
+        el.zoom.setAttribute('aria-label', 'Zoom ' + zl + ', tap for the next');
+      }
       el.torch.classList.toggle('on', torchOn);
       el.torch.setAttribute('aria-pressed', torchOn ? 'true' : 'false');
       el.bottom.hidden = false;
       el.guide.hidden = false;
       el['cam-on'].disabled = camStarting;
       el['cam-text'].textContent = (view.off && camMsg) || 'Camera off';
+      var seenHint = !view.off && seenNow && !capturing && !matching && one() && readsBarcodes();
       el.hint.textContent = view.off ? (camWhy === 'failed' ? 'Tap the camera to try again' : (camWhy && camMsg) ? 'Tap search to type the card' : 'Tap the camera to scan cards')
+        : seenHint ? SEEN_HINT
         : (note || capturing || matching ? flow.cameraHint({ capturing: capturing, note: note, matching: matching, ready: ready })
           : one() ? window.OneScan.hintFor(kindChosen(), rawAllowed()) : 'Fill the frame with one card, then tap');
+      if (el.hint.classList) el.hint.classList.toggle('sc-sg-hint-seen', seenHint);
       el.matching.hidden = !matching;
       el.matching.textContent = matching ? 'Matching ' + matching + '…' : '';
       try { placeGuide(); } catch (e) { /* placed again on the next draw */ }
@@ -21408,7 +21623,7 @@ window.SinglesPrice = {
       openList: openList, currentList: currentList, addSingle: addSingle, price: priceLines,
       // one scanner, one screen
       shellReady: shellReady, show: show, hide: hide, setKind: setKind, kind: kindNow, rawAllowed: rawAllowed, readsBarcodes: readsBarcodes,
-      cameraState: cameraState, say: sayFrom, slabTaken: slabTaken, guide: guideRect, busy: busy, slabsChanged: slabsChanged, trayUp: trayUp,
+      cameraState: cameraState, say: sayFrom, slabTaken: slabTaken, barcodeSeen: barcodeSeen, slabTick: slabTick, guide: guideRect, busy: busy, slabsChanged: slabsChanged, trayUp: trayUp,
       backWanted: backWanted, back: backStep,
     };
   })();
@@ -26044,7 +26259,7 @@ var CompsPane = (function () {
       // one scanner, one screen (Penguin, 11/26): the pane's screen is Scan's only screen; without the pane the old Slabs screen runs
       shellReady: call('shellReady', false), show: call('show'), hide: call('hide'), setKind: call('setKind'), kind: call('kind', 'slab'),
       rawAllowed: call('rawAllowed', false), readsBarcodes: call('readsBarcodes', true), cameraState: call('cameraState'), say: call('say'),
-      slabTaken: call('slabTaken'), guide: call('guide', null), busy: call('busy', false), slabsChanged: call('slabsChanged'),
+      slabTaken: call('slabTaken'), barcodeSeen: call('barcodeSeen'), slabTick: call('slabTick'), guide: call('guide', null), busy: call('busy', false), slabsChanged: call('slabsChanged'),
       trayUp: call('trayUp'), backWanted: call('backWanted', false), back: call('back', false),
     };
   })(window.SinglesPane);
@@ -27508,6 +27723,8 @@ var CompsPane = (function () {
     }
 
     function applyFailure(cert, grader, attempt, info, alongside) {
+      // the tray: a red Retry row for it, and for every scan that failed with it (1.14.2)
+      try { pendFailed(cert, grader, info.message); (alongside || []).forEach(function (q) { pendFailed(q.cert, q.grader, info.message); }); } catch (e) { /* the card still shows it */ }
       if (info.signedOut) { renderNotSignedIn(cert, grader, info.message); return; }
       renderError(cert, grader, info.message);
       if (info.retry) showRetry(cert, grader, attempt, info.retryAfterMs, alongside); else hideRetry();
@@ -27644,6 +27861,7 @@ var CompsPane = (function () {
     }
 
     function renderNotSignedIn(cert, grader, message) {
+      try { pendFailed(cert, grader, message || 'Sign in to price'); } catch (e) { /* the card still shows it */ }
       dom.result.hidden = false;
       showName(grader.toUpperCase() + ' ' + cert);
       dom.cert.textContent = cert; dom.grader.textContent = grader.toUpperCase(); showGrade(null, null, grader);
@@ -27758,6 +27976,7 @@ var CompsPane = (function () {
       // A card Triumph gave no value for (facts.noValue) is the same for EVERY account: nothing to wait for, no average asked.
       if (!avgOn() || facts.noValue) facts = avgOffFacts(facts);
       var r = pile.addCard(cert, g, facts.clvCents, null);
+      try { var pd = pendFind(cert, g); if (pd) slabPending.splice(slabPending.indexOf(pd), 1); } catch (e) { /* the row goes on the next lookup */ } // renderPile below redraws the tray
       var entry = pile.list()[r.index];
       var key = pileMetaKey(g, entry.certKey);
       pileMeta[key] = { card: facts.title, grade: facts.gradeText, facts: facts };
@@ -28192,8 +28411,11 @@ var CompsPane = (function () {
           lockHtml: hidden ? '' : plChipHtml(key),
         };
       });
+      var pend = lkOn() ? [] : pendingTrayRows();
+      var pricing = pend.filter(function (r) { return r.pending === 'pricing'; }).length;
+      rows = pend.concat(rows); // read and not priced yet: on top, newest first (1.14.2)
       return {
-        count: rows.length, rows: rows, hidden: hidden, lockOnly: lkOn(),
+        count: rows.length, rows: rows, hidden: hidden, lockOnly: lkOn(), pricing: pricing,
         payKey: sourcer ? 'Your offer' : 'We pay',
         payText: !hidden && entries.length ? money(t.buyPayoutCents) : '',
         toCheck: hidden ? 0 : toCheck,
@@ -28977,6 +29199,83 @@ var CompsPane = (function () {
     // (SETUP_WAIT_MS), so `busy` is always released.
     var LOOKUP_TOTAL_MS = 20000;
     var scanQueue = [];
+
+    // ── slabs read and not priced yet (1.14.2; Josh 11/28: a beep, and the slab didn't show for a while; a failed lookup never showed
+    // unless he pulled the tray up). Every cert priceCert takes (scanned, typed, a list, a Retry) is a tray row AT ONCE: "Pricing…" while
+    // its lookup runs or waits its turn, then the priced pile row replaces it (takeCard); a lookup that fails becomes a red Retry row (a
+    // tap prices it again), and the tray stays where it is. A card already in the pile keeps its own row (a re-scan re-prices it there).
+    // A sourcer's lock check is not priced here and gets none. Kept for this visit only: nothing here is money or saved. ──
+    var slabPending = []; // [{ key, cert, grader, state: 'pricing' | 'failed', why }], oldest first
+    function pendKeyOf(cert, grader) { return 'pending:' + pileMetaKey(String(grader || '').toLowerCase(), Certs.certKey(String(cert))); }
+    function pendFind(cert, grader) {
+      var k = pendKeyOf(cert, grader);
+      for (var i = 0; i < slabPending.length; i++) if (slabPending[i].key === k) return slabPending[i];
+      return null;
+    }
+    function pendChanged() { try { SinglesPane.slabsChanged(); } catch (e) { /* the tray follows on its next draw */ } }
+    function pendPricing(cert, grader) {
+      if (lkOn()) return;
+      var p = pendFind(cert, grader);
+      if (pileFactsFor(cert, String(grader || '').toLowerCase())) { if (p) pendDone(cert, grader); return; } // in the pile already: its own row shows it
+      if (p) { if (p.state === 'pricing') return; p.state = 'pricing'; p.why = ''; } // a row keeps its place (a Retry, or its turn coming)
+      else slabPending.push({ key: pendKeyOf(cert, grader), cert: String(cert), grader: String(grader || '').toLowerCase(), state: 'pricing', why: '' });
+      pendChanged();
+    }
+    function pendFailed(cert, grader, why) {
+      if (lkOn() || pileFactsFor(cert, String(grader || '').toLowerCase())) return;
+      var p = pendFind(cert, grader);
+      if (!p) { p = { key: pendKeyOf(cert, grader), cert: String(cert), grader: String(grader || '').toLowerCase(), state: 'failed', why: '' }; slabPending.push(p); }
+      p.state = 'failed';
+      p.why = pendWhy(why);
+      pendChanged();
+    }
+    function pendDone(cert, grader) {
+      var p = pendFind(cert, grader);
+      if (!p) return;
+      slabPending.splice(slabPending.indexOf(p), 1);
+      pendChanged();
+    }
+    /** A lookup is over: a card still marked Pricing (an outcome no other line marked) is done when it is in the pile, else it failed.
+        One that is waiting again (scanned twice while its lookup ran) keeps Pricing. */
+    function pendSettle(cert, grader) {
+      var p = pendFind(cert, grader);
+      if (!p || p.state !== 'pricing') return;
+      var again = scanQueue.some(function (q) { return pendKeyOf(q.cert, q.grader) === p.key; });
+      if (again) return;
+      if (pileFactsFor(cert, String(grader || '').toLowerCase())) pendDone(cert, grader); else pendFailed(cert, grader, '');
+    }
+    /** The short words under a red Retry row: the failure's own first sentence, never the browser's. */
+    function pendWhy(why) {
+      var t = String(why == null ? '' : why).replace(/\s+/g, ' ').trim();
+      var stop = t.search(/[.!?](\s|$)/);
+      if (stop > 0) t = t.slice(0, stop + 1);
+      return t.length > 70 ? t.slice(0, 69) + '…' : t;
+    }
+    /** The tray's Retry on a failed row: priced again, as if scanned again (it waits its turn behind a lookup that is running). */
+    function retryPending(key) {
+      for (var i = 0; i < slabPending.length; i++) {
+        var p = slabPending[i];
+        if (p.key !== key) continue;
+        if (p.state !== 'failed') return false;
+        feedback.unlock();
+        priceCert(p.cert, p.grader, 1);
+        return true;
+      }
+      return false;
+    }
+    function removePending(key) {
+      for (var i = 0; i < slabPending.length; i++) {
+        if (slabPending[i].key === key) { slabPending.splice(i, 1); pendChanged(); return true; }
+      }
+      return false;
+    }
+    /** The pending rows for the tray (newest first), and how many are still pricing. */
+    function pendingTrayRows() {
+      return slabPending.slice().reverse().map(function (p) {
+        var label = p.grader.toUpperCase() + ' ' + p.cert;
+        return { key: p.key, pending: p.state, card: label, number: '', set: '', grade: p.grader.toUpperCase(), cert: p.cert, why: p.why, thumbHtml: '', pill: null, lockHtml: '' };
+      });
+    }
     function drainScanQueue() {
       renderBatch(); // a card of a pasted list has come in (or failed): the line under the cert box counts it
       if (busy || !scanQueue.length) return;
@@ -28989,6 +29288,7 @@ var CompsPane = (function () {
     function priceCert(cert, grader, attempt) {
       if (lkOn()) { lkCheck(cert, grader); return true; } // a sourcer's scan is a lock check: no rate sheets, no average, no pile
       attempt = attempt || 0;
+      pendPricing(cert, grader); // the tray shows it at once: "Pricing…" (1.14.2)
       if (busy) {
         // The same slab read two ways ("01234567" off an old ITF label, "1234567" typed) is one card: compare
         // the zero-stripped key, never the text as read.
@@ -29171,7 +29471,7 @@ var CompsPane = (function () {
           }
           applyFailure(cert, grader, attempt, describeFailure(e, attempt));
         });
-      }).then(drainScanQueue, function () { busy = false; drainScanQueue(); });
+      }).then(function () { pendSettle(cert, grader); drainScanQueue(); }, function () { busy = false; pendSettle(cert, grader); drainScanQueue(); });
       return true;
     }
 
@@ -30545,6 +30845,8 @@ var CompsPane = (function () {
       }
       feedback.play('ok');
       if (viaApp) bridge.haptic('success');
+      // App 1.14.2 (it sends 'penguinseen'): Classic's green tick over the camera on a take, and the "hold steady" hint goes
+      if (viaApp && seenApp && oneScreen() && singlesOn() && nativeSurfaceHere()) { seenOff(); SinglesPane.slabTick(); }
       say('Read ' + parsed.grader.toUpperCase() + ' ' + parsed.cert);
       takeParsed(parsed);
     }
@@ -30682,6 +30984,7 @@ var CompsPane = (function () {
       setNativeCamClass(false);
       var hadCam = surf.on || surf.starting;
       surf.on = false; surf.starting = false; surf.live = false; surf.torchOn = false; surf.purpose = '';
+      try { seenOff(); } catch (e) { /* before the seen part has run */ }
       surfPhotos.dropAll();
       surfTaps.dropAll();
       if (wasShown) surfaceSend({ shown: false, seq: 0 });
@@ -30740,16 +31043,22 @@ var CompsPane = (function () {
       } else if (p.on) {
         var was = surf.on;
         surf.on = true; surf.starting = false; surf.reason = '';
-        if (!was) tellCamera({ on: true, native: true, torch: s.torch });
+        if (!was) { surf.zoomKey = ''; tellCamera({ on: true, native: true, torch: s.torch }); }
         else if (s.torch !== surf.torch) tellCamera({ torch: s.torch });
         surf.torch = s.torch;
+        // App 1.14.2: its zoom button's steps (more than one: the pane shows the chip), the zoom it comes back to, and who watches the pinch.
+        var zk = s.zoomSteps.join(',') + '|' + s.baseZoom + '|' + s.zoom + '|' + s.nativePinch;
+        if (zk !== surf.zoomKey) {
+          surf.zoomKey = zk;
+          tellCamera({ zoom: { steps: s.zoomSteps, base: s.baseZoom || 0, now: s.zoom || 0, nativePinch: s.nativePinch } });
+        }
         if (s.torchOn !== surf.torchOn) { surf.torchOn = s.torchOn; torchOn = s.torchOn; tellCamera({ torchOn: s.torchOn }); }
         if (s.live && !surf.live) { surf.live = true; setNativeCamClass(true); tellCamera({ live: true }); }
         surfaceSoon();
       } else {
         var had = surf.on || surf.starting;
         setNativeCamClass(false);
-        surf.on = false; surf.starting = false; surf.live = false; surf.torchOn = false; torchOn = false;
+        surf.on = false; surf.starting = false; surf.live = false; surf.torchOn = false; torchOn = false; surf.zoomKey = '';
         surf.reason = s.reason;
         if (p.problem) tellCamera({ on: false, msg: AutoScan.cameraHelp(p.problem, platform), why: 'failed' });
         else if (had) tellCamera({ on: false });
@@ -30760,6 +31069,25 @@ var CompsPane = (function () {
     });
     window.addEventListener('penguinphoto', function (ev) { surfPhotos.answer(NativeBridge.photoAnswerOf(ev)); });
     window.addEventListener('penguintap', function (ev) { surfTaps.answer(NativeBridge.tapAnswerOf(ev)); });
+    // App 1.14.2: "Barcode found, hold steady" (Josh, 11/28: "hard to tell if it can see the barcode"). While its camera has a cert-shaped
+    // code in the card frame the app fires 'penguinseen' a few times a second; the hint says so until SEEN_HOLD_MS after the last one, or
+    // at once on 'none' / 'taken'. Only Auto and Slab (Raw reads no barcode). An app that never sends it (1.14 before 1.14.2) changes
+    // nothing: the hint stays the mode's own and no tick shows on a take (seenApp stays false).
+    var seenApp = false, seenTimer = null;
+    function seenOff() {
+      if (seenTimer) { clearTimeout(seenTimer); seenTimer = null; }
+      try { SinglesPane.barcodeSeen(false); } catch (e) { /* the hint stays as it was */ }
+    }
+    window.addEventListener('penguinseen', function (ev) {
+      var s = NativeBridge.seenStateOf(ev);
+      if (!s) return;
+      seenApp = true;
+      if (!surf || !surf.shown || !surf.on || !nativeSurfaceHere() || !SinglesPane.readsBarcodes()) { seenOff(); return; }
+      if (s.state !== 'seen' && s.state !== 'readable') { seenOff(); return; } // 'none', or 'taken' (the tick comes with the cert itself)
+      SinglesPane.barcodeSeen(true);
+      if (seenTimer) clearTimeout(seenTimer);
+      seenTimer = setTimeout(function () { seenTimer = null; try { SinglesPane.barcodeSeen(false); } catch (e) { /* stays */ } }, NativeBridge.SEEN_HOLD_MS);
+    });
     /** Slab's tap on the app's camera: the code under the finger (the app's old tap rules); "No barcode found" on the frame when none. */
     function surfaceTap(tapBox) {
       feedback.unlock();
@@ -31640,6 +31968,7 @@ var CompsPane = (function () {
         stopAllAveragePolls();
         pile.clear();
         pileMeta = {};
+        slabPending = slabPending.filter(function (p) { return p.state === 'pricing'; }); // the last seller's failed reads go with the pile
         // A new seller is a new pile: the weekend rates, nothing typed. The Adjust % box is the login's and stays as set.
         pileAdjust = PileRates.emptyAdjust();
         closeRates();
@@ -31858,6 +32187,10 @@ var CompsPane = (function () {
         if (surfaceCamOn()) { if (surf.torch) bridge.setScanTorch(!surf.torchOn); return; } // the app's camera owns the flashlight
         toggleTorch();
       },
+      /** App 1.14.2: the zoom chip, the app camera's next step (1x, 2x, 3x round; the app keeps it on the phone). */
+      zoomStep: function () { if (surfaceCamOn()) bridge.setScanZoomStep(); },
+      /** App 1.14.2 (iOS): a pinch on the camera; `final` where the fingers lift (the zoom the camera comes back to). */
+      zoomPinch: function (zoom, final) { if (surfaceCamOn()) bridge.setScanZoom(zoom, final === true); },
       /** App 1.14: Scan's camera is the app's own, running behind the page (taps go to it: nativePhoto, slabTap). */
       nativeSurface: function () { return surfaceCamOn(); },
       /** App 1.14: Raw's / Auto's tap: the app's photo of the card frame (or in Auto, `slabFirst`, a slab when it finds a cert). */
@@ -31888,7 +32221,7 @@ var CompsPane = (function () {
         return { ok: false, why: dom.boxErr && !dom.boxErr.hidden ? dom.boxErr.textContent : '' };
       },
       /** The switch moved (or the pane changed what it does): the reading rate, the pause and the switch follow; nothing else moves. */
-      kindChanged: function () { setOneUp(false); applyCamWatch(); renderScanSwitch(); surfacePurpose(false); },
+      kindChanged: function () { setOneUp(false); applyCamWatch(); renderScanSwitch(); surfacePurpose(false); if (!SinglesPane.readsBarcodes()) seenOff(); },
       /** The slab pile for the tray: the header's figures (PileRates.pileTotals, the very numbers the pile shows) and the compact rows. */
       slabTray: function () { return slabTrayData(); },
       /** Review / the grab handle on the tray in Slab: the whole slab screen (every control), pulled up over the camera; and back down. */
@@ -31898,7 +32231,10 @@ var CompsPane = (function () {
       /** Something on the screen opened or closed: Android's Back follows (syncOneBack). */
       backChanged: function () { syncOneBack(); },
       /** The tray row's x: the pile row's own remove (removePileRow), as if its x in the pulled-up list were tapped. */
+      /** A failed slab's red Retry in the tray (1.14.2): priced again, the tray stays where it is. */
+      retrySlab: function (key) { return retryPending(String(key || '')); },
       removeSlab: function (key) {
+        if (/^pending:/.test(String(key || ''))) return removePending(String(key));
         var btns = dom.earlierList && dom.earlierList.querySelectorAll ? dom.earlierList.querySelectorAll('.sc-earlier-remove') : [];
         for (var i = 0; i < btns.length; i++) if (btns[i].getAttribute('data-key') === key) { removePileRow(btns[i]); return true; }
         return false;
