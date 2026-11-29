@@ -351,6 +351,16 @@ code{font-family:var(--font-mono);font-size:.92em;}
 /* the Japanese % box while only English is bought: still editable (set it ahead of time), greyed */
 .sg-jp-idle .form-input{opacity:.6;}
 .sg-jp-hint{font-size:11px;color:var(--dim);margin-top:4px;}
+/* the Singles tab's Lot rates list: one row per band (From $ / To $ / %), same inputs as the settings above */
+/* 30px above and below = the gap between the form rows around it (16px row gap + 14px group margin) */
+.sg-lt{margin:30px 0;}
+.sg-lt-head{display:flex;flex-direction:column;gap:2px;margin-bottom:8px;}
+.sg-lt-sub{font-size:11px;color:var(--dim);}
+.sg-lt-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;padding:10px 12px;background:var(--s2);border:1px solid var(--border);border-radius:10px;margin-bottom:8px;}
+.sg-lt-row .form-group{flex:1 1 110px;min-width:0;margin:0;}
+.sg-lt-del{margin-left:auto;align-self:center;background:transparent;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:4px 8px;min-height:32px;}
+.sg-lt-del:disabled{opacity:.4;cursor:not-allowed;}
+.sg-lt-empty{color:var(--dim);font-size:12px;padding:10px 12px;border:1px dashed var(--border);border-radius:10px;margin-bottom:8px;}
 .buylang-label{font-family:var(--font-mono);font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim);}
 .buylang-hint{font-size:11px;color:var(--dim);}
 
@@ -735,6 +745,14 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
         <label class="form-label" for="sg-minLotMarket">Minimum lot market value $ (0 = off)</label>
         <input class="form-input" id="sg-minLotMarket" type="number" inputmode="decimal" min="0" step="0.01" placeholder="2000" title="A comp whose accepted market value falls under this is declined to the seller. 0 turns this off.">
       </div>
+    </div>
+    <div class="sg-lt" id="sg-lotTiersWrap">
+      <div class="sg-lt-head">
+        <span class="form-label">Lot rates</span>
+        <span class="sg-lt-sub">One % for the whole comp, picked by its total accepted market value. From $ counts, To $ starts the next band.</span>
+      </div>
+      <div id="sg-lotTiers"></div>
+      <button type="button" class="btn btn-ghost btn-sm" id="sg-lotTiersAdd" title="Add another lot rate band">＋ Add lot rate</button>
     </div>
     <div class="form-row">
       <div class="form-group">
@@ -2430,6 +2448,8 @@ window.SinglesValidate = {
       minMarketCents: document.getElementById('sg-minMarketCents'),
       maxCardsPerComp: document.getElementById('sg-maxCardsPerComp'),
       minLotMarket: document.getElementById('sg-minLotMarket'),
+      lotTiers: document.getElementById('sg-lotTiers'),
+      lotTiersAdd: document.getElementById('sg-lotTiersAdd'),
       condLP: document.getElementById('sg-cond-LP'),
       condMP: document.getElementById('sg-cond-MP'),
       condHP: document.getElementById('sg-cond-HP'),
@@ -2519,6 +2539,20 @@ window.SinglesValidate = {
       };
     }
 
+    /**
+     * One lot-size band (settings.lotTiers, dollars, [from, to)) as form strings: To $ blank = and up.
+     * See validate-singles.ts validateLotTiers and singles/rules.js tierForTotal.
+     */
+    function toFormTier(t) {
+      t = t || {};
+      return {
+        _uid: 'lt' + (++uidSeq),
+        from: t.from == null ? '' : str(t.from),
+        to: t.to == null ? '' : str(t.to),
+        pct: t.pct == null ? '' : str(t.pct)
+      };
+    }
+
     function toForm(settings) {
       settings = settings || {};
       var bc = settings.buyConditions || {};
@@ -2541,8 +2575,22 @@ window.SinglesValidate = {
         japaneseMaxMarket: settings.japaneseMaxMarketCents == null ? '' : centsToDollars(settings.japaneseMaxMarketCents),
         rates: (settings.rates || []).map(toFormRow),
         excludeGroups: (settings.excludeGroups || []).map(toFormGroup),
-        bannedProductIdsText: Array.isArray(settings.bannedProductIds) ? settings.bannedProductIds.join(', ') : ''
+        bannedProductIdsText: Array.isArray(settings.bannedProductIds) ? settings.bannedProductIds.join(', ') : '',
+        lotTiers: (Array.isArray(settings.lotTiers) ? settings.lotTiers : []).map(toFormTier)
       };
+    }
+
+    /** A typed form value as a number when it is one; blank = null; anything else left as typed so the validator can name it. */
+    function numOrTyped(v) {
+      var t = str(v).trim();
+      if (t === '') return null;
+      var n = Number(t);
+      return Number.isFinite(n) ? n : v;
+    }
+
+    /** One lot band as the schema wants it: no _uid, numbers, To $ null when blank (the open-ended last band). */
+    function plainTier(t) {
+      return { from: numOrTyped(t.from), to: numOrTyped(t.to), pct: numOrTyped(t.pct) };
     }
 
     /** One exclude as the schema wants it: no _uid, strings left for normalize() to coerce. */
@@ -2585,12 +2633,15 @@ window.SinglesValidate = {
         maxCardsPerComp: state.maxCardsPerComp,
         minLotMarket: state.minLotMarket,
         paused: state.paused,
-        pausedMessage: state.paused ? state.pausedMessage : '',
+        // Kept while unpaused too (the box is only hidden), so turning pause off and saving doesn't throw away the saved wording.
+        pausedMessage: state.pausedMessage,
         buyLanguages: state.buyLanguages,
         japanesePct: state.japanesePct === '' ? null : state.japanesePct,
         japaneseMaxMarketCents: dollarsToCents(state.japaneseMaxMarket),
         excludeGroups: state.excludeGroups.map(plainGroup),
-        bannedProductIds: state.bannedProductIdsText
+        bannedProductIds: state.bannedProductIdsText,
+        // Every save sends the list (empty = off), so a page save never wipes bands it loaded.
+        lotTiers: state.lotTiers.map(plainTier)
       };
     }
 
@@ -2625,9 +2676,12 @@ window.SinglesValidate = {
       state.rates.forEach(function (r) { rows[r._uid] = JSON.stringify(plainRow(r)); });
       var groups = {};
       state.excludeGroups.forEach(function (g) { groups[g._uid] = JSON.stringify(plainGroup(g)); });
+      var tiers = {};
+      state.lotTiers.forEach(function (t) { tiers[t._uid] = JSON.stringify(plainTier(t)); });
       baseline = {
         rows: rows,
         groups: groups,
+        tiers: tiers,
         top: {
           minMarketCents: state.minMarketCents,
           maxCardsPerComp: state.maxCardsPerComp,
@@ -2665,6 +2719,13 @@ window.SinglesValidate = {
         if (was === undefined || was !== JSON.stringify(plainGroup(g))) n++;
       });
       Object.keys(baseline.groups).forEach(function (uid) { if (!seenG[uid]) n++; });
+      var seenT = {};
+      state.lotTiers.forEach(function (t) {
+        seenT[t._uid] = true;
+        var was = baseline.tiers[t._uid];
+        if (was === undefined || was !== JSON.stringify(plainTier(t))) n++;
+      });
+      Object.keys(baseline.tiers).forEach(function (uid) { if (!seenT[uid]) n++; });
       return n;
     }
 
@@ -2935,6 +2996,75 @@ window.SinglesValidate = {
       dom.japanesePct.value = state.japanesePct;
       dom.japaneseMaxMarket.value = state.japaneseMaxMarket;
       renderBuyLang();
+      renderLotTiers();
+    }
+
+    // ── Lot rates: settings.lotTiers, one row per band ─────────────────────
+    function renderLotTiers() {
+      if (!dom.lotTiers) return;
+      var list = state.lotTiers;
+      if (!list.length) {
+        dom.lotTiers.innerHTML = '<div class="sg-lt-empty">Off: every card uses its row\'s %.</div>';
+        return;
+      }
+      dom.lotTiers.innerHTML = list.map(function (t, i) {
+        var n = i + 1;
+        return '' +
+          '<div class="sg-lt-row" data-lt="' + esc(t._uid) + '">' +
+            '<div class="form-group">' +
+              '<label class="form-label">From $</label>' +
+              '<input class="form-input" type="number" inputmode="decimal" min="0" step="0.01" data-k="from" value="' + esc(t.from) + '"' + (i === 0 ? ' placeholder="0"' : '') + ' aria-label="Lot rate ' + n + ' from dollars" title="The lot\'s accepted market value where this band starts (counts in this band)">' +
+            '</div>' +
+            '<div class="form-group">' +
+              '<label class="form-label">To $</label>' +
+              '<input class="form-input" type="number" inputmode="decimal" min="0" step="0.01" data-k="to" value="' + esc(t.to) + '" placeholder="and up" aria-label="Lot rate ' + n + ' to dollars, blank for and up" title="Where the next band starts. Blank = and up (last band only).">' +
+            '</div>' +
+            '<div class="form-group">' +
+              '<label class="form-label">%</label>' +
+              '<input class="form-input" type="number" inputmode="decimal" min="1" max="100" step="0.01" data-k="pct" value="' + esc(t.pct) + '" placeholder="e.g. 70" aria-label="Lot rate ' + n + ' percent" title="Percent of market paid on every card in a lot this size">' +
+            '</div>' +
+            '<button type="button" class="sg-lt-del" data-act="lt-del" data-lt="' + esc(t._uid) + '" aria-label="Remove lot rate ' + n + '" title="Remove this lot rate">✕</button>' +
+          '</div>';
+      }).join('');
+    }
+
+    function findTier(uid) {
+      for (var i = 0; i < state.lotTiers.length; i++) if (state.lotTiers[i]._uid === uid) return state.lotTiers[i];
+      return null;
+    }
+
+    /**
+     * A new band picks up where the last one ends (its To $), or at 0 for the first; the validator still judges on save.
+     * When the last band is open-ended ("and up"), there is no To $ to carry over: the new band's From $ starts blank,
+     * and whatever is typed there is also written into the old last band's To $ (they are the same edge), until that
+     * To $ is changed by hand. So adding a higher band only needs its From $ and %.
+     */
+    function addLotTier() {
+      var last = state.lotTiers[state.lotTiers.length - 1];
+      var from = !last ? '0' : str(last.to).trim();
+      var tier = toFormTier({ from: from === '' ? null : from, to: null, pct: null });
+      if (last && from === '') tier._fillsPrevTo = true;
+      state.lotTiers.push(tier);
+      renderLotTiers();
+      markDirty();
+    }
+
+    /** Typing a band's From $ / To $ keeps the shared edge with its neighbour in step, where addLotTier linked them. */
+    function syncLotEdge(tier, k, old) {
+      var i = state.lotTiers.indexOf(tier);
+      if (k === 'from' && tier._fillsPrevTo) {
+        var prev = state.lotTiers[i - 1];
+        if (prev && (str(prev.to).trim() === '' || prev.to === old)) {
+          prev.to = tier.from;
+          var box = dom.lotTiers.querySelector ? dom.lotTiers.querySelector('[data-lt="' + prev._uid + '"] [data-k="to"]') : null;
+          if (box) box.value = prev.to;
+        } else {
+          tier._fillsPrevTo = false;
+        }
+      } else if (k === 'to') {
+        var next = state.lotTiers[i + 1];
+        if (next && next._fillsPrevTo && tier.to !== next.from) next._fillsPrevTo = false; // To $ changed by hand: stop following
+      }
     }
 
     /** "Buying: English only" / "Buying: English + Japanese at N%, market up to $X" / "Buying: Japanese only at N%, ..." (just the settings). */
@@ -3367,6 +3497,33 @@ window.SinglesValidate = {
       node.addEventListener('input', function () { state.buyConditions[key] = node.value; markDirty(); });
       node.addEventListener('change', function () { state.buyConditions[key] = node.value; markDirty(); });
     });
+    if (dom.lotTiers) {
+      ['input', 'change'].forEach(function (type) {
+        dom.lotTiers.addEventListener(type, function (ev) {
+          var t = ev.target;
+          if (!t || !t.getAttribute || !t.closest) return;
+          var k = t.getAttribute('data-k');
+          if (k !== 'from' && k !== 'to' && k !== 'pct') return;
+          var row = t.closest('[data-lt]');
+          var tier = row ? findTier(row.getAttribute('data-lt')) : null;
+          if (!tier) return;
+          var old = tier[k];
+          tier[k] = t.value;
+          syncLotEdge(tier, k, old);
+          markDirty();
+        });
+      });
+      dom.lotTiers.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-act="lt-del"]') : null;
+        if (!btn || btn.disabled) return;
+        var uid = btn.getAttribute('data-lt');
+        state.lotTiers = state.lotTiers.filter(function (t) { return t._uid !== uid; });
+        state.lotTiers.forEach(function (t) { t._fillsPrevTo = false; }); // neighbours changed: stop any From $ -> To $ follow
+        renderLotTiers();
+        markDirty();
+      });
+    }
+    if (dom.lotTiersAdd) dom.lotTiersAdd.addEventListener('click', function () { if (!dom.lotTiersAdd.disabled) addLotTier(); });
     dom.paused.addEventListener('change', function () {
       state.paused = dom.paused.checked;
       dom.pausedWrap.hidden = !state.paused;
