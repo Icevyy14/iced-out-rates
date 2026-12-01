@@ -3941,6 +3941,8 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-sg-pill.sc-sg-no::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;}
   #tab-scanner .sc-sg-pill.sc-sg-chk{background:color-mix(in srgb, var(--c-amber, var(--sc-check)) 15%, transparent);color:var(--c-amber, var(--sc-check));}
   #tab-scanner .sc-sg-acts{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-width:0;}
+  /* "Assumed Reverse Holo, tap to change": a quiet tag, not a button bar (the printing was chosen for you; tap it to change) */
+  #tab-scanner .sc-sg-assumed{display:block;max-width:100%;margin:2px 0 0;padding:2px 0;border:0;background:none;font:inherit;font-size:12px;font-weight:600;line-height:1.3;text-align:left;color:var(--c-dim, var(--sc-muted));text-decoration:underline dotted;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;}
   #tab-scanner .sc-sg-meta{margin-top:2px;font-size:12px;font-weight:600;line-height:1.3;color:var(--c-dim, var(--sc-muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   /* an unsure card's hint: one line on the compact panel so condition / qty / Comps stay in view; a tap shows it whole */
   #tab-scanner .sc-sg-hint-line{margin-top:3px;font-size:12px;font-weight:600;line-height:1.3;color:var(--c-dim, var(--sc-muted));
@@ -15118,7 +15120,9 @@ function searchCards(idx, query, opts) {
 
 /** Whether TCGplayer has a price for this printing (a market or a low). tcgcsv lists a row for every subtype a product could have
  *  (Normal, Holofoil, Reverse Holofoil...) with null prices for the ones that don't exist. */
-const isPricedPrinting = p => !!p && typeof p === 'object' && (p.market != null || p.low != null);
+// A price of 0 (or less) is no price: the printing is not a real choice (it must not make a card "2+ printings" and ask for a pick).
+const isPositive = v => typeof v === 'number' && isFinite(v) && v > 0;
+const isPricedPrinting = p => !!p && typeof p === 'object' && (isPositive(p.market) || isPositive(p.low));
 
 /**
  * The printings a card is priced in, most common first. Only printings with a price count: a card TCGplayer prices in ONE
@@ -15374,6 +15378,9 @@ function readLine(raw) {
     priceAsOf: raw.priceAsOf ? String(raw.priceAsOf) : null,
     addedAt: Number.isFinite(raw.addedAt) ? raw.addedAt : 0,
   });
+  // The printing was assumed (the lowest one, singlesFlow AUTO_LOWEST_PRINTING), not picked by anyone: the page says so quietly.
+  // Only a line that has it carries the field (every other line is exactly what it always was).
+  if (raw.assumed === true && line.printing) line.assumed = true;
   line.key = lineKey(line.productId, line.printing, line.condition);
   return line;
 }
@@ -15392,7 +15399,8 @@ function createSinglesList(initialLines) {
   function find(key) { return lines.find(l => l.key === key) || null; }
   function merge(line) {
     const same = find(line.key);
-    if (same) { same.quantity = clampQty(same.quantity + line.quantity); return { line: same, merged: true }; }
+    // two lines become one: it is still "assumed" only when both were (a picked copy makes the printing a real choice)
+    if (same) { same.quantity = clampQty(same.quantity + line.quantity); if (!line.assumed) delete same.assumed; return { line: same, merged: true }; }
     lines.push(line);
     return { line, merged: false };
   }
@@ -15406,7 +15414,7 @@ function createSinglesList(initialLines) {
     add(card, opts) {
       const o = opts || {};
       const line = readLine(Object.assign(cardFields(card || {}), {
-        printing: o.printing, condition: o.condition || 'NM', quantity: o.quantity == null ? 1 : o.quantity,
+        printing: o.printing, assumed: o.assumed === true, condition: o.condition || 'NM', quantity: o.quantity == null ? 1 : o.quantity,
         marketCents: o.marketCents, lowCents: o.lowCents, priceSource: o.priceSource, priceAsOf: o.priceAsOf,
         addedAt: o.now,
       }));
@@ -15432,6 +15440,8 @@ function createSinglesList(initialLines) {
       const p = patch || {};
       const next = readLine(Object.assign({}, line, {
         printing: p.printing || line.printing || null,
+        // a printing chosen on purpose is no longer assumed; a condition change keeps what it was
+        assumed: 'assumed' in p ? p.assumed === true : (p.printing ? false : line.assumed),
         condition: p.condition || line.condition,
         marketCents: 'marketCents' in p ? p.marketCents : line.marketCents,
         lowCents: 'lowCents' in p ? p.lowCents : line.lowCents,
@@ -16897,6 +16907,16 @@ window.SinglesText = {
 function hasOwn(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
 function orElse(v, d) { return v == null ? d : v; }
 
+// ── the one switch for how a card with 2+ priced printings is added ──────────────────────────────
+/**
+ * Josh, 12/1 (he scans hundreds of raw cards; every "Select version" costs real time): when a scanned card has 2+ PRICED printings the
+ * photo cannot tell apart (Holofoil or Reverse Holofoil), the LOWEST-priced one goes on the pile by itself ("when in doubt choose the
+ * lower number"), priced and counted like any other, with a quiet "Assumed Reverse Holo, tap to change" under it. It is no "to check"
+ * and blocks nothing. false: exactly the earlier rule (Penguin, 11/26: the variant is never guessed - the card waits "Pick variant",
+ * unpriced, out of every total, export blocked, until someone picks). A printing with no price never counted as a choice either way.
+ */
+var AUTO_LOWEST_PRINTING = true;
+
 // ── words that need no engine ───────────────────────────────────────────────────────────────────
 
 var SHORT_PRINTING = {
@@ -17085,6 +17105,34 @@ function staleLiveIds(lines, nowMs, maxAgeMs) {
 
 // ── the card on screen, pile helpers that need no engine ──────────────────────────────────────
 
+/** The words under a line whose printing was assumed (AUTO_LOWEST_PRINTING), or '' for any other line. */
+function assumedWords(line) {
+  return line && line.assumed === true && line.printing ? 'Assumed ' + printingLabel(line.printing) + ', tap to change' : '';
+}
+
+/**
+ * A To check item that is already decided: a card in a language the sheet doesn't buy (Josh, 12/1: "Not buying (Japanese)" is an
+ * answer, not a question). It needs no action, is not counted in "N to check" and blocks nothing; it only waits to be removed (or
+ * to be said "it is actually English").
+ */
+function isDecidedOff(item) {
+  return !!item && item.kind === 'match' && !!item.result && hardOff(item.result.offLanguage);
+}
+/**
+ * A card in a language we don't buy that the matcher NAMED (a real Japanese card: the photo's top candidate, or the matcher's
+ * "other"). A photo flagged only by looksJapanese names no card (productId null): that stays a To check, so a wrongly flagged
+ * English card can never quietly vanish.
+ */
+function hardOff(off) {
+  return !!off && Number.isSafeInteger(off.productId) && off.productId > 0 && typeof off.name === 'string' && off.name !== '';
+}
+/** How many To check items really need a person: unsure matches and failed photos, not a decided "Not buying (language)". */
+function toCheckCount(queue) {
+  return (Array.isArray(queue) ? queue : []).filter(function (q) { return !isDecidedOff(q); }).length;
+}
+/** The row/tile words for a decided language row: "Not buying (Japanese)". */
+function offLabel(lang) { return 'Not buying (' + langWord(lang) + ')'; }
+
 /** The pick's line key when that line is still in the pile (a − on the list can take it away). */
 function lineOf(pick, lines) {
   return pick && pick.lineKey && lines.some(function (l) { return l.key === pick.lineKey; }) ? pick.lineKey : null;
@@ -17113,7 +17161,7 @@ function pickLine(pick, price) {
 function addPick(pile, pick, price, now) {
   if (!pick.printing && !(pick.card && pick.card.prices && Object.keys(pick.card.prices).length > 1)) return pick;
   var opts = {
-    printing: pick.printing, condition: pick.condition, quantity: pick.quantity,
+    printing: pick.printing, assumed: pick.assumed === true, condition: pick.condition, quantity: pick.quantity,
     marketCents: price.market, lowCents: price.low, priceSource: price.source, priceAsOf: price.asOf, now: now,
   };
   var existing = pick.lineKey && pile.get(pick.lineKey) ? pick.lineKey : null;
@@ -17534,6 +17582,8 @@ function createSinglesFlow(deps) {
   });
 
   var CONDITIONS = SinglesList.CONDITIONS;
+  // (deps.autoLowestPrinting overrides the constant: for tests, and a page that wants it off without editing this file)
+  var autoLowest = d.autoLowestPrinting != null ? !!d.autoLowestPrinting : AUTO_LOWEST_PRINTING;
 
   function newPile(lines) { return SinglesList.createSinglesList(lines || []); }
   function pileFrom(saved) { return SinglesList.fromJSON(saved); }
@@ -17582,12 +17632,76 @@ function createSinglesFlow(deps) {
     return changed;
   }
 
-  /** A fresh pick. `keep` carries over the condition, how many, and the printing when the new card has it. */
-  function newPick(card, keep) {
+  /**
+   * The printing that pays least: the lowest market (else low) among the card's PRICED printings, the printingsOf order on a tie;
+   * null when none has a price. `live` is the page's live map (a live price beats the daily list, as everywhere).
+   */
+  function lowestPrinting(card, live, settings, condition) {
+    var best = null, bestCents = null;
+    printingsOf(card).forEach(function (printing) {
+      var p = priceFor(card, printing, live || {});
+      // only a printing the sheet would really BUY at this price counts (market only: no "else low"), else an assumed printing could be
+      // rejected and a buyable card would go on at $0
+      if (!(typeof p.market === 'number' && p.market > 0)) return;
+      if (best == null || p.market < bestCents) { best = printing; bestCents = p.market; }
+    });
+    // Never overpay (Josh's rule: in doubt, reject or choose the lower number): if the LOWEST printing is one the sheet would turn down
+    // (under the minimum, outside the ranges), the card might really be that one, so nothing is assumed and it waits for a pick.
+    if (best != null && settings) {
+      var lp = priceFor(card, best, live || {});
+      if (!sheetBuys(card, best, lp, settings, condition)) return null;
+    }
+    return best;
+  }
+  /** Would the sheet buy this card in this printing at this price (singles/rules.js priceCard: not rejected, not staff-priced)? */
+  function sheetBuys(card, printing, p, settings, condition) {
+    var c = {
+      productId: card.productId, name: card.name, num: card.num, set: card.setName, groupId: card.groupId == null ? null : card.groupId,
+      year: card.year, era: card.era, kind: card.kind, rarity: card.rarity, printing: printing, condition: condition || 'NM', quantity: 1,
+      marketCents: p.market, lowCents: p.low, salesAvgCents: null,
+    };
+    if (card.lang === 'ja') c.lang = 'ja';
+    var r = SinglesPrice.priceCard(c, settings);
+    return !r.rejected && !r.staffPrice;
+  }
+  /** 1st Edition: nothing reads the edition off a photo, so such a card is never assumed (it waits for a pick). */
+  function hasEdition(card) {
+    return printingsOf(card).some(function (p) { return /^1st Edition/.test(p); });
+  }
+  /**
+   * Assumed lines follow the lowest accepted printing as prices change (live prices arrive, the rate sheet loads): a line that
+   * is assumed never sits above the lowest. `cardOf(line)` -> the card (its printings). Returns how many lines moved.
+   */
+  function reassume(pile, cardOf, live, settings) {
+    var moved = 0;
+    pile.lines().forEach(function (l) {
+      if (l.assumed !== true || !l.printing) return;
+      var card = cardOf(l);
+      if (!card || !card.prices || hasEdition(card)) return;
+      var best = lowestPrinting(card, live, settings, l.condition);
+      if (!best || best === l.printing) return;
+      var pr = priceFor(card, best, live || {});
+      var r = pile.change(l.key, { printing: best, assumed: true, marketCents: pr.market, lowCents: pr.low, priceSource: pr.source, priceAsOf: pr.asOf });
+      if (r) moved++;
+    });
+    return moved;
+  }
+
+  /**
+   * A fresh pick. `keep` carries over the condition, how many, and the printing when the new card has it. A card with exactly one
+   * priced printing uses it; with 2+ and none asked for, AUTO_LOWEST_PRINTING picks the lowest one and marks the pick `assumed`
+   * (flag off, a 1st Edition card, or no printing the sheet would buy: no printing, it waits "Pick variant"). `live`: the page's live
+   * prices; `settings`: the rate sheet (only a printing it buys is assumed).
+   */
+  function newPick(card, keep, live, settings) {
     var printings = printingsOf(card);
     var k = keep || {};
     var printing = k.printing && printings.indexOf(k.printing) >= 0 ? k.printing : onlyPrinting(card);
-    return { card: card, printing: printing, condition: orElse(k.condition, 'NM'), quantity: orElse(k.quantity, 1), lineKey: null };
+    var assumed = false;
+    if (!printing && autoLowest && printings.length > 1 && !hasEdition(card)) { printing = lowestPrinting(card, live, settings, orElse(k.condition, 'NM')); assumed = !!printing; }
+    var pick = { card: card, printing: printing, condition: orElse(k.condition, 'NM'), quantity: orElse(k.quantity, 1), lineKey: null };
+    if (assumed) pick.assumed = true;
+    return pick;
   }
 
   /** What we'd pay for the pick, priced INSIDE the pile it would join (the pile rate depends on the whole pile). */
@@ -17632,24 +17746,27 @@ function createSinglesFlow(deps) {
    */
   function editPick(pile, pick, patch, live) {
     var next = Object.assign({}, pick, patch);
+    // a printing chosen on purpose (even the one it already had) ends "assumed"; a condition change keeps it
+    if (patch && 'printing' in patch && !('assumed' in patch)) delete next.assumed;
     var line = next.lineKey ? pile.get(next.lineKey) : null;
     if (!line) return Object.assign({}, next, { lineKey: null });
     var printing = next.printing || line.printing;
     var pr = priceFor(next.card, printing, live);
     var price = { marketCents: pr.market, lowCents: pr.low, priceSource: pr.source, priceAsOf: pr.asOf };
-    var moves = printing !== line.printing || next.condition !== line.condition;
+    var assumed = next.assumed === true;
+    var moves = printing !== line.printing || next.condition !== line.condition || (line.assumed === true && !assumed);
     if (line.quantity > pick.quantity) {
       // The line holds other copies too: the pick's own go onto their own line (or join one that already matches).
       if (!moves) return Object.assign({}, next, { lineKey: line.key });
       // The new line keeps the old one's place in the list (its addedAt).
-      var moved = pile.add(next.card, Object.assign({ printing: printing, condition: next.condition, quantity: pick.quantity }, price, { now: line.addedAt })).line;
+      var moved = pile.add(next.card, Object.assign({ printing: printing, assumed: assumed, condition: next.condition, quantity: pick.quantity }, price, { now: line.addedAt })).line;
       if (moved) {
         pile.setQuantity(line.key, line.quantity - pick.quantity);
         return Object.assign({}, next, { lineKey: moved.key });
       }
     }
     // The line holds only the pick's copies (or fewer): the whole line changes.
-    var changed = pile.change(line.key, Object.assign({ printing: printing, condition: next.condition }, price));
+    var changed = pile.change(line.key, Object.assign({ printing: printing, assumed: assumed, condition: next.condition }, price));
     return Object.assign({}, next, { lineKey: changed ? changed.key : null });
   }
 
@@ -17748,7 +17865,7 @@ function createSinglesFlow(deps) {
       var r = byKey.get(l.key);
       var pay = !r ? 'no buy price' : r.outcome === 'pick' ? 'pick variant' : r.outcome === 'priced' ? 'we pay ' + fmt(r.lineCents) : r.outcome === 'staff' ? 'staff price' : 'not buying';
       var market = l.marketCents == null ? 'no market price' : 'market ' + fmt(l.marketCents * l.quantity);
-      return l.quantity + 'x ' + l.name + ' (' + [l.setName, l.num].filter(Boolean).join(' ') + ', ' + (l.printing ? printingLabel(l.printing) : 'variant not picked') + ', ' + l.condition + '): ' + pay + ', ' + market;
+      return l.quantity + 'x ' + l.name + ' (' + [l.setName, l.num].filter(Boolean).join(' ') + ', ' + (l.printing ? printingLabel(l.printing) + (l.assumed ? ' (assumed)' : '') : 'variant not picked') + ', ' + l.condition + '): ' + pay + ', ' + market;
     });
     var tail = [''];
     if (priced) {
@@ -17959,7 +18076,7 @@ function createSinglesFlow(deps) {
     // engine-bound
     CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, search: search, photoResult: photoResult,
     cardById: cardById, imageUrl: imageUrl, printingsOf: printingsOf, defaultPrinting: defaultPrinting, priceFor: priceFor,
-    applyLive: applyLive, newPick: newPick, onlyPrinting: onlyPrinting, variantQuotes: variantQuotes, upTo: upTo, pickQuote: pickQuote, editPick: editPick, setPickQuantity: setPickQuantity,
+    applyLive: applyLive, newPick: newPick, onlyPrinting: onlyPrinting, lowestPrinting: lowestPrinting, reassume: reassume, hasEdition: hasEdition, autoLowestPrinting: autoLowest, variantQuotes: variantQuotes, upTo: upTo, pickQuote: pickQuote, editPick: editPick, setPickQuantity: setPickQuantity,
     fmt: fmt, excludedBy: excludedBy, whyText: whyText, payView: payView, linePay: linePay, totalsView: totalsView,
     shareText: shareText, photoOutcome: photoOutcome, typedOutcome: typedOutcome, soleMatchAdds: soleMatchAdds, afterRead: afterRead, languageGate: languageGate, textFirst: textFirst,
     loadPile: loadPile, savePile: savePile, loadToCheck: loadToCheck, saveToCheck: saveToCheck,
@@ -17979,6 +18096,7 @@ function createSinglesFlow(deps) {
     PILE_KEY: PILE_KEY, TO_CHECK_KEY: TO_CHECK_KEY, PHOTO_KEY: PHOTO_KEY,
     buysCard: buysCard, shownCard: shownCard, isOffCard: isOffCard, offNote: offNote, offHint: offHint, offAltsLabel: offAltsLabel, offTile: offTile,
     langWord: langWord, langTag: langTag, readOffCard: readOffCard, JAPANESE_OFF: JAPANESE_OFF,
+    AUTO_LOWEST_PRINTING: AUTO_LOWEST_PRINTING, assumedWords: assumedWords, isDecidedOff: isDecidedOff, hardOff: hardOff, toCheckCount: toCheckCount, offLabel: offLabel,
   };
 }
 
@@ -18053,6 +18171,12 @@ window.SinglesFlow = {
   langTag: langTag,
   readOffCard: readOffCard,
   JAPANESE_OFF: JAPANESE_OFF,
+  AUTO_LOWEST_PRINTING: AUTO_LOWEST_PRINTING,
+  assumedWords: assumedWords,
+  isDecidedOff: isDecidedOff,
+  hardOff: hardOff,
+  toCheckCount: toCheckCount,
+  offLabel: offLabel,
 };
 })();
 
@@ -18443,7 +18567,11 @@ function slides(lines, queue, opts) {
   }
   for (const q of Array.isArray(queue) ? queue : []) {
     if (!q || q.id == null) continue;
-    out.push({ id: 'q:' + q.id, kind: q.kind === 'failed' ? 'failed' : 'check', qid: q.id, t: Number(q.id) || 0, amber: true });
+    // A photo that is a card in a language the sheet doesn't buy (result.offLanguage) is "Not buying (Japanese)": a decision, so it is
+    // not amber, not a "to check" and not a card to jump to. Anything else in To check still needs a person.
+    const off = q.kind === 'match' && q.result ? q.result.offLanguage : null;
+    const decided = !!off && Number.isSafeInteger(off.productId) && off.productId > 0 && typeof off.name === 'string' && off.name !== ''; // a NAMED card, not just a looks-Japanese flag
+    out.push({ id: 'q:' + q.id, kind: q.kind === 'failed' ? 'failed' : 'check', qid: q.id, t: Number(q.id) || 0, amber: !decided, decided });
   }
   for (const w of Array.isArray(o.loading) ? o.loading : []) {
     if (!w || w.id == null) continue;
@@ -20325,7 +20453,7 @@ window.SinglesPrice = {
           if (next) { settings = next; ratesState = 'live'; } else if (!settings) ratesState = 'failed';
         }, function () {
           if (!settings) ratesState = 'failed';
-        }).then(function () { ratesAsking = false; ratesAt = now(); ensureJaBook(); render(); });
+        }).then(function () { ratesAsking = false; ratesAt = now(); ensureJaBook(); if (settings && pile && flow.reassume(pile, cardOfLine, liveMap, settings)) commitPile(); render(); });
       }
       ensureJaBook();
     }
@@ -20386,7 +20514,8 @@ window.SinglesPrice = {
         var answers = {};
         map.forEach(function (price, id) { if (price) { liveMap[id] = price; answers[id] = price; } });
         if (!Object.keys(answers).length) return;
-        if (flow.applyLive(pile, answers)) flow.savePile(pile);
+        var changedLive = flow.applyLive(pile, answers);
+        if (flow.reassume(pile, cardOfLine, liveMap, settings) || changedLive) flow.savePile(pile);
         render();
       });
     }
@@ -20805,7 +20934,7 @@ window.SinglesPrice = {
       var outcome = flow.photoOutcome(res, hint);
       var top = flow.shownCard(res);
       if (outcome === 'add' && flow.buysCard(buyLanguages(), top)) {
-        var p0 = flow.newPick(top);
+        var p0 = flow.newPick(top, null, liveMap, settings);
         var p = flow.addPick(pile, p0, flow.priceFor(top, p0.printing, liveMap), now());
         if (p.lineKey) {
           commitPile();
@@ -20885,7 +21014,9 @@ window.SinglesPrice = {
     function optsOf(qid) { return itemOpts[qid] || { condition: 'NM', quantity: 1 }; }
     /** The pick a pile line stands for (all its copies), for the flow's edit helpers. */
     function pickOfLine(line) {
-      return { card: cardOfLine(line), printing: line.printing, condition: line.condition, quantity: line.quantity, lineKey: line.key };
+      var pk = { card: cardOfLine(line), printing: line.printing, condition: line.condition, quantity: line.quantity, lineKey: line.key };
+      if (line.assumed === true) pk.assumed = true; // a condition change keeps it assumed; picking a version (editPick) ends it
+      return pk;
     }
 
     // ── taps on the card panel ───────────────────────────────────────────────────────────────────────
@@ -21281,7 +21412,7 @@ window.SinglesPrice = {
       closeType();
       // sure, or the one card the typing matched: nothing to pick between, so it goes straight on (flow.typedOutcome)
       if (flow.typedOutcome(res) === 'add' && flow.buysCard(buyLanguages(), top.card)) {
-        var p0 = flow.newPick(top.card);
+        var p0 = flow.newPick(top.card, null, liveMap, settings);
         var added = flow.addPick(pile, p0, flow.priceFor(top.card, p0.printing, liveMap), now());
         if (added.lineKey) {
           lastAdded = added; lastAddedFrom = null; jumpTo = 'l:' + added.lineKey;
@@ -21497,7 +21628,7 @@ window.SinglesPrice = {
       if (wasLast) lastAdded = lastAddedFrom = null;
       commitPile();
       showToast('Removed: ' + flow.cardLabel(line), function () {
-        var r = pile.add(line, { printing: line.printing, condition: line.condition, quantity: line.quantity, marketCents: line.marketCents,
+        var r = pile.add(line, { printing: line.printing, assumed: line.assumed === true, condition: line.condition, quantity: line.quantity, marketCents: line.marketCents,
           lowCents: line.lowCents, priceSource: line.priceSource, priceAsOf: line.priceAsOf, now: line.addedAt });
         var back = r && r.line ? r.line.key : null;
         if (back && wasLast && !lastAdded) { lastAdded = Object.assign({}, wasLast, { lineKey: back }); lastAddedFrom = wasFrom; }
@@ -21828,6 +21959,7 @@ window.SinglesPrice = {
               ? '<button type="button" class="sc-sg-selver sc-sg-quiet iop-press" data-act="ver">Version<span>' + escHtml(flow.printingLabel(line.printing)) + '</span></button>'
               : selectVersionHtml(printingsWords(card))) : '') + '</div>' +
             (metaBits.length ? '<div class="sc-sg-meta">' + escHtml(metaBits.join(' · ')) + '</div>' : '') +
+            (flow.assumedWords(line) ? '<button type="button" class="sc-sg-assumed iop-press" data-act="ver">' + escHtml(flow.assumedWords(line)) + '</button>' : '') +
           '</div>' +
         '</div>' +
         ctlHtml(line.condition, line.quantity, true);
@@ -21838,9 +21970,10 @@ window.SinglesPrice = {
       var fo = flipOf(item);
       var card = fo.list[fo.f.at] || flow.shownCard(item.result) || {};
       var off = flow.isOffCard(card);
+      var decided = off && flow.isDecidedOff(item); // "Not buying (Japanese)": decided, nothing to do (Josh, 12/1)
       var o = optsOf(item.id);
       var pill = '', meta = '';
-      if (off) pill = pillHtml('no', 'Not buying');
+      if (off) pill = pillHtml('no', flow.offLabel(card.lang));
       else {
         // no "Check it" pill: the amber Select version bar under it asks once (11/26 critic)
         var quotes = settings ? flow.variantQuotes(lines, card, { condition: o.condition, quantity: 1 }, settings, liveMap) : null;
@@ -21855,7 +21988,7 @@ window.SinglesPrice = {
       var name = card.name ? motion.displayName(card.name, card.num) : flow.langWord(card.lang) + ' card';
       // a card TCGplayer prices in ONE version has nothing to select: one tap on Add puts it on the list (no Select version sheet)
       var oneVersion = !off && flow.buysCard(buyLanguages(), card) && flow.printingsOf(card).length === 1;
-      var hintWords = off ? flow.offHint(card.lang, fo.list.length > 1) : (item.hint ? item.hint + ' ' : item.typed ? 'More than one card matches. ' : 'Not sure it\'s this one. ') +
+      var hintWords = decided ? flow.offNote(card.lang) + (fo.list.length > 1 ? " If it's actually " + flow.langWord(card.lang === 'ja' ? 'en' : 'ja') + ', tap It is ' + flow.langWord(card.lang === 'ja' ? 'en' : 'ja') + '.' : " If it's actually " + flow.langWord(card.lang === 'ja' ? 'en' : 'ja') + ', type it.') : off ? flow.offHint(card.lang, fo.list.length > 1) : (item.hint ? item.hint + ' ' : item.typed ? 'More than one card matches. ' : 'Not sure it\'s this one. ') +
         (fo.list.length > 1 ? (item.typed ? 'Tap ' + fo.f.label + ' to see each.' : 'Flip the picture to compare.') : oneVersion ? 'Tap Add if it is.' : 'Select the version to add it.');
       return '<div class="sc-sg-top">' +
           '<div class="sc-sg-pic">' + (card.productId ? pic(card.productId, '', name, 'panel') : '') + langTagHtml(card) +
@@ -21864,11 +21997,13 @@ window.SinglesPrice = {
           '<div class="sc-sg-words"><div class="sc-sg-t"><div class="sc-sg-name">' + langTagHtml(card) + escHtml(name) + '</div>' +
             '<button type="button" class="sc-sg-x iop-press" data-act="remove" aria-label="Remove this scan"></button></div>' +
             setLinesHtml(card) +
-            '<div class="sc-sg-acts">' + pill + (oneVersion ? addItHtml(flow.printingLabel(flow.printingsOf(card)[0])) : selectVersionHtml(off ? flow.offAltsLabel(card.lang) : printingsWords(card))) + '</div>' + meta +
+            '<div class="sc-sg-acts">' + pill + (decided
+              ? '<button type="button" class="sc-sg-selver sc-sg-quiet iop-press" data-act="' + (fo.list.length > 1 ? 'ver' : 'type') + '">' + (fo.list.length > 1 ? 'It is ' + escHtml(flow.langWord(card.lang === 'ja' ? 'en' : 'ja')) : 'Type it') + '</button>'
+              : oneVersion ? addItHtml(flow.printingLabel(flow.printingsOf(card)[0])) : selectVersionHtml(off ? flow.offAltsLabel(card.lang) : printingsWords(card))) + '</div>' + meta +
             '<div class="sc-sg-hint-line" data-act="hint" role="button" tabindex="0" aria-label="' + escHtml(hintWords) + '">' + escHtml(hintWords) + '</div>' +
           '</div>' +
         '</div>' +
-        ctlHtml(o.condition, o.quantity, !off);
+        (decided ? '' : ctlHtml(o.condition, o.quantity, !off));
     }
 
     function failedSlideHtml(item) {
@@ -21999,7 +22134,7 @@ window.SinglesPrice = {
             '<div class="sc-sg-row-del" aria-hidden="true">Remove</div>' +
             '<div class="sc-sg-row-in" data-open="' + escHtml(s.id) + '">' + ownHtml('l:' + l.key) + pic(l.productId, 'sc-sg-thumb', '') +
               '<div class="sc-sg-row-words"><div class="sc-sg-row-name">' + langTagHtml(l) + escHtml(motion.displayName(l.name, l.num)) + '</div>' +
-                '<div class="sc-sg-row-set">' + escHtml([flow.setTitle(l.setName) || l.setAbbr, l.printing ? flow.printingLabel(l.printing) : 'Pick variant', l.condition].filter(Boolean).join(' · ')) + '</div></div>' +
+                '<div class="sc-sg-row-set">' + escHtml([flow.setTitle(l.setName) || l.setAbbr, l.printing ? flow.printingLabel(l.printing) + (l.assumed ? ' (assumed)' : '') : 'Pick variant', l.condition].filter(Boolean).join(' · ')) + '</div></div>' +
               '<div class="sc-sg-row-right"><div class="sc-sg-row-pay' + cls + '">' + escHtml(lp.text) + '</div>' +
                 '<div class="sc-sg-qty"><button type="button" class="sc-sg-step" data-step="-1" data-key="' + escHtml(l.key) + '" aria-label="One fewer">−</button>' +
                 '<span class="sc-sg-qty-n">' + l.quantity + '</span>' +
@@ -22018,12 +22153,13 @@ window.SinglesPrice = {
         var item = queued(s.qid);
         if (!item) return '';
         var c = item.kind === 'match' ? (flipOf(item).list[flipOf(item).f.at] || {}) : null;
-        return '<div class="sc-sg-row sc-sg-amber">' +
+        var decidedRow = flow.isDecidedOff(item); // "Not buying (Japanese)": no action, no amber
+        return '<div class="sc-sg-row' + (decidedRow ? '' : ' sc-sg-amber') + '">' +
           '<div class="sc-sg-row-in" data-open="' + escHtml(s.id) + '">' +
             ownHtml('q:' + item.id) + (c && c.productId ? pic(c.productId, 'sc-sg-thumb', '') : '<span class="sc-sg-thumb"></span>') +
             '<div class="sc-sg-row-words"><div class="sc-sg-row-name">' + (c ? langTagHtml(c) + escHtml(c.name ? motion.displayName(c.name, c.num) : flow.langWord(c.lang) + ' card') : 'No match') + '</div>' +
-              '<div class="sc-sg-row-set">' + escHtml(c ? 'Not sure: tap to check' : flow.shortReason(item.reason)) + '</div></div>' +
-            '<div class="sc-sg-row-right"><div class="sc-sg-row-pay sc-sg-chk">To check</div></div>' +
+              '<div class="sc-sg-row-set">' + escHtml(decidedRow ? flow.offLabel(c && c.lang) : c ? 'Not sure: tap to check' : flow.shortReason(item.reason)) + '</div></div>' +
+            '<div class="sc-sg-row-right"><div class="sc-sg-row-pay ' + (decidedRow ? 'sc-sg-no' : 'sc-sg-chk') + '">' + (decidedRow ? 'Not buying' : 'To check') + '</div></div>' +
           '</div></div>';
       }).join('');
       el['pile-empty'].hidden = slides.length > 0;
@@ -22064,7 +22200,7 @@ window.SinglesPrice = {
       var priced = settings ? flow.pricePile(lines, settings) : null;
       var t = priced ? priced.totals : null;
       return {
-        v: 1, lines: pile.toJSON().lines, toCheck: queue.length, blockers: window.SinglesList.exportBlockers(lines),
+        v: 1, lines: pile.toJSON().lines, toCheck: flow.toCheckCount(queue), blockers: window.SinglesList.exportBlockers(lines),
         totals: {
           cards: lines.reduce(function (a, l) { return a + l.quantity; }, 0),
           marketCents: t ? t.acceptedMarketCents : null, payoutCents: t ? t.payoutCents : null, pickLines: t ? t.pickLines : window.SinglesList.exportBlockers(lines).length,
@@ -25695,7 +25831,9 @@ function tcgplayerCsv(lines) {
   });
   var text = [CSV_COLUMNS].concat(rows).map(function (r) { return r.map(csvCell).join(','); }).join('\r\n') + '\r\n';
   var cards = ordered.reduce(function (n, l) { return n + l.quantity; }, 0);
-  return { ok: true, text: text, rows: rows, cards: cards };
+  // The file keeps TCGplayer's own columns; lines whose printing was assumed (the lowest, never confirmed) are counted so the page can say so.
+  var assumed = ordered.reduce(function (n, l) { return n + (l.assumed === true ? l.quantity : 0); }, 0);
+  return { ok: true, text: text, rows: rows, cards: cards, assumed: assumed };
 }
 
 /** A list's name made safe as a file name, with .csv ("Sat 11/22" -> "Sat 11-22.csv"). */
@@ -26131,10 +26269,11 @@ window.Collections = {
       var csv = C.tcgplayerCsv(e.lines);
       if (!csv.ok) { sheetNote(csv.why, 'warn'); return; }
       var name = C.csvFileName(e.name);
+      var assumedNote = csv.assumed ? ' ' + plural(csv.assumed, 'card', 'cards') + ' went in at an assumed (lowest) printing; confirm them in Scan first if that matters.' : '';
       el.exp.disabled = true;
       deliver(csv.text, name, C.CSV_MIME).then(function (res) {
-        if (res === 'shared') { sheetNote(name + ' (' + plural(csv.cards, 'card', 'cards') + ') is ready: pick Save to Files, AirDrop or Mail in the share sheet.', 'ok'); return null; }
-        if (res === 'saved') { sheetNote('Saved ' + name + ' (' + plural(csv.cards, 'card', 'cards') + ').', 'ok'); return null; }
+        if (res === 'shared') { sheetNote(name + ' (' + plural(csv.cards, 'card', 'cards') + ') is ready: pick Save to Files, AirDrop or Mail in the share sheet.' + assumedNote, 'ok'); return null; }
+        if (res === 'saved') { sheetNote('Saved ' + name + ' (' + plural(csv.cards, 'card', 'cards') + ').' + assumedNote, 'ok'); return null; }
         if (res === 'cancelled') { sheetNote('Not saved.', ''); return null; }
         // the back-up only: this phone could not take the file at all
         return clipboard(csv.text).then(function (ok) {
