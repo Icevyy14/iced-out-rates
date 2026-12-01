@@ -4483,7 +4483,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     <div class="sc-sh-export-btns" id="sc-sh-export-btns">
       <button type="button" class="sc-btn sc-btn-primary" data-export="copy">Copy certs<span class="sc-sh-export-hint">Paste in a ticket</span></button>
       <button type="button" class="sc-btn sc-btn-quiet" data-export="copycost" id="sc-sh-export-copycost" hidden>Copy with cost<span class="sc-sh-export-hint">Cert and price</span></button>
-      <button type="button" class="sc-btn sc-btn-quiet" data-export="csv">CSV<span class="sc-sh-export-hint">Cert and Cost columns</span></button>
+      <button type="button" class="sc-btn sc-btn-quiet" data-export="csv">CSV<span class="sc-sh-export-hint">Cost, market, % and total</span></button>
       <button type="button" class="sc-btn sc-btn-quiet" data-export="xlsx">Excel<span class="sc-sh-export-hint">Long certs stay whole</span></button>
     </div>
     <p class="sc-sh-export-note" id="sc-sh-export-note" role="status"></p>
@@ -15631,8 +15631,13 @@ window.SinglesList = {
 // What it does about trouble:
 //   401           stops and reports `signin: true` until the page has a DIFFERENT token (signed in again)
 //   403           this account may not use live prices: stops for an hour
-//   429 / 503     stops until the function's `retryAt` (else 10 minutes); a 429 still carries any
-//                 prices the function had cached, and those are used
+//   429 / 503     load: a short BACKOFF (15 s, 30 s, 60 s, then 120 s, each with jitter, back to the first step after
+//                 a good answer) so a busy matcher is not "off for everybody for 10 minutes". A `retryAt` MORE than 5
+//                 minutes away is an explicit instruction (a daily cap) and is honored; a nearer one is believed as it is.
+//                 The error TEXT never decides (a limit worded without a retryAt gets the backoff: known limitation).
+//                 Only a 503 whose text plainly says the feature is disabled / turned off / paused keeps the old stop:
+//                 `retryAt`, else 10 minutes. A stop only ever EXTENDS: a late answer never shortens a longer one.
+//                 A 429 still carries any prices the function had cached, and those are used
 //   network/5xx   that batch is null this time (not cached), tried again on the next call
 // Photo matching keeps its own 403/429/503 stop: a stop on one never stops the other (a 401 stops both).
 //
@@ -15644,6 +15649,15 @@ var BATCH_SIZE = 25; // the function's own limit per POST /prices
 var CACHE_MS = 10 * 60 * 1000; // a live answer (or the function's "no price") is reused for 10 minutes
 var DEFAULT_STOP_MS = 10 * 60 * 1000; // a 429/503 that did not say until when
 var FORBIDDEN_STOP_MS = 60 * 60 * 1000;
+// Overload backoff (a 429 / 503 that is load, not a limit or "off"): stop only briefly, longer each time it repeats.
+var BACKOFF_STEPS_MS = [15 * 1000, 30 * 1000, 60 * 1000, 120 * 1000]; // the last step is the cap
+var BACKOFF_JITTER = 0.25; // each step is spread +/- 25% so phones that failed together do not return together
+var MAX_LOAD_RETRY_MS = 5 * 60 * 1000; // a retryAt on a load answer is believed for at most this long
+var FETCH_TIMEOUT_MS = 20 * 1000; // a request that has not answered by then is "network" (the page's own wait is 25 s); it always frees its slot
+var MAX_CONCURRENT_PHOTOS = 2; // photo matches in flight per phone; the rest wait their turn
+var BUSY_TEXT = 'Busy, try again in a moment';
+// A 503 that plainly says the feature is switched off (tight on purpose: "back off" or "try again shortly" are not it).
+var OFF_TEXT = /\b(?:(?:is|are)\s+(?:currently\s+)?(?:off|disabled|paused)|disabled|turned\s+off|switched\s+off)\b/i;
 var MAX_STOP_MS = 32 * 24 * 60 * 60 * 1000; // never believe a retryAt further out than a month
 var MAX_CACHE_ENTRIES = 2000;
 
@@ -15751,6 +15765,14 @@ function createSinglesLive(opts) {
   var stopUntil = 0; // prices
   var recognizeStopUntil = 0;
   var recognizeStopText = null; // the function's own words for that stop, said again while it lasts
+  var recognizeBackoff = false; // the current photo stop is a load backoff (not a limit, "off" or a 403)
+  var recognizeFails = 0; // consecutive load answers on photo matching
+  var pricesFails = 0;
+  var random = typeof o.random === 'function' ? o.random : Math.random;
+  var maxPhotos = Number.isInteger(o.maxConcurrentPhotos) && o.maxConcurrentPhotos > 0 ? o.maxConcurrentPhotos : MAX_CONCURRENT_PHOTOS;
+  var fetchTimeoutMs = Number.isFinite(o.fetchTimeoutMs) && o.fetchTimeoutMs > 0 ? o.fetchTimeoutMs : FETCH_TIMEOUT_MS;
+  var photosInFlight = 0;
+  var photoWaiters = []; // resolvers of photos waiting for a slot
   var deadToken = null; // the token that got a 401: nothing is sent with it again
   var lastError = null;
 
@@ -15779,32 +15801,92 @@ function createSinglesLive(opts) {
     if (t) headers.authorization = 'Bearer ' + t;
     if (anonKey) headers.apikey = anonKey;
     if (device) body = Object.assign({}, body, { device: device });
-    return Promise.resolve().then(function () {
-      return fetchFn(base + path, { method: 'POST', headers: headers, body: JSON.stringify(body) });
+    // ONE timer covers the whole exchange, the headers AND the body, and the exchange settles exactly once. It resolves
+    // { status, __body } (the body already read, null when unreadable) or rejects (an Error with .timeout = true on the timer).
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        var e = new Error('timeout');
+        e.timeout = true;
+        reject(e);
+      }, fetchTimeoutMs);
+      function finish(fn, v) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        fn(v);
+      }
+      Promise.resolve()
+        .then(function () { return fetchFn(base + path, { method: 'POST', headers: headers, body: JSON.stringify(body) }); })
+        .then(function (res) {
+          return Promise.resolve()
+            .then(function () { return res && typeof res.json === 'function' ? res.json() : null; })
+            .catch(function () { return null; })
+            .then(function (parsed) { finish(resolve, { status: Number(res && res.status), __body: parsed === undefined ? null : parsed }); });
+        })
+        .catch(function (e) { finish(reject, e); });
     });
   }
 
+  /** The body post() already read (null when there was none or it was unreadable). */
   function readJson(res) {
-    return Promise.resolve()
-      .then(function () { return res && typeof res.json === 'function' ? res.json() : null; })
-      .catch(function () { return null; });
+    return Promise.resolve(res && res.__body !== undefined ? res.__body : null);
+  }
+
+  /** The nth consecutive load failure's stop: 15 s, 30 s, 60 s, then 120 s, spread by the jitter. */
+  function backoffMs(n) {
+    var step = BACKOFF_STEPS_MS[Math.min(n, BACKOFF_STEPS_MS.length) - 1];
+    var r = Number(random());
+    if (!isFinite(r)) r = 0.5;
+    r = Math.max(0, Math.min(1, r));
+    return Math.round(step * (1 + BACKOFF_JITTER * (2 * r - 1)));
+  }
+
+  /** One of the photo slots (at most maxPhotos in flight); resolves with the release function. */
+  function takePhotoSlot() {
+    if (photosInFlight < maxPhotos) {
+      photosInFlight++;
+      return Promise.resolve(releasePhotoSlot);
+    }
+    return new Promise(function (resolve) { photoWaiters.push(resolve); });
+  }
+  function releasePhotoSlot() {
+    var next = photoWaiters.shift();
+    if (next) next(releasePhotoSlot); // the slot passes straight on
+    else photosInFlight = Math.max(0, photosInFlight - 1);
   }
 
   /** What a non-2xx answer means for the next calls. */
+  /** A stop only ever extends: a late answer never shortens a longer stop or flips what kind it is. -> whether it extended. */
+  function extendStop(isPrices, until, backoff, words) {
+    if (isPrices) { if (until > stopUntil) { stopUntil = until; return true; } return false; }
+    if (until > recognizeStopUntil) { recognizeStopUntil = until; recognizeBackoff = backoff; recognizeStopText = words; return true; }
+    return false;
+  }
+
   function noteTrouble(status, body, which) {
     var t = now();
+    var isPrices = which === 'prices';
+    var extend = function (until, backoff, words) { return extendStop(isPrices, until, backoff, words); };
     if (status === 401) {
       deadToken = token();
       lastError = 'signin';
     } else if (status === 403) {
       lastError = 'forbidden';
-      if (which === 'prices') stopUntil = t + FORBIDDEN_STOP_MS;
-      else recognizeStopUntil = t + FORBIDDEN_STOP_MS;
+      extend(t + FORBIDDEN_STOP_MS, false, body && typeof body.error === 'string' && body.error.trim() ? body.error.trim() : null);
     } else if (status === 429 || status === 503) {
-      var until = stopTime(body && body.retryAt, t, DEFAULT_STOP_MS);
-      lastError = (body && typeof body.error === 'string' && body.error) || (status === 503 ? 'live prices are off' : 'live prices are paused');
-      if (which === 'prices') stopUntil = until;
-      else recognizeStopUntil = until;
+      var said = body && typeof body.error === 'string' ? body.error : '';
+      var words = said.trim() ? said.trim() : null;
+      var asked = stopTime(body && body.retryAt, t, 0); // t when there is no usable retryAt
+      var off = status === 503 && OFF_TEXT.test(said);
+      var extended;
+      if (off) extended = extend(stopTime(body && body.retryAt, t, DEFAULT_STOP_MS), false, words);
+      else if (asked - t > MAX_LOAD_RETRY_MS) extended = extend(asked, false, words); // an explicit instruction (a daily cap): honored
+      else if (asked > t) extended = extend(asked, false, words); // a near retryAt: believed as it is
+      else extended = extend(t + backoffMs(isPrices ? ++pricesFails : ++recognizeFails), true, words);
+      if (extended || lastError === null) lastError = said || (status === 503 ? 'live prices are off' : 'live prices are paused');
     } else {
       lastError = 'live prices answered ' + status;
     }
@@ -15830,6 +15912,7 @@ function createSinglesLive(opts) {
               return { got: got, keepGoing: true };
             }
             lastError = null;
+            pricesFails = 0;
             ids.forEach(function (id) {
               var price = hasOwn(prices, id) ? readLivePrice(prices[id]) : null;
               got[id] = price;
@@ -15945,17 +16028,19 @@ function createSinglesLive(opts) {
     function miss(error, stoppedUntil, offline) {
       return { candidates: [], confident: false, error: error, stoppedUntil: stoppedUntil, offline: offline };
     }
+    function stopped() {
+      return miss(recognizeBackoff ? BUSY_TEXT : recognizeStopText || 'photo matching is paused', recognizeStopUntil, false);
+    }
     var buy = sendableBuyLanguages(opts && opts.buyLanguages);
     try {
       if (!fetchFn || !base || signedOut()) return Promise.resolve(miss('photo matching is off', null, false));
-      if (now() < recognizeStopUntil) {
-        return Promise.resolve(miss(recognizeStopText || 'photo matching is paused', recognizeStopUntil, false));
-      }
+      if (now() < recognizeStopUntil) return Promise.resolve(stopped());
       if (typeof base64Jpeg !== 'string' || !base64Jpeg) return Promise.resolve(miss('no photo', null, false));
     } catch (e) {
       return Promise.resolve(miss('photo matching is off', null, false));
     }
-    return post('/recognize', buy ? { image: base64Jpeg, buyLanguages: buy } : { image: base64Jpeg })
+    function send() {
+      return post('/recognize', buy ? { image: base64Jpeg, buyLanguages: buy } : { image: base64Jpeg })
       .then(function (res) {
         var status = Number(res && res.status);
         return readJson(res).then(function (body) {
@@ -15978,22 +16063,45 @@ function createSinglesLive(opts) {
             var other = readOther(body.other);
             if (other) answer.other = other;
             if (body.languageKnown === true) answer.languageKnown = true;
+            recognizeFails = 0; // a good answer: the backoff starts over
             return answer;
           }
           noteTrouble(status, body, 'recognize');
           if (status >= 200 && status < 300) return miss('photo matching sent an answer we could not read', null, false);
           var said = body && typeof body.error === 'string' && body.error.trim() ? body.error.trim() : null;
-          var stopped = status === 403 || status === 429 || status === 503; // noteTrouble just set recognizeStopUntil
-          if (stopped) recognizeStopText = said;
-          return miss(said || 'photo matching answered ' + status, stopped ? recognizeStopUntil : null, false);
+          var stop = status === 403 || status === 429 || status === 503; // noteTrouble just extended recognizeStopUntil
+          if (stop && recognizeBackoff) return stopped(); // load: "Busy, try again in a moment", not the server's raw words
+          return miss(said || 'photo matching answered ' + status, stop ? recognizeStopUntil : null, false);
         });
-      }, function () {
+      }, function (e) {
         lastError = 'network';
-        return miss('network', null, true); // no signal is not a stop: the next photo tries again
+        if (e && e.timeout) {
+          // it did not answer in time: the matcher is overloaded. One backoff step (the same steps and jitter), said as busy.
+          extendStop(false, now() + backoffMs(++recognizeFails), true, null);
+          return stopped();
+        }
+        return miss('network', null, true); // no signal (a fast network error) is not a stop: the next photo tries again
       })
       .catch(function () {
         return miss('photo matching sent an answer we could not read', null, false);
       });
+  }
+    // At most maxPhotos photos in flight per phone; the rest wait. A photo that waited re-checks the stop: if the function got busy
+    // while it queued, it fails at once into the Retry row ("Busy, try again in a moment") instead of adding to the load.
+    return takePhotoSlot().then(function (release) {
+      var freed = false;
+      function free() { if (!freed) { freed = true; release(); } }
+      var unreadable = function () { return miss('photo matching sent an answer we could not read', null, false); };
+      try {
+        if (signedOut()) { free(); return miss('photo matching is off', null, false); } // signed out while it waited
+        if (opts && typeof opts.cancelled === 'function' && opts.cancelled()) { free(); return miss('no photo', null, false); } // dropped while it waited
+        if (now() < recognizeStopUntil) { free(); return stopped(); }
+        return send().then(function (r) { free(); return r; }, function () { free(); return unreadable(); });
+      } catch (e) {
+        free(); // a throwing check never leaks the slot, and never makes recognizeMatch reject
+        return unreadable();
+      }
+    });
   }
 
   /** Ranked candidates for a card photo (base64 JPEG), best first; [] when off, stopped or failing. Never rejects. */
@@ -16007,7 +16115,12 @@ function createSinglesLive(opts) {
     return { lastError: lastError, stopUntil: stopUntil > t ? stopUntil : null, signin: !!base && signedOut() };
   }
 
-  return { enabled: enabled, pricesFor: pricesFor, recognize: recognize, recognizeMatch: recognizeMatch, status: status };
+  /** Photo matching is in a short load backoff until this time (epoch ms), else null: the page says "busy" and carries on. */
+  function photoBackoffUntil() {
+    return recognizeBackoff && recognizeStopUntil > now() ? recognizeStopUntil : null;
+  }
+
+  return { photoBackoffUntil: photoBackoffUntil, enabled: enabled, pricesFor: pricesFor, recognize: recognize, recognizeMatch: recognizeMatch, status: status };
 }
 
 /**
@@ -16048,6 +16161,12 @@ window.SinglesLive = {
   CACHE_MS: CACHE_MS,
   DEFAULT_STOP_MS: DEFAULT_STOP_MS,
   FORBIDDEN_STOP_MS: FORBIDDEN_STOP_MS,
+  BACKOFF_STEPS_MS: BACKOFF_STEPS_MS,
+  FETCH_TIMEOUT_MS: FETCH_TIMEOUT_MS,
+  BACKOFF_JITTER: BACKOFF_JITTER,
+  MAX_LOAD_RETRY_MS: MAX_LOAD_RETRY_MS,
+  MAX_CONCURRENT_PHOTOS: MAX_CONCURRENT_PHOTOS,
+  BUSY_TEXT: BUSY_TEXT,
 };
 })();
 
@@ -17172,6 +17291,7 @@ function matchItem(id, result, hint) {
 var NO_SIGNAL = "No signal. It's kept here: tap Retry when you have signal.";
 var NOT_TOLD = "Couldn't tell which card this is. Try again with the card filling the frame, or type it.";
 var PAUSED = 'Photo matching is paused for a few minutes. Type the card or try again soon.';
+var BUSY = 'Busy, try again in a moment';
 var NO_ANSWER = "Photo matching didn't answer. Try again, or type the card.";
 var NOT_SENT = "Couldn't send this photo. Scan the card again or type it.";
 var OFF = "Photo matching is off right now. Type the card's name or number instead.";
@@ -17183,6 +17303,8 @@ var PHOTO_TROUBLE = {
   // the client's own (singlesLive.js recognizeMatch)
   'network': { reason: NO_SIGNAL, retryable: true },
   'photo matching is paused': { reason: PAUSED, retryable: true },
+  // a short load backoff (singlesLive BUSY_TEXT): Retry works as soon as it ends
+  'busy, try again in a moment': { reason: BUSY, retryable: true },
   'photo matching sent an answer we could not read': { reason: NO_ANSWER, retryable: true },
   'photo matching is off': { reason: OFF, retryable: false },
   'no photo': { reason: NOT_SENT, retryable: false },
@@ -17233,6 +17355,7 @@ var SHORT_REASON = {};
 SHORT_REASON[NO_SIGNAL] = 'No signal. Kept to retry.';
 SHORT_REASON[NOT_TOLD] = "Couldn't tell. Type it.";
 SHORT_REASON[PAUSED] = 'Matching paused. Type it.';
+SHORT_REASON[BUSY] = 'Busy. Try again.';
 SHORT_REASON[NO_ANSWER] = 'No answer. Try again.';
 SHORT_REASON[NOT_SENT] = "Couldn't send. Scan again.";
 SHORT_REASON[OFF] = 'Matching off. Type it.';
@@ -19281,6 +19404,8 @@ window.SinglesPrice = {
     function clearShots() { nextShots = []; queueEpoch++; }
     var autoTaps = []; // Auto's photo taps of the last AUTO_SLAB_MS: { at, done, slab, pick, queueId } (slabTaken drops what a slab read undoes)
     var note = '', noteTimer = null, toastTimer = null, toastUndo = null, flashTimer = null;
+    var BUSY_HINT = 'Photo matching is busy, retrying'; // photo matching is in a short backoff: typed search and slabs carry on
+    var busyTimer = null;
     var SEEN_HINT = 'Barcode found, hold steady'; // Classic's own words
     var seenNow = false, tickTimer = null; // 1.14.2: the app's camera sees a barcode now; the green tick's timer
     var stream = null, camStarting = false, camGen = 0, camMsg = '';
@@ -20171,8 +20296,9 @@ window.SinglesPrice = {
     /** The photo matcher's answer for the narrowed languages. NOT cut here: the match merge (SinglesMatch.mergePhotoMatch, with the same
         narrowed buyLanguages) drops every candidate in an unchecked language itself and keeps the clear "not buying / other language" card,
         and the matcher's `confident` only ever stands for ITS top card (dropped: the next one is never sure). */
-    function recognizeIn(photo, buy) {
-      return live.recognizeMatch(photo, { buyLanguages: buy });
+    function recognizeIn(photo, buy, forSeller) {
+      // cancelled: a photo still waiting for its turn is skipped when its seller is gone (the answer would be dropped anyway)
+      return live.recognizeMatch(photo, { buyLanguages: buy, cancelled: function () { return fromLast(forSeller); } });
     }
     function scopeTap(lang) {
       var next = flow.scopeToggle(buyLanguages(), getKey(SCOPE_KEY), lang);
@@ -20566,7 +20692,7 @@ window.SinglesPrice = {
       var buy = scanBuy(); // the languages checked on the camera when the photo was taken
       Promise.resolve().then(function () {
         if (fromLast(forSeller)) return null;
-        return recognizeIn(photo, buy).then(function (f) {
+        return recognizeIn(photo, buy, forSeller).then(function (f) {
           found = f;
           return idx ? flow.photoResult(idx, f.candidates, f.confident, { answer: f, buyLanguages: buy, jaIdx: jaIdx }) : null;
         });
@@ -20603,7 +20729,7 @@ window.SinglesPrice = {
       Promise.resolve().then(function () {
         var read = text.readText(idx, ocr, { live: liveMap });
         return flow.textFirst(idx, read, function () {
-          return fromLast(forSeller) ? Promise.resolve(null) : recognizeIn(photo, buy);
+          return fromLast(forSeller) ? Promise.resolve(null) : recognizeIn(photo, buy, forSeller);
         }, { buyLanguages: buy, jaIdx: jaIdx });
       }).then(function (decided) { return decided.next; }, function () {
         return Object.assign({ step: 'failed' }, flow.failedReason({ error: 'internal' }));
@@ -21450,10 +21576,15 @@ window.SinglesPrice = {
       el.guide.hidden = false;
       el['cam-on'].disabled = camStarting;
       el['cam-text'].textContent = (view.off && camMsg) || 'Camera off';
+      var busyUntil = null; // the live client's short photo backoff: one calm line, then it draws itself again when the backoff ends
+      try { busyUntil = live && live.photoBackoffUntil ? live.photoBackoffUntil() : null; } catch (e) { busyUntil = null; }
+      clearTimeout(busyTimer);
+      if (busyUntil) busyTimer = setTimeout(renderCam, Math.max(250, busyUntil - now() + 50));
       var seenHint = !view.off && seenNow && !capturing && !matching && one() && readsBarcodes();
       el.hint.textContent = view.off ? (camWhy === 'failed' ? 'Tap the camera to try again' : (camWhy && camMsg) ? 'Tap search to type the card' : 'Tap the camera to scan cards')
         : seenHint ? SEEN_HINT
         : (note ? flow.cameraHint({ capturing: false, note: note, ready: ready }) // (no "Hold still…" while a picture is taken: Josh, 12/1, taps must not feel like a pause)
+          : (busyUntil && !view.off && (!one() || kindChosen() !== 'slab')) ? BUSY_HINT
           : one() ? window.OneScan.hintFor(kindChosen(), rawAllowed()) : 'Fill the frame with one card, then tap'); // (a photo being matched is a loading card on the tray: nothing here)
       if (el.hint.classList) el.hint.classList.toggle('sc-sg-hint-seen', seenHint);
       renderScope();
@@ -22303,8 +22434,13 @@ window.SheetBook = {
 //   - fileBase: a sheet's name made safe as a file name ("Sheet 11/24" -> "Sheet 11-24").
 // PRICE PAID (Josh, 11/27): the export functions take either certs (strings: the certs-only files above, unchanged) or rows
 // ({ cert, cost }: cost in whole cents, null = not set). Given rows, the CSV and the .xlsx gain a second column, "Cost" (plain dollars
-// with cents, "12.34"; a number cell in the .xlsx; BLANK when the row has no cost), and copyWithCost writes "cert<TAB>cost" lines.
+// with cents, "12.34"; a number cell in the .xlsx; BLANK when the row has no cost), and copyWithCost writes bare "cert<TAB>cost" lines (never changed by the export columns).
 // copyText stays certs only whatever it is given, so a paste into a ticket is never changed by a price.
+// More money columns (Josh, 12/1): rows may also carry grader and mv (market value in cents when added). When any row has a cost, the
+// files and Copy with cost carry: Cert, Grader (only if some row has one), Cost, Market, "% of market" (cost over market, one
+// decimal, blank when cost or market is missing or market is 0), then a TOTAL row: total cost, total market (rows that have one),
+// and the overall % over only the rows that have BOTH (the .xlsx adds a note under it saying so; the CSV has a blank line before TOTAL and no note). A sheet with no
+// cost at all is still just the Cert column. Only what the rows already store is used: no lookup, no network.
 // A cert here is digits only (certs.js parseOneCert's `cert`); anything else is left out, so no other text can reach a file.
 //
 // Pure (embedded whole into the page by rates-portal/build-portal.js as window.SheetFiles). Tested in scanner/sheetPage.test.js,
@@ -22323,29 +22459,79 @@ function onlyCerts(certs) {
 
 function certOf(x) { return x && typeof x === 'object' ? x.cert : x; }
 
-/** Rows ({ cert, cost }) given? Then the files carry the Cost column. A plain list of certs is the certs-only file. */
-function withCost(list) { return Array.isArray(list) && list.some(function (x) { return x && typeof x === 'object'; }); }
+/** Any row with a cost? Then the files carry the money columns. A plain list of certs, or rows with no cost at all, is the certs-only file. */
+function withCost(list) {
+  return Array.isArray(list) && list.some(function (x) { return x && typeof x === 'object' && typeof x.cost === 'number' && isFinite(x.cost) && x.cost >= 0; });
+}
 
-/** [{ cert, cost }] for the valid certs of a list (strings or rows); cost is whole cents or null. */
+/** [{ cert, grader, cost, mv }] for the valid certs of a list (strings or rows); cost and mv are whole cents or null. */
 function rowsOf(list) {
   return (Array.isArray(list) ? list : []).map(function (x) {
+    var o = x && typeof x === 'object';
     var cert = String(certOf(x) == null ? '' : certOf(x));
-    var c = x && typeof x === 'object' && typeof x.cost === 'number' && isFinite(x.cost) && x.cost >= 0 ? Math.round(x.cost) : null;
-    return { cert: cert, cost: c };
+    var c = o && typeof x.cost === 'number' && isFinite(x.cost) && x.cost >= 0 ? Math.round(x.cost) : null;
+    var m = o && typeof x.mv === 'number' && isFinite(x.mv) && x.mv > 0 ? Math.round(x.mv) : null;
+    var g = o && typeof x.grader === 'string' && /^[A-Za-z]{2,8}$/.test(x.grader) ? x.grader.toUpperCase() : '';
+    return { cert: cert, grader: g, cost: c, mv: m };
   }).filter(function (r) { return /^\d{1,20}$/.test(r.cert); });
 }
 
 /** 1234 -> "12.34" (integer arithmetic, no float noise). */
 function dollars(c) { var n = Math.round(c); return Math.floor(n / 100) + '.' + (n % 100 < 10 ? '0' : '') + (n % 100); }
 
+/** cost over market as a percent with one decimal ("92.5"), or '' when either is missing or market is 0. Integer arithmetic. */
+function pctOf(cost, mv) {
+  if (cost == null || !mv) return '';
+  var t = Math.round((cost * 1000) / mv); // tenths of a percent
+  return Math.floor(t / 10) + '.' + (t % 10);
+}
+
 function copyText(certs) { return onlyCerts((Array.isArray(certs) ? certs : []).map(certOf)).join('\n'); }
 
-/** "cert<TAB>12.34" per line, the cost blank when not set: pastes as two columns. */
+/** The table behind the money exports: { head: [labels], body: [[cells]], total: [cells], note: string }. A cell is { s: text } or
+    { n: 'plain number text' } (n '' = blank). Columns: Cert, Grader (only when a row has one), Cost, Market, % of market. */
+function tableOf(list) {
+  var rows = rowsOf(list);
+  var grader = rows.some(function (r) { return r.grader; });
+  var head = ['Cert'].concat(grader ? ['Grader'] : [], ['Cost', 'Market', '% of market']);
+  var num = function (v) { return { n: v }; };
+  var body = rows.map(function (r) {
+    return [{ s: r.cert }].concat(grader ? [{ s: r.grader }] : [],
+      [num(r.cost == null ? '' : dollars(r.cost)), num(r.mv == null ? '' : dollars(r.mv)), num(pctOf(r.cost, r.mv))]);
+  });
+  var cost = 0, mv = 0, bc = 0, bm = 0, both = 0, costed = 0, marketed = 0;
+  rows.forEach(function (r) {
+    if (r.cost != null) { cost += r.cost; costed += 1; }
+    if (r.mv != null) { mv += r.mv; marketed += 1; }
+    if (r.cost != null && r.mv != null) { bc += r.cost; bm += r.mv; both += 1; }
+  });
+  var total = [{ s: 'TOTAL', bold: true }].concat(grader ? [{ s: '', bold: true }] : [],
+    [{ n: dollars(cost), bold: true }, { n: mv ? dollars(mv) : '', bold: true }, { n: pctOf(bc, bm), bold: true }]);
+  var note = '% of market: cards with both a cost and a market (' + both + ' of ' + rows.length + ' cards)';
+  return { head: head, body: body, total: total, note: note };
+}
+
+function csvCell(c) {
+  var v = c.s != null ? c.s : c.n;
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
+/** The money table as text lines for the CSV: cells joined by `sep`, a blank line, then the TOTAL line (no note: the .xlsx and the Export sheet explain the %). */
+function tableLines(list, sep) {
+  var t = tableOf(list);
+  var lines = [t.head.join(sep)];
+  t.body.forEach(function (r) { lines.push(r.map(csvCell).join(sep)); });
+  lines.push('');
+  lines.push(t.total.map(csvCell).join(sep));
+  return lines;
+}
+
+/** "cert<TAB>12.34" per line, the cost blank when not set: pastes as two columns. Bare lines, exactly as before the export columns (no header, no TOTAL). */
 function copyWithCost(list) { return rowsOf(list).map(function (r) { return r.cert + '\t' + (r.cost == null ? '' : dollars(r.cost)); }).join('\n'); }
 
 function csvText(list) {
-  if (!withCost(list)) return [CSV_HEADER].concat(onlyCerts(list)).join('\r\n') + '\r\n';
-  return [CSV_HEADER + ',' + COST_HEADER].concat(rowsOf(list).map(function (r) { return r.cert + ',' + (r.cost == null ? '' : dollars(r.cost)); })).join('\r\n') + '\r\n';
+  if (!withCost(list)) return [CSV_HEADER].concat(onlyCerts((Array.isArray(list) ? list : []).map(certOf))).join('\r\n') + '\r\n';
+  return tableLines(list, ',').join('\r\n') + '\r\n';
 }
 
 function fileBase(name) {
@@ -22415,19 +22601,45 @@ var NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 var NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 var NS_PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
-/** The worksheet XML: "Cert" in A1, then one TEXT cell per cert (inline strings, style 1 = the Text number format "@"). */
+function colName(i) { return String.fromCharCode(65 + i); }
+
+/** The worksheet XML. Certs-only: "Cert" in A1 then one TEXT cell per cert (inline strings, style 1 = the Text format "@").
+    With costs: the money table. Cert and Grader are text cells; Cost and Market are number cells (style 2, two decimals) and
+    "% of market" a number cell (style 3, one decimal); blank = no cell. The TOTAL row is bold (styles 4 to 6, header 7). */
 function sheetXml(list) {
-  var costs = withCost(list);
-  var head = '<c r="A1" t="inlineStr"><is><t>' + CSV_HEADER + '</t></is></c>' + (costs ? '<c r="B1" t="inlineStr"><is><t>' + COST_HEADER + '</t></is></c>' : '');
-  var rows = ['<row r="1">' + head + '</row>'];
-  rowsOf(list).forEach(function (x, i) {
-    var r = i + 2;
-    // the cost is a real number cell (style 2: two decimals) so a sum works; no cell at all when it is not set
-    rows.push('<row r="' + r + '"><c r="A' + r + '" s="1" t="inlineStr"><is><t>' + x.cert + '</t></is></c>' +
-      (costs && x.cost != null ? '<c r="B' + r + '" s="2"><v>' + dollars(x.cost) + '</v></c>' : '') + '</row>');
-  });
-  return XML_HEAD + '<worksheet xmlns="' + NS_MAIN + '"><cols><col min="1" max="1" width="20" style="1" customWidth="1"/>' +
-    (costs ? '<col min="2" max="2" width="14" customWidth="1"/>' : '') + '</cols><sheetData>' + rows.join('') + '</sheetData></worksheet>';
+  var rowsXml = [], cols;
+  var esc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  if (!withCost(list)) {
+    rowsXml.push('<row r="1"><c r="A1" t="inlineStr"><is><t>' + CSV_HEADER + '</t></is></c></row>');
+    rowsOf(list).forEach(function (x, i) {
+      var r = i + 2;
+      rowsXml.push('<row r="' + r + '"><c r="A' + r + '" s="1" t="inlineStr"><is><t>' + x.cert + '</t></is></c></row>');
+    });
+    cols = '<col min="1" max="1" width="20" style="1" customWidth="1"/>';
+  } else {
+    var t = tableOf(list);
+    var ncols = t.head.length;
+    var hasGrader = ncols === 5;
+    var styleOf = function (ci, bold) {
+      if (ci === 0 || (hasGrader && ci === 1)) return bold ? 4 : (ci === 0 ? 1 : 0);
+      return ci === ncols - 1 ? (bold ? 6 : 3) : (bold ? 5 : 2);
+    };
+    var cell = function (c, ci, r) {
+      var ref = colName(ci) + r, s = styleOf(ci, !!c.bold);
+      if (c.s != null) return c.s === '' ? '' : '<c r="' + ref + '" s="' + s + '" t="inlineStr"><is><t>' + esc(c.s) + '</t></is></c>';
+      return c.n === '' ? '' : '<c r="' + ref + '" s="' + s + '"><v>' + c.n + '</v></c>';
+    };
+    rowsXml.push('<row r="1">' + t.head.map(function (h, ci) { return '<c r="' + colName(ci) + '1" s="7" t="inlineStr"><is><t>' + esc(h) + '</t></is></c>'; }).join('') + '</row>');
+    var r = 2;
+    t.body.forEach(function (row) { rowsXml.push('<row r="' + r + '">' + row.map(function (c, ci) { return cell(c, ci, r); }).join('') + '</row>'); r++; });
+    r++; // a blank row, so TOTAL is not read as a data row
+    rowsXml.push('<row r="' + r + '">' + t.total.map(function (c, ci) { return cell(c, ci, r); }).join('') + '</row>');
+    r += 2; // blank row, then the note
+    rowsXml.push('<row r="' + r + '"><c r="A' + r + '" t="inlineStr"><is><t>' + esc(t.note) + '</t></is></c></row>');
+    cols = '<col min="1" max="1" width="20" style="1" customWidth="1"/>' + (hasGrader ? '<col min="2" max="2" width="10" customWidth="1"/>' : '') +
+      '<col min="' + (ncols - 2) + '" max="' + ncols + '" width="14" customWidth="1"/>';
+  }
+  return XML_HEAD + '<worksheet xmlns="' + NS_MAIN + '"><cols>' + cols + '</cols><sheetData>' + rowsXml.join('') + '</sheetData></worksheet>';
 }
 
 function xlsxParts(list) {
@@ -22446,13 +22658,20 @@ function xlsxParts(list) {
       '<Relationship Id="rId1" Type="' + NS_REL + '/worksheet" Target="worksheets/sheet1.xml"/>' +
       '<Relationship Id="rId2" Type="' + NS_REL + '/styles" Target="styles.xml"/></Relationships>' },
     { name: 'xl/styles.xml', text: XML_HEAD + '<styleSheet xmlns="' + NS_MAIN + '">' +
-      '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>' +
+      '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts>' +
+      '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
       '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-      '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      // 0 plain, 1 text, 2 two decimals, 3 one decimal, 4 bold text, 5 bold two decimals, 6 bold one decimal, 7 bold (header)
+      '<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
       '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
-      '<xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>' +
+      '<xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+      '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+      '<xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>' +
+      '<xf numFmtId="2" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>' +
+      '<xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>' +
+      '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' },
     { name: 'xl/worksheets/sheet1.xml', text: sheetXml(list) },
   ];
@@ -22461,6 +22680,8 @@ function xlsxParts(list) {
 function xlsxBytes(list) { return zipStored(xlsxParts(list)); }
 
 window.SheetFiles = {
+  pctOf: pctOf,
+  tableOf: tableOf,
   CSV_HEADER: CSV_HEADER,
   COST_HEADER: COST_HEADER,
   copyWithCost: copyWithCost,
@@ -23001,7 +23222,7 @@ window.SheetFiles = {
       var costed = book.totals(s).costed > 0;
       if (el['export-copycost']) el['export-copycost'].hidden = !costed;
       el['export-sub'].textContent = plural(s.rows.length, 'cert', 'certs') + ' from ' + s.name + ', in the order you scanned them.' +
-        (costed ? ' Copy certs is just the certs; the files and Copy with cost carry what you paid.' : ' The files have a Cost column, blank until you set a price.');
+        (costed ? ' The CSV and Excel have cert, cost, market, % of market (cards with both a cost and a market) and a total. Copy certs and Copy with cost stay plain.' : ' Set a price and the files add cost, market, % of market and a total.');
       openDialog(el.export);
     }
     function clipboard(text) {
@@ -23067,7 +23288,7 @@ window.SheetFiles = {
         });
       };
       var done = function () { render(); renderPicker(); };
-      var rows = s.rows.map(function (r) { return { cert: r.cert, cost: r.cost == null ? null : r.cost }; });
+      var rows = s.rows.map(function (r) { return { cert: r.cert, grader: r.grader || null, cost: r.cost == null ? null : r.cost, mv: r.mv || null }; });
       if (kind === 'copycost') {
         clipboard(F.copyWithCost(rows)).then(function (ok) {
           if (ok) { book.markExported(s.id); exportNote('Copied ' + count + ' with cost. Paste them anywhere.'); }
@@ -23134,7 +23355,7 @@ window.SheetFiles = {
       var total = paid && typeof paid.total === 'number' ? paid.total : null;
       var keys = [];
       certs.forEach(function (p) {
-        var r = book.add(s.id, p, { mv: total != null ? p.marketCents : null, cost: each }); // the market is kept only for a lot (its split needs it)
+        var r = book.add(s.id, p, { mv: p.marketCents, cost: each }); // the market is kept for every card (the export shows it; only a lot split uses it), on the phone only
         if (r.ok) { n.added++; keys.push(r.row.key); } else if (r.dup) n.dup++; else if (r.zero) n.zero++; else n.bad++;
       });
       if (each != null && n.added) n.paidCents = each;
