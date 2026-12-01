@@ -3735,14 +3735,9 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     transition:box-shadow 220ms var(--sc-ease);
   }
   #tab-scanner .sc-sg-guide.sc-sg-placed{transform:none;}
-  #tab-scanner .sc-sg-cam.sc-sg-reading .sc-sg-guide{animation:sc-sg-appear 240ms var(--sc-ease) both, sc-sg-glow 1.1s ease-in-out infinite alternate;}
   /* a card that went on: the outline turns green with a soft glow (mockup 5); one that needs a look: amber */
   #tab-scanner .sc-sg-cam.sc-sg-ok .sc-sg-guide{box-shadow:0 0 0 3px var(--c-green, var(--sc-clv)), 0 0 26px 2px color-mix(in srgb, var(--c-green, var(--sc-clv)) 50%, transparent), 0 0 0 9999px color-mix(in srgb, var(--sc-cam) 34%, transparent);}
   #tab-scanner .sc-sg-cam.sc-sg-look .sc-sg-guide{box-shadow:0 0 0 3px var(--c-amber, var(--sc-check)), 0 0 26px 2px color-mix(in srgb, var(--c-amber, var(--sc-check)) 40%, transparent), 0 0 0 9999px color-mix(in srgb, var(--sc-cam) 34%, transparent);}
-  @keyframes sc-sg-glow{
-    from{box-shadow:0 0 0 2px var(--sc-danger-ink), 0 0 0 9999px color-mix(in srgb, var(--sc-cam) 34%, transparent);}
-    to{box-shadow:0 0 0 3px var(--c-ice, var(--sc-steel-ink)), 0 0 22px 2px var(--sc-focus-soft), 0 0 0 9999px color-mix(in srgb, var(--sc-cam) 34%, transparent);}
-  }
   #tab-scanner #sc-sg-cam-on[hidden],#tab-scanner #sc-sg-cam-stop[hidden]{display:none;}
   #tab-scanner .sc-sg-cam-off{
     position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:0 18px;box-sizing:border-box;
@@ -3768,8 +3763,19 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   /* "Or type a card": the round search button at the camera's top left (DeckTradr's top bar); it opens the type box over the camera */
   #tab-scanner #sc-sg-type-open{position:absolute;top:calc(8px + env(safe-area-inset-top));left:14px;right:auto;box-shadow:inset 0 0 0 1px var(--sc-line);
     --sc-i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L21 21'/%3E%3C/svg%3E");}
-  #tab-scanner .sc-sg-matching{position:absolute;top:calc(18px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);max-width:calc(100% - 140px);font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  #tab-scanner .sc-sg-matching[hidden]{display:none;}
+  /* the scan scope (Josh 12/1): "Pokémon English" / "Pokémon Japanese" checkboxes at the camera's top, between the search and camera
+     buttons, in the camera's own hint pill. Raw and Auto only; a tap on it never takes a photo (the page stops it before the camera). */
+  #tab-scanner .sc-sg-scope{position:absolute;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:0;
+    max-width:calc(100% - 132px);padding:3px 12px;border-radius:16px;font-weight:700;touch-action:manipulation;}
+  #tab-scanner .sc-sg-scope[hidden]{display:none;}
+  #tab-scanner .sc-sg-scope-opt{display:flex;align-items:center;gap:8px;min-height:30px;cursor:pointer;white-space:nowrap;}
+  #tab-scanner .sc-sg-scope-opt input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--c-ice, var(--sc-steel-ink));}
+  #tab-scanner .sc-sg-scope-opt.sc-sg-scope-off{opacity:.55;cursor:default;}
+  /* a photo being matched: its card is already on the tray, the photo and a small spinner, nothing else (Josh 12/1) */
+  #tab-scanner .sc-sg-load-spin{flex:none;display:inline-block;width:18px;height:18px;border-radius:50%;
+    border:2px solid var(--sc-line);border-top-color:var(--c-ice, var(--sc-steel-ink));animation:sc-sg-spin 850ms linear infinite;}
+  #tab-scanner .sc-sg-load-words{display:flex;align-items:center;min-height:44px;}
+  #tab-scanner .sc-sg-row-load{flex:none;display:flex;align-items:center;justify-content:flex-end;min-width:44px;}
 
   /* one scanner, one screen (Penguin 11/26): Slab shows the slab rows in the card panel's own room; the raw cards stay drawn underneath
      (only hidden), so the panel, and the camera above it, keep exactly their height when the switch flips */
@@ -4033,6 +4039,13 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-sg-row.sc-sg-amber .sc-sg-row-in{box-shadow:inset 3px 0 0 var(--c-amber, var(--sc-check));}
   #tab-scanner .sc-sg-thumb{flex:none;width:38px;aspect-ratio:63/88;border-radius:4px;object-fit:cover;background:var(--sc-fill);}
   #tab-scanner .sc-sg-row-words{flex:1 1 auto;min-width:0;}
+  /* a raw card's own photo, small, to the left of the matched card's art; tap it for the full photo (Josh 12/1) */
+  #tab-scanner .sc-sg-own{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;}
+  #tab-scanner .sc-sg-own-photo{display:block;width:38px;aspect-ratio:63/88;border-radius:4px;object-fit:cover;background:var(--sc-fill);box-shadow:var(--sc-ring);cursor:zoom-in;}
+  #tab-scanner .sc-sg-own-change{font-size:11px;font-weight:700;line-height:1.2;color:var(--c-dim, var(--sc-muted));}
+  #tab-scanner .sc-sg-photo-full{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb, var(--sc-cam) 90%, transparent);cursor:zoom-out;}
+  #tab-scanner .sc-sg-photo-full[hidden]{display:none;}
+  #tab-scanner .sc-sg-photo-full img{max-width:100%;max-height:100%;border-radius:8px;object-fit:contain;}
   #tab-scanner .sc-sg-row-name{font-size:var(--sc-fs-row);font-weight:800;line-height:1.25;color:var(--c-text, var(--sc-ink));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   #tab-scanner .sc-sg-row-set{font-size:var(--sc-fs-label);font-weight:600;line-height:1.3;color:var(--c-dim, var(--sc-muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   #tab-scanner .sc-sg-row-right{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px;}
@@ -4089,7 +4102,8 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
 
   @media (prefers-reduced-motion:reduce){
     #tab-scanner .sc-sg-guide,#tab-scanner .sc-sg-row-in,#tab-scanner .sc-sg-toast,#tab-scanner .sc-sg-track{transition:none;}
-    #tab-scanner .sc-sg-guide,#tab-scanner .sc-sg-cam.sc-sg-reading .sc-sg-guide,#tab-scanner .sc-sg-sheet,#tab-scanner .sc-sg-shade{animation:none;}
+    #tab-scanner .sc-sg-guide,#tab-scanner .sc-sg-sheet,#tab-scanner .sc-sg-shade{animation:none;}
+    #tab-scanner .sc-sg-load-spin{animation:sc-sg-breathe 900ms ease-in-out infinite alternate;}
     #tab-scanner .sc-sg-video{transition:opacity 120ms linear;}
     #tab-scanner #sc-sg-cam-on,#tab-scanner #sc-sg-cam-stop,#tab-scanner .sc-sg-cam.sc-sg-cam-is-off.sc-sg-off-fade .sc-sg-cam-off{animation:none;}
     #tab-scanner .sc-sg-find{animation:none;}
@@ -4111,7 +4125,10 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     <button type="button" class="sc-vf-round" id="sc-sg-type-open" aria-label="Type a card" title="Type a card" aria-controls="sc-sg-find" aria-expanded="false"></button>
     <button type="button" class="sc-vf-round" id="sc-sg-cam-on" aria-label="Turn camera on" title="Turn camera on"></button>
     <button type="button" class="sc-vf-round" id="sc-sg-cam-stop" aria-label="Turn camera off" title="Turn camera off" hidden></button>
-    <span class="sc-vf-hint sc-sg-matching" id="sc-sg-matching" role="status" hidden></span>
+    <div class="sc-vf-hint sc-sg-scope" id="sc-sg-scope" role="group" aria-label="Scan scope" hidden>
+      <label class="sc-sg-scope-opt" id="sc-sg-scope-en-l"><input type="checkbox" id="sc-sg-scope-en" checked><span>Pokémon English</span></label>
+      <label class="sc-sg-scope-opt" id="sc-sg-scope-ja-l"><input type="checkbox" id="sc-sg-scope-ja" checked><span>Pokémon Japanese</span></label>
+    </div>
     <div class="sc-sg-bottom" id="sc-sg-bottom">
       <div class="sc-vf-hint sc-sg-hint" id="sc-sg-hint" role="status">Tap the camera to scan cards</div>
       <button type="button" class="sc-vf-round sc-sg-zoom" id="sc-sg-zoom" aria-label="Zoom" title="Zoom" hidden>2x</button>
@@ -4163,6 +4180,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   <p class="sc-sg-info" id="sc-sg-info">Loading the card list…</p>
 
   <div class="sc-sg-shade" id="sc-sg-shade" hidden></div>
+  <div class="sc-sg-photo-full" id="sc-sg-photo-full" role="dialog" aria-label="Your photo" hidden><img id="sc-sg-photo-img" alt="Your photo"></div>
   <div class="sc-sg-sheet" id="sc-sg-review" role="dialog" aria-modal="true" aria-labelledby="sc-sg-review-title" hidden>
     <div class="sc-sg-sheet-head">
       <h2 class="sc-sg-sheet-title" id="sc-sg-review-title">Review</h2>
@@ -14988,6 +15006,9 @@ function offCard(card, lang) {
 function photoOffLanguage(idx, photoCandidates, answer, buyLanguages, jaIdx) {
   const first = Array.isArray(photoCandidates) && photoCandidates[0] ? photoCard(idx, photoCandidates[0], jaIdx) : null;
   if (first && !buysLang(buyLanguages, cardLang(first))) return offCard(first);
+  // a Japanese candidate the page can't build a card from (nameless, not in the Japanese book) is still a Japanese card
+  const top = Array.isArray(photoCandidates) ? photoCandidates[0] : null;
+  if (!first && top && top.lang === 'ja' && !buysLang(buyLanguages, 'ja')) return offCard(null, 'ja');
   const a = answer && typeof answer === 'object' ? answer : {};
   const other = a.other && (a.other.lang === 'ja' || a.other.lang === 'en') ? a.other : null;
   if (other && !buysLang(buyLanguages, other.lang)) {
@@ -15644,6 +15665,14 @@ function readLivePrice(raw) {
   return { printings: printings, asOf: typeof raw.asOf === 'string' ? raw.asOf : null, source: 'tcgapis' };
 }
 
+/** A language word as 'en' / 'ja' (en, english; ja, jp, japanese; any case), another language as itself lower-cased, nothing said as ''. */
+function normalizeLang(v) {
+  var t = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  if (t === 'en' || t === 'english') return 'en';
+  if (t === 'ja' || t === 'jp' || t === 'japanese') return 'ja';
+  return t;
+}
+
 /** One recognize candidate, checked, or null. */
 function readCandidate(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -15659,7 +15688,11 @@ function readCandidate(raw) {
   };
   // The card's language, only when the card matcher (Mac mini) said it: 'en' or 'ja'. Not said (TCGAPIs, or an older
   // function) = no `lang`, which the page reads as English, as it always has.
-  if (raw.lang === 'en' || raw.lang === 'ja') out.lang = raw.lang;
+  var lang = normalizeLang(raw.lang);
+  if (lang === 'en' || lang === 'ja') out.lang = lang;
+  // A candidate the matcher says is in any OTHER language (Korean, Chinese...) is never a card we buy or price: dropped here, so it can
+  // never come back as an English one by default (12/1, the scan scope).
+  else if (lang) return null;
   return out;
 }
 
@@ -15675,9 +15708,10 @@ function sendableBuyLanguages(v) {
 function readOther(raw) {
   if (!raw || typeof raw !== 'object') return null;
   var id = normalizeProductId(raw.productId);
-  if (!id || (raw.lang !== 'en' && raw.lang !== 'ja')) return null;
+  var lang = normalizeLang(raw.lang);
+  if (!id || (lang !== 'en' && lang !== 'ja')) return null;
   var text = function (v) { return typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' && isFinite(v) ? String(v) : null; };
-  return { productId: Number(id), lang: raw.lang, name: text(raw.name), number: text(raw.number), setName: text(raw.setName) };
+  return { productId: Number(id), lang: lang, name: text(raw.name), number: text(raw.number), setName: text(raw.setName) };
 }
 
 /** retryAt (epoch ms or an ISO date) -> a time to stop until, kept within reason. */
@@ -15915,9 +15949,11 @@ function createSinglesLive(opts) {
             return miss('japanese scanning is off', null, false);
           }
           if (status >= 200 && status < 300 && body && Array.isArray(body.candidates)) {
+            var read = body.candidates.map(readCandidate);
             var answer = {
-              candidates: body.candidates.map(readCandidate).filter(Boolean),
-              confident: body.confident === true,
+              candidates: read.filter(Boolean),
+              // the matcher's top card dropped (another language, or unreadable): the next one never inherits its confidence
+              confident: body.confident === true && (read.length === 0 || read[0] !== null),
               error: null,
               stoppedUntil: null,
               offline: false,
@@ -16741,12 +16777,70 @@ function headerInfo(book, bookFailed, rates, paused) {
   return bits.join(' · ');
 }
 
-/** The line over the camera: a fresh note first, then what is happening, then the instruction. */
+/** The line over the camera: a fresh note first, then the instruction. A photo being matched is a loading card on the tray (Josh,
+    12/1: no "Matching..." words over the camera), so `matching` no longer says anything here. */
 function cameraHint(o) {
   if (o.capturing) return 'Hold still…';
   if (o.note) return o.note;
-  if (o.matching > 0) return 'Matching ' + o.matching + '… keep scanning';
   return o.ready ? 'One card in the frame, then tap' : 'Starting the camera…';
+}
+
+// ── the scan scope: which card languages a photo match may come back as (Josh, 12/1) ───────────────────────────────────────
+// A small control on the Raw and Auto camera: "Pokémon English" and "Pokémon Japanese" checkboxes, kept on this device. A photo match
+// only considers the checked languages, and never one the Singles sheet doesn't buy (the sheet's buyLanguages bounds it).
+
+/** The key it is kept under on this device (the pane's own iop* key; the pane reads and writes it through its guarded getKey / setKey). */
+var SCOPE_KEY = 'iopSinglesScope';
+/** The languages a sheet's buyLanguages buys: 'japanese' -> ['ja'], 'both' -> ['en','ja'], anything else (the default) -> ['en']. */
+function sheetLangs(sheetBuy) { return sheetBuy === 'japanese' ? ['ja'] : sheetBuy === 'both' ? ['en', 'ja'] : ['en']; }
+function buyOf(en, ja) { return en && ja ? 'both' : ja ? 'japanese' : 'english'; }
+/** What was kept (JSON text or an object): { en: false } / { ja: false } for a box this device unchecked; anything else reads as nothing kept. */
+function readScope(raw) {
+  var v = raw;
+  if (typeof raw === 'string') { try { v = JSON.parse(raw); } catch (e) { v = null; } }
+  if (!v || typeof v !== 'object') return {};
+  var out = {};
+  if (v.en === false) out.en = false;
+  if (v.ja === false) out.ja = false;
+  return out;
+}
+/**
+ * The scope now: the sheet's languages with this device's unchecked boxes taken off. Defaults to everything the sheet buys.
+ * -> { buy: 'english'|'japanese'|'both' (what the photo match gets), en / ja: { enabled (the sheet buys it), checked }, visible (always: a language the sheet does not buy shows unchecked and disabled, so it just becomes usable when the sheet buys it; more than
+ * one language to choose from), locked (nothing left once the sheet's own limit is applied: both boxes disabled, today's behaviour) }.
+ */
+function scanScope(sheetBuy, saved) {
+  var bought = sheetLangs(sheetBuy);
+  var kept = readScope(saved);
+  var enBuys = bought.indexOf('en') >= 0, jaBuys = bought.indexOf('ja') >= 0;
+  var en = enBuys && kept.en !== false, ja = jaBuys && kept.ja !== false;
+  if (!en && !ja) {
+    return { buy: buyOf(enBuys, jaBuys), en: { enabled: false, checked: enBuys }, ja: { enabled: false, checked: jaBuys }, visible: true, locked: true };
+  }
+  return { buy: buyOf(en, ja), en: { enabled: enBuys, checked: en }, ja: { enabled: jaBuys, checked: ja }, visible: true, locked: false };
+}
+/** A box tapped: the new thing to keep ({ en?: false, ja?: false }), or null when it would leave no language checked (or it can't change). */
+function scopeToggle(sheetBuy, saved, lang) {
+  var s = scanScope(sheetBuy, saved);
+  var box = lang === 'ja' ? s.ja : lang === 'en' ? s.en : null;
+  if (!box || s.locked || !box.enabled) return null;
+  var next = { en: s.en.checked, ja: s.ja.checked };
+  next[lang] = !box.checked;
+  if (!(next.en && s.en.enabled) && !(next.ja && s.ja.enabled)) return null;
+  var out = {};
+  if (s.en.enabled && !next.en) out.en = false;
+  if (s.ja.enabled && !next.ja) out.ja = false;
+  return out;
+}
+/** The matcher's candidates inside a scope ('english' | 'japanese' | 'both'): a candidate says its language ('ja'), else it is English; one
+    in an unchecked language (or in any other language) never gets through. */
+function scopeCandidates(candidates, buy) {
+  var want = sheetLangs(buy);
+  return (Array.isArray(candidates) ? candidates : []).filter(function (c) {
+    if (!c || typeof c !== 'object') return false;
+    var lang = c.lang == null ? 'en' : c.lang;
+    return (lang === 'en' || lang === 'ja') && want.indexOf(lang) >= 0;
+  });
 }
 
 /**
@@ -17706,6 +17800,7 @@ function createSinglesFlow(deps) {
     // engine-free
     printingLabel: printingLabel, setTitle: setTitle, plural: plural, matchMeta: matchMeta, lineMeta: lineMeta, shortName: shortName,
     cardLabel: cardLabel, addedNote: addedNote, headerInfo: headerInfo, cameraHint: cameraHint, cameraView: cameraView, isTap: isTap,
+    SCOPE_KEY: SCOPE_KEY, readScope: readScope, scanScope: scanScope, scopeToggle: scopeToggle, scopeCandidates: scopeCandidates,
     LIVE_MAX_AGE_MS: LIVE_MAX_AGE_MS, liveFromLines: liveFromLines, freshLive: freshLive, staleLiveIds: staleLiveIds,
     lineOf: lineOf, pickLine: pickLine, addPick: addPick, undoPick: undoPick, removeCopies: removeCopies,
     CARD_RATIO: CARD_RATIO, guideRect: guideRect, guideCrop: guideCrop,
@@ -17723,6 +17818,11 @@ function createSinglesFlow(deps) {
 
 window.SinglesFlow = {
   createSinglesFlow: createSinglesFlow,
+  SCOPE_KEY: SCOPE_KEY,
+  readScope: readScope,
+  scanScope: scanScope,
+  scopeToggle: scopeToggle,
+  scopeCandidates: scopeCandidates,
   printingLabel: printingLabel,
   setTitle: setTitle,
   plural: plural,
@@ -18148,6 +18248,7 @@ window.SinglesMotion = {
 //   - a pile line (scanner/singlesList.js): kind 'line'. Amber while its printing is not picked (2+ printings: never guessed).
 //   - a photo match that needs a look (the pane's To check queue, singlesFlow matchItem): kind 'check', always amber.
 //   - a photo that matched nothing: kind 'failed', always amber.
+//   - a photo still being matched (Josh 12/1): kind 'loading', the photo and a spinner, never amber, in no count or total.
 //
 // Pure: no DOM, no network, no clock, no money maths (the pay figure comes from singlesList.priceLines). Embedded whole into the
 // Scanner page by rates-portal/build-portal.js (embedWholeFile): no require, and one exports object as the very last statement.
@@ -18159,16 +18260,27 @@ const EDGE_PX = 24;
 /** At most this many dots: past it the row shows a window around the card on screen, the ends drawn small. */
 const MAX_DOTS = 7;
 
-/** The panel's cards, newest first. `queue`: the To check items ({ id, kind: 'match'|'failed' }); their id is their time. */
-function slides(lines, queue) {
+/**
+ * The panel's cards, newest first. `queue`: the To check items ({ id, kind: 'match'|'failed' }); their id is their time.
+ * `opts` (optional): { loading: photos being matched ([{ id }]: a card of kind 'loading', never amber, counted in no total), placed:
+ * { [lineKey]: t } the place a line takes in the order (the loading card it filled in: a photo's card keeps its place) }.
+ */
+function slides(lines, queue, opts) {
+  const o = opts || {};
+  const placed = o.placed && typeof o.placed === 'object' ? o.placed : {};
   const out = [];
   for (const l of Array.isArray(lines) ? lines : []) {
     if (!l || !l.key) continue;
-    out.push({ id: 'l:' + l.key, kind: 'line', key: l.key, t: Number(l.addedAt) || 0, amber: !l.printing });
+    const at = Object.prototype.hasOwnProperty.call(placed, l.key) ? Number(placed[l.key]) : NaN;
+    out.push({ id: 'l:' + l.key, kind: 'line', key: l.key, t: Number.isFinite(at) ? at : (Number(l.addedAt) || 0), amber: !l.printing });
   }
   for (const q of Array.isArray(queue) ? queue : []) {
     if (!q || q.id == null) continue;
     out.push({ id: 'q:' + q.id, kind: q.kind === 'failed' ? 'failed' : 'check', qid: q.id, t: Number(q.id) || 0, amber: true });
+  }
+  for (const w of Array.isArray(o.loading) ? o.loading : []) {
+    if (!w || w.id == null) continue;
+    out.push({ id: 'w:' + w.id, kind: 'loading', wid: w.id, t: Number(w.id) || 0, amber: false });
   }
   // newest first; a tie keeps the To check card (it was the later answer) in front, then the order given
   return out.map((s, i) => [s, i]).sort((a, b) => (b[0].t - a[0].t) || (a[0].kind === 'line' ? 1 : 0) - (b[0].kind === 'line' ? 1 : 0) || a[1] - b[1]).map(x => x[0]);
@@ -18265,7 +18377,7 @@ function header(totals, list) {
   else if (toCheck) words = toCheck + ' to check';
   return {
     payCents: totals && Number.isInteger(totals.payoutCents) ? totals.payoutCents : null,
-    toCheck, pick, words, reviewCount: all.length,
+    toCheck, pick, words, reviewCount: all.filter(s => s.kind !== 'loading').length, // a photo still being matched is in no count
   };
 }
 
@@ -19107,6 +19219,10 @@ window.SinglesPrice = {
     'use strict';
     var KIND_KEY = 'iopKind';
     var DEVICE_KEY = 'iopSinglesDevice';
+    var PENDING_KEY = 'iopSinglesPending'; // '1' while a photo is still matching: a reload that finds it says the photo was dropped
+    var pendingKept = '', lostNote = false;
+    var LOST_PHOTO = 'A photo still matching was dropped. Take it again.';
+    var SCOPE_KEY = 'iopSinglesScope'; // the scan scope's boxes, per device (flow.SCOPE_KEY is the same word: the tests pin it)
     var STATUS_WAIT_MS = 8000;
     var STATUS_EVERY_MS = 5 * 60 * 1000;
     var RATES_EVERY_MS = 5 * 60 * 1000;
@@ -19139,6 +19255,9 @@ window.SinglesPrice = {
     // pile: the list being scanned (SinglesList). queue: the To check cards (photo matches that need a look, photos that matched
     // nothing). Both are cards on the panel (SinglesDeck.slides).
     var pile = null, queue = [];
+    // loading: photos being matched, each already a card on the tray ({ id, photo }; never kept: a reload drops them). placed: the place
+    // a line that a loading card filled in keeps in the order ({ [lineKey]: the loading card's id }).
+    var loading = [], placed = {}, ownPhotos = {}; // ownPhotos: the user's own photo of a raw card on the tray, in memory only ('l:' + line key / 'q:' + id)
     var liveMap = {};
     var lastAdded = null, lastAddedFrom = null; // the last add (for Undo), and the To check card it used up (Undo puts it back)
     var matching = 0, capturing = false, jobs = 0, seller = 0;
@@ -19220,9 +19339,9 @@ window.SinglesPrice = {
       if (!h || !root || !window.SinglesFlow || !window.SinglesPrice) return; // not this page, or a page without the engine: inert
       host = h;
       ['sc-sg', 'sc-sg-cam', 'sc-sg-video', 'sc-sg-guide', 'sc-sg-cam-wait', 'sc-sg-cam-off', 'sc-sg-cam-text', 'sc-sg-cam-on', 'sc-sg-cam-stop',
-        'sc-sg-torch', 'sc-sg-zoom', 'sc-sg-matching', 'sc-sg-bottom', 'sc-sg-hint', 'sc-sg-slab', 'sc-sg-slab-text', 'sc-sg-slab-yes', 'sc-sg-slab-no',
+        'sc-sg-torch', 'sc-sg-zoom', 'sc-sg-scope', 'sc-sg-scope-en', 'sc-sg-scope-ja', 'sc-sg-scope-en-l', 'sc-sg-scope-ja-l', 'sc-sg-bottom', 'sc-sg-hint', 'sc-sg-slab', 'sc-sg-slab-text', 'sc-sg-slab-yes', 'sc-sg-slab-no',
         'sc-sg-panel', 'sc-sg-pay', 'sc-sg-pay-key', 'sc-sg-sum-check', 'sc-sg-sum-pricing', 'sc-sg-tick', 'sc-sg-review-open', 'sc-sg-card', 'sc-sg-track', 'sc-sg-dots', 'sc-sg-slabs', 'sc-sg-grab', 'sc-sg-sum', 'sc-sg-tall', 'sc-sg-tall-raw',
-        'sc-sg-find', 'sc-sg-search', 'sc-sg-go', 'sc-sg-type-open', 'sc-sg-type-close', 'sc-sg-info', 'sc-sg-shade', 'sc-sg-review', 'sc-sg-review-title', 'sc-sg-review-close', 'sc-sg-tot', 'sc-sg-totals',
+        'sc-sg-find', 'sc-sg-search', 'sc-sg-go', 'sc-sg-type-open', 'sc-sg-type-close', 'sc-sg-info', 'sc-sg-shade', 'sc-sg-photo-full', 'sc-sg-photo-img', 'sc-sg-review', 'sc-sg-review-title', 'sc-sg-review-close', 'sc-sg-tot', 'sc-sg-totals',
         'sc-sg-rows', 'sc-sg-pile-empty', 'sc-sg-confirm', 'sc-sg-confirm-text', 'sc-sg-clear-yes', 'sc-sg-clear-no', 'sc-sg-pile-btns',
         'sc-sg-copy', 'sc-sg-clear', 'sc-sg-ver', 'sc-sg-ver-close', 'sc-sg-vers', 'sc-sg-toast', 'sc-sg-toast-text', 'sc-sg-toast-undo'
       ].forEach(function (id) { el[id.replace(/^sc-(sg-)?/, '')] = document.getElementById(id); });
@@ -19263,6 +19382,10 @@ window.SinglesPrice = {
       // App 1.14.2: Classic's zoom chip (1x, 2x, 3x round, kept on the phone by the app).
       on_(el.zoom, 'click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); try { if (host.zoomStep) host.zoomStep(); } catch (e) { /* no zoom */ } });
       wirePinch();
+      // the scan scope's boxes: a tap on them is never a tap on the camera (it never takes a photo)
+      ['pointerdown', 'pointerup'].forEach(function (t) { on_(el.scope, t, function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); }); });
+      on_(el['scope-en'], 'change', function () { scopeTap('en'); });
+      on_(el['scope-ja'], 'change', function () { scopeTap('ja'); });
       on_(el.video, 'playing', videoLive);
       on_(el.video, 'loadeddata', videoLive);
       // No shutter (Penguin, 11/25): a tap anywhere on the running camera takes the card.
@@ -19270,7 +19393,7 @@ window.SinglesPrice = {
       on_(el.cam, 'pointerdown', function (ev) { down = { x: ev.clientX, y: ev.clientY, t: now() }; });
       on_(el.cam, 'pointerup', function (ev) {
         var d = down; down = null;
-        if (!d || !stream || (ev.target && ev.target.closest && ev.target.closest('button'))) return;
+        if (!d || !stream || (ev.target && ev.target.closest && (ev.target.closest('button') || ev.target.closest('.sc-sg-scope')))) return;
         if (pinch || now() - pinchedAt < 400) return; // two fingers zooming are not a tap
         if (!flow || !flow.isTap({ dx: ev.clientX - d.x, dy: ev.clientY - d.y, ms: now() - d.t })) return;
         if (one()) { oneTap(ev); return; }
@@ -19319,6 +19442,7 @@ window.SinglesPrice = {
       on_(el['review-close'], 'click', function () { closeSheets(); });
       on_(el['ver-close'], 'click', function () { closeVer(); });
       on_(el.shade, 'click', function () { if (rawUpNow) closeVer(); else closeSheets(); });
+      on_(el['photo-full'], 'click', function () { el['photo-full'].hidden = true; if (el['photo-img']) el['photo-img'].src = ''; });
       on_(el.copy, 'click', copyList);
       on_(el.clear, 'click', function () {
         el.confirm.hidden = false; el['pile-btns'].hidden = true;
@@ -19806,6 +19930,12 @@ window.SinglesPrice = {
           saveQueue();
           undid = true;
         }
+        if (t.loadId != null && loading.some(function (w) { return w.id === t.loadId; })) {
+          var wid = t.loadId; // the tap was that slab: its loading card goes at once
+          loading = loading.filter(function (w) { return w.id !== wid; });
+          syncPending();
+          undid = true;
+        }
         t.pick = null; t.queueId = null;
       });
       autoTaps = autoTaps.filter(function (t) { return !t.done; }); // a match still out keeps its ticket (dropped when it lands)
@@ -19957,6 +20087,8 @@ window.SinglesPrice = {
       // a To check card's id is its time (the card panel is newest first): ids go on from the clock, past every restored one
       jobs = Math.max(jobs, now());
       queue.forEach(function (q) { if (q.id > jobs) jobs = q.id; });
+      // a photo that was still matching when the page went away is gone (its card is not kept): say so once
+      if (getKey(PENDING_KEY) === '1') { lostNote = true; setKey(PENDING_KEY, ''); }
     }
     function nextId() { jobs = Math.max(jobs + 1, now()); return jobs; }
 
@@ -19993,6 +20125,40 @@ window.SinglesPrice = {
       ensureJaBook();
     }
     function buyLanguages() { return settings && settings.buyLanguages ? settings.buyLanguages : 'english'; }
+
+    // ── the scan scope (Josh, 12/1): which languages a photo match may come back as ───────────────────────────────────────────
+    // The Raw (and Auto) camera's "Pokémon English" / "Pokémon Japanese" boxes, kept on this device (iopSinglesScope). Never a language the
+    // Singles sheet doesn't buy; with nothing left (both disabled) the photo match is exactly what the sheet buys, as before. The match
+    // only sees the narrowed buyLanguages and its candidates are cut to it (flow.scopeCandidates). Typing a card is not narrowed.
+    function scopeNow() { return flow.scanScope(buyLanguages(), getKey(SCOPE_KEY)); }
+    function scanBuy() { try { return scopeNow().buy; } catch (e) { return buyLanguages(); } }
+    /** The photo matcher's answer for the narrowed languages. NOT cut here: the match merge (SinglesMatch.mergePhotoMatch, with the same
+        narrowed buyLanguages) drops every candidate in an unchecked language itself and keeps the clear "not buying / other language" card,
+        and the matcher's `confident` only ever stands for ITS top card (dropped: the next one is never sure). */
+    function recognizeIn(photo, buy) {
+      return live.recognizeMatch(photo, { buyLanguages: buy });
+    }
+    function scopeTap(lang) {
+      var next = flow.scopeToggle(buyLanguages(), getKey(SCOPE_KEY), lang);
+      if (next) setKey(SCOPE_KEY, JSON.stringify(next)); // (a box that would leave none checked just snaps back)
+      renderScope();
+    }
+    /** The two boxes, drawn from the scope: always both, on the Raw and Auto camera (a photo match is what they bound). A language the sheet
+        does not buy shows unchecked and disabled. */
+    function renderScope() {
+      if (!el.scope || !flow) return;
+      var s = scopeNow();
+      var photoKind = !one() || kindNow() !== 'slab';
+      el.scope.hidden = !(on && photoKind && s.visible && !!stream);
+      [['en', s.en], ['ja', s.ja]].forEach(function (p) {
+        var box = el['scope-' + p[0]], lab = el['scope-' + p[0] + '-l'];
+        if (!box) return;
+        var only = !s.locked && p[1].enabled && p[1].checked && !(p[0] === 'en' ? s.ja.checked : s.en.checked); // the last one checked stays
+        box.checked = !!p[1].checked;
+        box.disabled = !p[1].enabled || only;
+        if (lab && lab.classList) lab.classList.toggle('sc-sg-scope-off', !p[1].enabled);
+      });
+    }
     function ensureJaBook() {
       if (buyLanguages() === 'english' || jaIdx || jaLoading) return;
       if (jaTriedAt && now() - jaTriedAt < RETRY_MS) return;
@@ -20306,7 +20472,6 @@ window.SinglesPrice = {
       capturing = false;
       if (!photo) { say("Couldn't take the picture. Try again or type it."); return; }
       if (one()) { lastPile = 'raw'; applyKind(); } // Auto: the tray shows the raw cards this photo goes to
-      el.cam.classList.add('sc-sg-reading');
       if (nativeReader()) return;
       var tapTicket = null;
       if (one() && kindNow() === 'auto') {
@@ -20318,41 +20483,75 @@ window.SinglesPrice = {
       matchPhoto(photo, forSeller, tapTicket);
     }
 
-    /** A photo matched in the background ("Matching 2… keep scanning") for the seller it was taken for. Retry sends it again. */
-    function matchPhoto(photo, forSeller, ticket) {
-      var id = nextId();
+    // ── a photo being matched is a card on the tray at once (Josh, 12/1: no "Matching..." pills, no glowing frame) ──────────────────
+    /** The photo's card goes on top of the tray (the photo and a spinner); the match fills it in, in the same place. -> its id (the id the
+        answer's card keeps). `reuse`: a Retry keeps the failed card's place. */
+    /** The "a photo is still matching" flag follows `loading` at once, on or off the pane (a reload that finds it set says the photo was dropped). */
+    function syncPending() {
+      var want = loading.length ? '1' : '';
+      if (want !== pendingKept) { pendingKept = want; setKey(PENDING_KEY, want); }
+    }
+    function loadStart(photo, reuse) {
+      var id = reuse != null ? reuse : nextId();
+      loading = loading.concat([{ id: id, photo: photo }]);
+      syncPending();
+      jumpTo = 'w:' + id;
+      render();
+      return id;
+    }
+    /** The match is back: its loading card leaves (the answer takes its place). -> whether the panel was showing it. */
+    function loadEnd(id) {
+      var showing = deckCur === 'w:' + id;
+      loading = loading.filter(function (w) { return w.id !== id; });
+      syncPending();
+      return showing;
+    }
+    /** After an answer took a loading card's place: the panel stays on the card the finger is on, unless it was on the loading card. */
+    function loadSettled(wasShowing) {
+      if (!wasShowing && deckCur) jumpTo = deckCur; // (when a later photo's loading card is on screen, that is the card it stays on)
+    }
+
+    /** A photo matched in the background for the seller it was taken for. Retry sends it again. `reuse`: the failed card's id (Retry). */
+    function matchPhoto(photo, forSeller, ticket, reuse) {
       if (!idx) {
+        var id = reuse != null ? reuse : nextId();
         ensureData();
         keepFailed({ id: id, kind: 'failed', photo: photo, reason: LIST_NOT_READY, retryable: true });
         if (ticket) { ticket.done = true; ticket.queueId = id; }
         render();
         return;
       }
+      var lid = loadStart(photo, reuse);
+      if (ticket) ticket.loadId = lid;
       matching++;
       renderCam();
       var found = null;
+      var buy = scanBuy(); // the languages checked on the camera when the photo was taken
       Promise.resolve().then(function () {
         if (fromLast(forSeller)) return null;
-        var buy = buyLanguages();
-        return live.recognizeMatch(photo, { buyLanguages: buy }).then(function (f) {
+        return recognizeIn(photo, buy).then(function (f) {
           found = f;
           return idx ? flow.photoResult(idx, f.candidates, f.confident, { answer: f, buyLanguages: buy, jaIdx: jaIdx }) : null;
         });
       }).catch(function () { return null; }).then(function (res) {
         matching = Math.max(0, matching - 1);
-        if (!matching) el.cam.classList.remove('sc-sg-reading');
+        var wasShowing = loadEnd(lid);
         if (ticket) ticket.done = true;
-        if (fromLast(forSeller)) { say('A photo from the last seller was dropped.'); renderCam(); return; }
+        if (fromLast(forSeller)) { say('A photo from the last seller was dropped.'); render(); return; }
         // Auto: the camera read a slab's barcode while this photo was matching: the tap was that slab, already on the slab list
         if (ticket && ticket.slab) { say(SLAB_NOT_RAW); render(); return; }
-        var backId = nextId();
+        var had = {};
+        pile.lines().forEach(function (l) { had[l.key] = true; });
         if (res && flow.photoOutcome(res) !== 'none') {
-          var added = photoBack(res, backId, null);
-          if (ticket) { if (added) ticket.pick = added; else ticket.queueId = backId; }
+          var added = photoBack(res, lid, null);
+          if (added && added.lineKey && !had[added.lineKey]) placed[added.lineKey] = lid; // the line keeps the loading card's place
+          keepOwn(added, lid, photo);
+          if (ticket) { if (added) ticket.pick = added; else ticket.queueId = lid; }
         } else {
-          keepFailed(Object.assign({ id: backId, kind: 'failed', photo: photo }, flow.failedReason(found || { error: 'internal' })));
-          if (ticket) ticket.queueId = backId;
+          keepFailed(Object.assign({ id: lid, kind: 'failed', photo: photo }, flow.failedReason(found || { error: 'internal' })));
+          if (ticket) ticket.queueId = lid;
         }
+        loadSettled(wasShowing);
         render();
       });
     }
@@ -20360,22 +20559,30 @@ window.SinglesPrice = {
     /** Bridge version 5 (not in the apps yet): the app's text reader answered for one shot. */
     function cardRead(photo, ocr, forSeller) {
       if (!idx) { matchPhoto(photo, forSeller); return; }
+      var lid = loadStart(photo);
       matching++;
       renderCam();
+      var buy = scanBuy();
       Promise.resolve().then(function () {
         var read = text.readText(idx, ocr, { live: liveMap });
-        var buy = buyLanguages();
         return flow.textFirst(idx, read, function () {
-          return fromLast(forSeller) ? Promise.resolve(null) : live.recognizeMatch(photo, { buyLanguages: buy });
+          return fromLast(forSeller) ? Promise.resolve(null) : recognizeIn(photo, buy);
         }, { buyLanguages: buy, jaIdx: jaIdx });
       }).then(function (decided) { return decided.next; }, function () {
         return Object.assign({ step: 'failed' }, flow.failedReason({ error: 'internal' }));
       }).then(function (next) {
         matching = Math.max(0, matching - 1);
-        if (!matching) el.cam.classList.remove('sc-sg-reading');
-        if (fromLast(forSeller)) { say('A photo from the last seller was dropped.'); return; }
-        if (next.step === 'failed') keepFailed({ id: nextId(), kind: 'failed', photo: photo, reason: next.reason, retryable: next.retryable });
-        else photoBack(next.result, nextId(), next.hint);
+        var wasShowing = loadEnd(lid);
+        if (fromLast(forSeller)) { say('A photo from the last seller was dropped.'); render(); return; }
+        var had = {};
+        pile.lines().forEach(function (l) { had[l.key] = true; });
+        if (next.step === 'failed') keepFailed({ id: lid, kind: 'failed', photo: photo, reason: next.reason, retryable: next.retryable });
+        else {
+          var added = photoBack(next.result, lid, next.hint);
+          if (added && added.lineKey && !had[added.lineKey]) placed[added.lineKey] = lid;
+          keepOwn(added, lid, photo);
+        }
+        loadSettled(wasShowing);
         render();
       });
     }
@@ -20412,6 +20619,19 @@ window.SinglesPrice = {
       saveQueue();
       if (top && !flow.isOffCard(top)) askLive([top.productId]);
       return null;
+    }
+
+    /** The photo stays with the card it matched (the line, or the To check card), for the tray row; memory only. */
+    function keepOwn(added, lid, photo) {
+      if (!photo) return;
+      var k = added && added.lineKey ? 'l:' + added.lineKey : 'q:' + lid;
+      if (!ownPhotos[k]) ownPhotos[k] = photo;
+    }
+    function openPhoto(k) {
+      var ph = ownPhotos[k];
+      if (!ph || !el['photo-full'] || !el['photo-img']) return;
+      el['photo-img'].src = 'data:image/jpeg;base64,' + ph;
+      el['photo-full'].hidden = false;
     }
 
     function keepFailed(item) {
@@ -20556,7 +20776,7 @@ window.SinglesPrice = {
       if (!item || item.kind !== 'failed' || !item.photo) return;
       queue = queue.filter(function (q) { return q.id !== item.id; });
       saveQueue();
-      matchPhoto(item.photo, seller);
+      matchPhoto(item.photo, seller, null, item.id); // the same place on the tray: the card loads again where it failed
       render();
     }
 
@@ -20930,6 +21150,8 @@ window.SinglesPrice = {
     var rowsMovedAt = 0;
     function rowClick(ev) {
       if (now() < rowNoClickUntil) return;
+      var shot = ev.target && ev.target.closest ? ev.target.closest('[data-photo]') : null;
+      if (shot) { openPhoto(shot.getAttribute('data-photo')); return; }
       var step = ev.target && ev.target.closest ? ev.target.closest('[data-step]') : null;
       if (step) {
         var key = step.getAttribute('data-key');
@@ -21040,6 +21262,7 @@ window.SinglesPrice = {
       seller++;
       pile.clear();
       queue = [];
+      loading = []; placed = {}; ownPhotos = {}; syncPending(); // photos still matching are the last seller's: their cards leave with the list (their answers are dropped)
       flips = {}; itemOpts = {};
       lastAdded = null; lastAddedFrom = null;
       liveMap = flow.freshLive(liveMap, now());
@@ -21163,6 +21386,7 @@ window.SinglesPrice = {
 
     function renderCam() {
       if (!on || !flow) return;
+      if (lostNote) { lostNote = false; say(LOST_PHOTO); return; } // (say draws the camera again)
       var ready = !!stream;
       var view = flow.cameraView({ stream: ready, starting: camStarting || camAsking, live: camLive });
       el.video.hidden = !ready;
@@ -21191,11 +21415,10 @@ window.SinglesPrice = {
       var seenHint = !view.off && seenNow && !capturing && !matching && one() && readsBarcodes();
       el.hint.textContent = view.off ? (camWhy === 'failed' ? 'Tap the camera to try again' : (camWhy && camMsg) ? 'Tap search to type the card' : 'Tap the camera to scan cards')
         : seenHint ? SEEN_HINT
-        : (note || capturing || matching ? flow.cameraHint({ capturing: capturing, note: note, matching: matching, ready: ready })
-          : one() ? window.OneScan.hintFor(kindChosen(), rawAllowed()) : 'Fill the frame with one card, then tap');
+        : (note || capturing ? flow.cameraHint({ capturing: capturing, note: note, ready: ready })
+          : one() ? window.OneScan.hintFor(kindChosen(), rawAllowed()) : 'Fill the frame with one card, then tap'); // (a photo being matched is a loading card on the tray: nothing here)
       if (el.hint.classList) el.hint.classList.toggle('sc-sg-hint-seen', seenHint);
-      el.matching.hidden = !matching;
-      el.matching.textContent = matching ? 'Matching ' + matching + '…' : '';
+      renderScope();
       try { placeGuide(); } catch (e) { /* placed again on the next draw */ }
     }
 
@@ -21203,6 +21426,13 @@ window.SinglesPrice = {
     function langTagHtml(card) {
       var ja = !!card && card.lang === 'ja';
       return '<span class="sc-sg-lang' + (ja ? ' sc-sg-jp' : '') + '">' + flow.langTag(ja ? 'ja' : 'en') + '</span>';
+    }
+    /** A raw row's own photo (small, tap for full size) with a small Change link under it (the row opens the card, where the version and
+        the match can be changed). '' when there is no photo: the row looks as it always did. */
+    function ownHtml(k) {
+      var ph = ownPhotos[k];
+      return ph ? '<div class="sc-sg-own"><img class="sc-sg-own-photo" data-photo="' + escHtml(k) + '" src="data:image/jpeg;base64,' + escHtml(ph) + '" alt="Your photo: tap for full size">' +
+        '<span class="sc-sg-own-change">Change</span></div>' : '';
     }
     function pic(productId, cls, alt) {
       return '<img class="' + (cls || '') + '" src="' + escHtml(flow.imageUrl(productId)) + '" alt="' + escHtml(alt || '') + '" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">';
@@ -21335,16 +21565,34 @@ window.SinglesPrice = {
         '</div>';
     }
 
+    /** A photo still being matched: the photo and a small spinner, nothing else (it fills in, in this place, when the match is back). */
+    function loadingOf(wid) { for (var i = 0; i < loading.length; i++) if (loading[i].id === wid) return loading[i]; return null; }
+    function loadingSlideHtml(w) {
+      return '<div class="sc-sg-top">' +
+          (w.photo ? '<img class="sc-sg-failed-pic" src="data:image/jpeg;base64,' + escHtml(w.photo) + '" alt="The photo">' : '<span class="sc-sg-failed-pic"></span>') +
+          '<div class="sc-sg-words sc-sg-load-words" role="status" aria-label="Finding the card"><span class="sc-sg-load-spin" aria-hidden="true"></span></div>' +
+        '</div>';
+    }
+
     function slideHtml(s, byKey, lines) {
       var inner = '';
       if (s.kind === 'line') { var line = pile.get(s.key); inner = line ? lineSlideHtml(line, byKey[s.key], lines) : ''; }
+      else if (s.kind === 'loading') { var w = loadingOf(s.wid); inner = w ? loadingSlideHtml(w) : ''; }
       else { var item = queued(s.qid); inner = !item ? '' : s.kind === 'failed' ? failedSlideHtml(item) : checkSlideHtml(item, lines); }
       return '<article class="sc-sg-slide' + (s.amber ? ' sc-sg-amber' : '') + '" data-slide="' + escHtml(s.id) + '">' + inner + '</article>';
     }
 
     /** The panel: WE PAY and the amber line, Review N, the card on screen (and its neighbours, for the swipe), the dots. */
     function renderDeck(lines, priced) {
-      var slides = deck.slides(lines, queue);
+      syncPending();
+      var keyed = {};
+      lines.forEach(function (l) { keyed[l.key] = true; });
+      Object.keys(placed).forEach(function (k) { if (!keyed[k]) delete placed[k]; }); // a line that left the list gives up its place
+      Object.keys(ownPhotos).forEach(function (k) { // a card that left the tray lets its photo go
+        var gone = k.indexOf('l:') === 0 ? !keyed[k.slice(2)] : !queued(Number(k.slice(2)));
+        if (gone) delete ownPhotos[k];
+      });
+      var slides = deck.slides(lines, queue, { loading: loading, placed: placed });
       var at = deck.follow(deckIds, slides, deckCur, deckAt, { jumpTo: jumpTo });
       jumpTo = null;
       deckIds = slides.map(function (s) { return s.id; });
@@ -21359,7 +21607,7 @@ window.SinglesPrice = {
       var cents = lines.length ? h.payCents : null;
       if (hideMoney) {
         // Hide mode: the cards only, as the slab tray does ("2 cards"), never a figure
-        var nCards = slides.length;
+        var nCards = h.reviewCount; // (the finished cards: a photo still loading is not one yet)
         el.pay._sgToken = null;
         el.pay.classList.add('sc-blank');
         el.pay.textContent = nCards ? nCards + (nCards === 1 ? ' card' : ' cards') : 'No cards yet';
@@ -21411,7 +21659,7 @@ window.SinglesPrice = {
       if (Object.keys(keys).join('|') !== Object.keys(lastKeys).join('|')) rowsMovedAt = now();
       lastKeys = keys;
       var count = lines.reduce(function (a, l) { return a + l.quantity; }, 0);
-      if (el['review-title']) el['review-title'].textContent = 'Review ' + slides.length;
+      if (el['review-title']) el['review-title'].textContent = 'Review ' + slides.filter(function (s) { return s.kind !== 'loading'; }).length; // finished cards only
       var t = priced ? priced.totals : null;
       el.tot.innerHTML = '<div class="sc-sg-tot-box"><small>Market</small><b>' + escHtml(t ? flow.fmt(t.acceptedMarketCents) : '—') + '</b></div>' + // (the cards we buy)
         '<div class="sc-sg-tot-box sc-sg-tot-pay"><small>We pay</small><b>' + escHtml(t ? flow.fmt(t.payoutCents) : '—') + '</b></div>';
@@ -21428,7 +21676,7 @@ window.SinglesPrice = {
           var cls = lp.pick ? ' sc-sg-chk' : lp.buying ? '' : ' sc-sg-no';
           return '<div class="sc-sg-row' + (s.amber ? ' sc-sg-amber' : '') + '" data-key="' + escHtml(l.key) + '">' +
             '<div class="sc-sg-row-del" aria-hidden="true">Remove</div>' +
-            '<div class="sc-sg-row-in" data-open="' + escHtml(s.id) + '">' + pic(l.productId, 'sc-sg-thumb', '') +
+            '<div class="sc-sg-row-in" data-open="' + escHtml(s.id) + '">' + ownHtml('l:' + l.key) + pic(l.productId, 'sc-sg-thumb', '') +
               '<div class="sc-sg-row-words"><div class="sc-sg-row-name">' + langTagHtml(l) + escHtml(motion.displayName(l.name, l.num)) + '</div>' +
                 '<div class="sc-sg-row-set">' + escHtml([flow.setTitle(l.setName) || l.setAbbr, l.printing ? flow.printingLabel(l.printing) : 'Pick variant', l.condition].filter(Boolean).join(' · ')) + '</div></div>' +
               '<div class="sc-sg-row-right"><div class="sc-sg-row-pay' + cls + '">' + escHtml(lp.text) + '</div>' +
@@ -21437,12 +21685,21 @@ window.SinglesPrice = {
                 '<button type="button" class="sc-sg-step" data-step="1" data-key="' + escHtml(l.key) + '" aria-label="One more">+</button></div></div>' +
             '</div></div>';
         }
+        if (s.kind === 'loading') {
+          // a photo still being matched: its thumbnail and a small spinner, nothing else
+          var w = loadingOf(s.wid);
+          return !w ? '' : '<div class="sc-sg-row" data-loading="' + escHtml(s.id) + '"><div class="sc-sg-row-in">' +
+            (w.photo ? '<img class="sc-sg-thumb" src="data:image/jpeg;base64,' + escHtml(w.photo) + '" alt="The photo">' : '<span class="sc-sg-thumb"></span>') +
+            '<div class="sc-sg-row-words"></div>' +
+            '<div class="sc-sg-row-right sc-sg-row-load" role="status" aria-label="Finding the card"><span class="sc-sg-load-spin" aria-hidden="true"></span></div>' +
+            '</div></div>';
+        }
         var item = queued(s.qid);
         if (!item) return '';
         var c = item.kind === 'match' ? (flipOf(item).list[flipOf(item).f.at] || {}) : null;
         return '<div class="sc-sg-row sc-sg-amber">' +
           '<div class="sc-sg-row-in" data-open="' + escHtml(s.id) + '">' +
-            (c && c.productId ? pic(c.productId, 'sc-sg-thumb', '') : '<span class="sc-sg-thumb"></span>') +
+            ownHtml('q:' + item.id) + (c && c.productId ? pic(c.productId, 'sc-sg-thumb', '') : '<span class="sc-sg-thumb"></span>') +
             '<div class="sc-sg-row-words"><div class="sc-sg-row-name">' + (c ? langTagHtml(c) + escHtml(c.name ? motion.displayName(c.name, c.num) : flow.langWord(c.lang) + ' card') : 'No match') + '</div>' +
               '<div class="sc-sg-row-set">' + escHtml(c ? 'Not sure: tap to check' : flow.shortReason(item.reason)) + '</div></div>' +
             '<div class="sc-sg-row-right"><div class="sc-sg-row-pay sc-sg-chk">To check</div></div>' +
@@ -21519,6 +21776,7 @@ window.SinglesPrice = {
       seller++;
       pile = flow.pileFrom({ lines: lines });
       queue = [];
+      loading = []; placed = {}; ownPhotos = {}; syncPending();
       flips = {}; itemOpts = {};
       lastAdded = lastAddedFrom = null;
       liveMap = flow.freshLive(liveMap, now());
@@ -21608,6 +21866,7 @@ window.SinglesPrice = {
       try { pile = flow.loadPile(); } catch (e) { pile = flow.newPile(); }
       try { var saved = flow.loadToCheck(); queue = flow.restoreToCheck(saved.json, saved.photos); } catch (e) { queue = []; }
       seller++;
+      loading = []; placed = {}; ownPhotos = {}; syncPending();
       flips = {}; itemOpts = {};
       lastAdded = lastAddedFrom = null;
       deckIds = []; deckAt = 0; deckCur = null; jumpTo = null;
