@@ -3740,7 +3740,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   @keyframes sc-sg-breathe{from{opacity:.35;}to{opacity:1;}}
   #tab-scanner .sc-sg-bottom,#tab-scanner #sc-sg-cam-stop,#tab-scanner #sc-sg-cam-on,#tab-scanner #sc-sg-type-open,#tab-scanner .sc-sg-guide{animation:sc-sg-appear 240ms var(--sc-ease) both;}
   #tab-scanner .sc-sg-guide{
-    position:absolute;left:50%;top:50%;width:40%;aspect-ratio:63/88;transform:translate(-50%,-50%);border-radius:16px;pointer-events:none;
+    position:absolute;left:50%;top:50%;height:88%;aspect-ratio:63/88;transform:translate(-50%,-50%);border-radius:16px;pointer-events:none;
     box-shadow:0 0 0 2px var(--sc-danger-ink), 0 0 0 9999px color-mix(in srgb, var(--sc-cam) 34%, transparent);
     transition:box-shadow 220ms var(--sc-ease);
   }
@@ -11616,7 +11616,7 @@ window.ViewPrefs = {
 //   {type: 'setScanPurpose', purpose: 'auto' | 'slab' | 'raw', byItself}                         (what the camera does)
 //   {type: 'setScanCamera', on} / {type: 'setScanTorch', on} / {type: 'openAppSettings'}
 //   {type: 'scanTap', id, point}                                                                  (Slab's tap: the code under the finger)
-//   {type: 'takePhoto', id, crop, pad, maxWidth, quality, slabFirst, point}                       (Raw's tap, and Auto's)
+//   {type: 'takePhoto', id, crop, pad, maxWidth, quality, slabFirst, point, instant?}             (Raw's tap, and Auto's; `instant`: no focus wait)
 // and the app answers with window events: 'penguinsurface' {shown, on, starting, live, reason, torch, torchOn, purpose, zoom}
 // (surfaceStateOf), 'penguintap' {id, took: 'slab' | 'none'} (tapAnswerOf), 'penguinphoto' {id, took: 'photo' | 'slab' | 'none', jpeg,
 // width, height, reason} (photoAnswerOf). A cert the native camera reads still comes back through window.penguinScan(raw, format), the
@@ -11830,7 +11830,11 @@ function photoWire(r) {
   if (pad === null || pad < 0 || pad > 0.5) return null;
   if (typeof maxWidth !== 'number' || maxWidth < 64 || maxWidth > 4096 || Math.floor(maxWidth) !== maxWidth) return null;
   if (typeof quality !== 'number' || !(quality > 0 && quality <= 1)) return null;
-  return { id: r.id, crop: crop, pad: pad, maxWidth: maxWidth, quality: quality, slabFirst: r.slabFirst === true, point: point };
+  var wire = { id: r.id, crop: crop, pad: pad, maxWidth: maxWidth, quality: quality, slabFirst: r.slabFirst === true, point: point };
+  // `instant` (Raw's tap, Josh 12/1, "picture, picture, picture" with no pause): grab the picture at once, do not wait for the focus to
+  // settle. Sent only when true, so an app that has never heard of it (every build up to 1.14.3) gets the message it always did.
+  if (r.instant === true) wire.instant = true;
+  return wire;
 }
 
 /**
@@ -17003,7 +17007,7 @@ function guideRect(viewWidth, viewHeight, top, bottom) {
   var room = Math.max(0, viewHeight - top - bottom);
   var height = room * 0.94;
   var width = height * CARD_RATIO;
-  var maxWidth = viewWidth * 0.62;
+  var maxWidth = viewWidth * 0.94;
   if (width > maxWidth) { width = maxWidth; height = width / CARD_RATIO; }
   return { x: (viewWidth - width) / 2, y: top + (room - height) / 2, width: width, height: height };
 }
@@ -18028,12 +18032,13 @@ function cameraGuide(guideRect, width, height, safeTop) {
 
 /** A trading card is 2.5 x 3.5 inches: the guide's height over its width. */
 var CARD_ASPECT = 3.5 / 2.5;
-/** How much of the camera's width the guide takes when the height allows (DeckTradr's frame, Penguin 11/26: about 80%). */
-var GUIDE_WIDTH_SHARE = 0.8;
+/** How much of the camera's width the guide takes when the height allows (Josh, 12/1: the frame was a small box with empty space
+    around it, so it takes nearly the whole camera now; the height, between the top bar and the tray, is what usually limits it). */
+var GUIDE_WIDTH_SHARE = 0.94;
 
 /**
  * The Singles viewfinder's card guide in a camera `width` x `height` (the same numbers inline and full screen): a 2.5 x 3.5 card,
- * 80% of the camera's width wide, shrunk (never stretched) to fit between `top` (the round buttons) and `bottom` (the hint and
+ * 94% of the camera's width wide, shrunk (never stretched) to fit between `top` (the round buttons) and `bottom` (the hint and
  * the shutter), centred in what is left. Null when the room is too small to use. A bigger viewport gives a bigger guide.
  */
 function viewfinderGuide(width, height, top, bottom) {
@@ -19270,7 +19275,10 @@ window.SinglesPrice = {
     var loading = [], placed = {}, ownPhotos = {}; // ownPhotos: the user's own photo of a raw card on the tray, in memory only ('l:' + line key / 'q:' + id)
     var liveMap = {};
     var lastAdded = null, lastAddedFrom = null; // the last add (for Undo), and the To check card it used up (Undo puts it back)
-    var matching = 0, capturing = false, jobs = 0, seller = 0;
+    var matching = 0, capturing = false, jobs = 0, seller = 0, nextShots = [], queueEpoch = 0;
+    /** The tap queue belongs to one session (pane open, seller, mode): anything that changes it empties the queue, and a queued tap from before
+        can never fire (its epoch no longer matches). */
+    function clearShots() { nextShots = []; queueEpoch++; }
     var autoTaps = []; // Auto's photo taps of the last AUTO_SLAB_MS: { at, done, slab, pick, queueId } (slabTaken drops what a slab read undoes)
     var note = '', noteTimer = null, toastTimer = null, toastUndo = null, flashTimer = null;
     var SEEN_HINT = 'Barcode found, hold steady'; // Classic's own words
@@ -19641,6 +19649,7 @@ window.SinglesPrice = {
       camAsking = false;
       stopCamera();
       on = false;
+      clearShots();
       host.layout.classList.remove('sc-singles-mode');
       el.root.hidden = true;
       el.slab.hidden = true;
@@ -19727,6 +19736,7 @@ window.SinglesPrice = {
       stopCamera();
       seenNow = false;
       on = false;
+      clearShots();
       trayUp(false);
       host.layout.classList.remove('sc-singles-mode');
       host.layout.classList.remove('sc-one');
@@ -19743,6 +19753,7 @@ window.SinglesPrice = {
     function setKind(k, opts) {
       var next = window.OneScan.normalizeKind(k);
       kindMine = next;
+      clearShots(); // a tap made in another mode never fires in this one (Raw, Auto, Raw is not the same Raw)
       window.OneScan.saveKind(sessionStore(), next);
       if (opts && opts.tap) tick();
       if (el.slab) el.slab.hidden = true;
@@ -20026,16 +20037,31 @@ window.SinglesPrice = {
     function nativeCam() { try { return one() && typeof host.nativeSurface === 'function' && !!host.nativeSurface(); } catch (e) { return false; } }
     /** App 1.14: the app's photo of the card frame (Raw, or Auto with `slabFirst`). A photo goes to the same matchPhoto as the page's own
         (through shutter, with the seller of the moment of the tap); 'slab' means the cert already came in through penguinScan. */
-    function nativeShot(slabFirst, tapBox) {
-      if (!on || capturing) return;
-      var forSeller = seller;
-      var kindAt = kindNow(); // the switch at the tap: a flip before the app answers drops the photo (as the browser's seek does)
+    // Josh, 12/1 ("picture, picture, picture" through hundreds of cards, no pause): the app takes one picture at a time (a second ask
+    // cancels the first), so a tap that lands while a picture is being taken is KEPT and goes out the moment the app answers, never
+    // dropped. Each keeps its own seller and switch from the moment of its tap. At most NEXT_SHOTS wait (a held-down finger is not a queue).
+    var NEXT_SHOTS = 4, SHOT_MAX_AGE_MS = 3000; // a queued tap older than this is dropped (a late photo would show the next card under the old tap's seller)
+    function nativeShot(slabFirst, tapBox, kept) {
+      if (!on) return;
+      if (kept && (kept.epoch !== queueEpoch || now() - kept.at > SHOT_MAX_AGE_MS || kindNow() !== kept.kindAt)) return;
+      if (capturing && !kept) {
+        if (nextShots.length < NEXT_SHOTS) nextShots.push({ slabFirst: !!slabFirst, tapBox: tapBox || null, seller: seller, kindAt: kindNow(), at: now(), epoch: queueEpoch });
+        return;
+      }
+      var forSeller = kept ? kept.seller : seller;
+      var kindAt = kept ? kept.kindAt : kindNow(); // the switch at the tap: a flip before the app answers drops the photo (as the browser's seek does)
       capturing = true;
       renderCam();
       var ask;
-      try { ask = Promise.resolve(host.nativePhoto({ slabFirst: !!slabFirst, point: tapBox || null })); } catch (e) { ask = Promise.resolve(null); }
+      // Raw asks for the picture at once (`instant`: an app that knows it does not wait for the focus; an older one ignores it)
+      try { ask = Promise.resolve(host.nativePhoto({ slabFirst: !!slabFirst, point: tapBox || null, instant: kindAt === 'raw' })); } catch (e) { ask = Promise.resolve(null); }
       ask.catch(function () { return null; }).then(function (a) {
         capturing = false;
+        if (a && a.took === 'slab') clearShots(); // the cert came in: a queued Auto tap would only scan the same cert again
+        var again = nextShots.shift();
+        while (again && (again.epoch !== queueEpoch || now() - again.at > SHOT_MAX_AGE_MS)) again = nextShots.shift();
+        if (again && on && kindNow() === again.kindAt) setTimeout(function () { nativeShot(again.slabFirst, again.tapBox, again); }, 0);
+        else if (again) clearShots();
         if (a && a.took === 'slab') { renderCam(); return; }
         if (!on || kindNow() !== kindAt) { renderCam(); return; } // flipped (or closed) meanwhile: no raw card from a tap made in another mode
         if (!a || a.took !== 'photo' || !a.jpeg) { renderCam(); if (on) say("Couldn't take the picture. Try again or type it."); return; }
@@ -20349,10 +20375,10 @@ window.SinglesPrice = {
       if (!on || !el.cam || !el.cam.getBoundingClientRect || !flow) return;
       var r = el.cam.getBoundingClientRect();
       if (!r.width || !r.height) return;
-      // DeckTradr's frame (Penguin 11/26): a 2.5 x 3.5 card about 80% of the camera's width, as tall as the camera allows,
+      // A 2.5 x 3.5 card as big as the camera allows (Josh, 12/1: most of its height, 94% of its width at most),
       // between the top bar (the round search and camera buttons) and the card panel's round top edge (look C: the outline is
       // the card, the hint pill sits at its foot). The photo sent to the matcher is exactly this frame (grabPhoto: guideCrop).
-      var top = 12, bottom = 12 + 24;
+      var top = 12, bottom = 8; // Josh, 12/1: the frame takes (nearly) the whole camera, under the top bar and above the tray
       try {
         ['type-open', 'cam-stop', 'cam-on'].forEach(function (k) {
           var b = el[k];
@@ -20468,6 +20494,7 @@ window.SinglesPrice = {
 
     /** `taken` (optional): a photo already taken (Auto's seek takes it at the tap, before its slab look). */
     function shutter(taken, takenFor) {
+      if (on && capturing && !(typeof taken === 'string' && taken) && nativeCam()) { nativeShot(false, lastTapBox); return; } // the app is taking one: this tap waits its turn
       if (!on || capturing) return;
       if (!stream) { startCamera(); return; }
       if (liveState !== true) { say("Photo matching isn't on right now. Type the card's name or number."); return; }
@@ -21270,6 +21297,7 @@ window.SinglesPrice = {
         }
       } catch (e) { /* no Collections here */ }
       seller++;
+      clearShots();
       pile.clear();
       queue = [];
       loading = []; placed = {}; ownPhotos = {}; syncPending(); // photos still matching are the last seller's: their cards leave with the list (their answers are dropped)
@@ -21425,7 +21453,7 @@ window.SinglesPrice = {
       var seenHint = !view.off && seenNow && !capturing && !matching && one() && readsBarcodes();
       el.hint.textContent = view.off ? (camWhy === 'failed' ? 'Tap the camera to try again' : (camWhy && camMsg) ? 'Tap search to type the card' : 'Tap the camera to scan cards')
         : seenHint ? SEEN_HINT
-        : (note || capturing ? flow.cameraHint({ capturing: capturing, note: note, ready: ready })
+        : (note ? flow.cameraHint({ capturing: false, note: note, ready: ready }) // (no "Hold still…" while a picture is taken: Josh, 12/1, taps must not feel like a pause)
           : one() ? window.OneScan.hintFor(kindChosen(), rawAllowed()) : 'Fill the frame with one card, then tap'); // (a photo being matched is a loading card on the tray: nothing here)
       if (el.hint.classList) el.hint.classList.toggle('sc-sg-hint-seen', seenHint);
       renderScope();
@@ -21784,6 +21812,7 @@ window.SinglesPrice = {
       var s = snapshot && typeof snapshot === 'object' ? snapshot : {};
       var lines = Array.isArray(s.lines) ? s.lines : s.list && Array.isArray(s.list.lines) ? s.list.lines : [];
       seller++;
+      clearShots();
       pile = flow.pileFrom({ lines: lines });
       queue = [];
       loading = []; placed = {}; ownPhotos = {}; syncPending();
@@ -21876,6 +21905,7 @@ window.SinglesPrice = {
       try { pile = flow.loadPile(); } catch (e) { pile = flow.newPile(); }
       try { var saved = flow.loadToCheck(); queue = flow.restoreToCheck(saved.json, saved.photos); } catch (e) { queue = []; }
       seller++;
+      clearShots();
       loading = []; placed = {}; ownPhotos = {}; syncPending();
       flips = {}; itemOpts = {};
       lastAdded = lastAddedFrom = null;
@@ -31533,7 +31563,7 @@ var CompsPane = (function () {
       if (!surfaceCamOn() || !g) return Promise.resolve({ took: 'none', jpeg: null, reason: 'nocamera' });
       var rq = surfPhotos.open();
       var point = opts.point && typeof opts.point.x === 'number' ? { x: opts.point.x, y: opts.point.y } : null;
-      var sent = bridge.takePhoto({ id: rq.id, crop: { x: g.x, y: g.y, w: g.width, h: g.height }, pad: 0.04, maxWidth: 640, quality: 0.82, slabFirst: opts.slabFirst === true, point: point });
+      var sent = bridge.takePhoto({ id: rq.id, crop: { x: g.x, y: g.y, w: g.width, h: g.height }, pad: 0.04, maxWidth: 640, quality: 0.82, slabFirst: opts.slabFirst === true, point: point, instant: opts.instant === true });
       if (!sent) surfPhotos.answer({ id: rq.id, took: 'none', jpeg: null, reason: 'failed' });
       return rq.promise;
     }
