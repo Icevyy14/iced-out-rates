@@ -15056,6 +15056,100 @@ function photoOffLanguage(idx, photoCandidates, answer, buyLanguages, jaIdx) {
   return null;
 }
 
+// ── stamped twins (Josh, 12/1: a raw "Eevee 173" came back as its Pokemon Center Exclusive twin and showed Not buying) ──────────────
+//
+// A stamped product ("Eevee - 173 (Pokemon Center Exclusive)", "Pikachu (Prerelease)", "Mew [W Stamped]") has the SAME art, name
+// stem and number as the plain card, and a photo cannot tell them apart (a tiny logo), so the matcher's order between the two is
+// arbitrary - and the sheet's own Stamped / Prerelease / Staff / Pokemon Center exclude groups turn the stamped one down. With
+// both in the candidate list the plain card goes first (preferPlainTwin); the stamped one stays a look-alike behind it.
+
+/** What the sheet already treats as a stamp, as a fixed fallback (an exclude group's own name keywords are added to it). */
+const STAMP_FALLBACK = ['Stamp', 'Stamped', 'Prerelease', 'Staff', 'Pokemon Center', 'Play! Pokemon', 'World Championship', 'World Championships', 'Worlds'];
+// A keyword of a sheet's exclude group counts as a stamp word only when it says one of these itself (a mixed group, say
+// "Cosmos Holo" beside "Prerelease", never makes the first one a stamp).
+const STAMP_GROUP_HINT = /\b(stamp|stamped|prerelease|staff|pokemon center|play pokemon|world championships?|worlds)\b/;
+
+/** The words that make a product name a stamped one: the fixed fallback plus the keywords of the sheet's stamp-like exclude groups. */
+function stampKeywords(excludeGroups) {
+  const out = STAMP_FALLBACK.slice();
+  for (const g of Array.isArray(excludeGroups) ? excludeGroups : []) {
+    if (!g || g.enabled === false || !Array.isArray(g.nameKeywords)) continue;
+    for (const k of g.nameKeywords) if (typeof k === 'string' && plain(k) && STAMP_GROUP_HINT.test(plain(k)) && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
+const stampReCache = new Map();
+function stampRe(keywords) {
+  const list = (Array.isArray(keywords) && keywords.length ? keywords : STAMP_FALLBACK).map(plain).filter(Boolean);
+  const key = list.join('|');
+  let re = stampReCache.get(key);
+  if (!re) { re = new RegExp('\\b(?:' + list.map(k => k.replace(/ /g, '\\s+')).join('|') + ')\\b'); stampReCache.set(key, re); }
+  return re;
+}
+const nameTags = name => String(name == null ? '' : name).match(/\([^)]*\)|\[[^\]]*\]/g) || [];
+/** Whether a card's "(...)" / "[...]" tag says it is a stamped print ("(Prerelease)", "(Eevee Stamped)", "[W Stamped]"). */
+const isStamped = (card, re) => !!card && nameTags(card.name).some(t => re.test(plain(t)));
+/** The key two twins share: the name stem (every tag and the " - 173" suffix gone) and the printed number. No number, no twin. */
+const twinKey = card => (numKey(card.num) ? nameKey(card.name) + '|' + numKey(card.num) : '');
+/** The cheapest market among a card's printings (cents), or null when none has one (then nothing is known about its price). */
+function lowestMarket(card) {
+  let best = null;
+  for (const p of Object.values((card && card.prices) || {})) {
+    if (p && isPositive(p.market) && (best == null || p.market < best)) best = p.market;
+  }
+  return best;
+}
+/**
+ * Plain card and stamped product of it (either order): same name stem and number, one with no tag at all, the other stamped, and
+ * never at the plain card's expense (money: the plain card is only assumed when it pays no MORE than the stamped one, cheapest
+ * priced printing of each; a missing price on either is no pair). A stamped print often sits in its own set ("Prerelease Cards"),
+ * so two different sets may pair, but never when the plain card's set is a reprint / side set (Jumbo, League & Championship,
+ * Prize Pack, deck exclusives...: SIDE_SET), which only shares a name and number.
+ */
+function areStampTwins(a, b, re) {
+  if (!a || !b || a === b || !twinKey(a) || twinKey(a) !== twinKey(b)) return false;
+  const [plainOne, stampOne] = isStamped(a, re) ? [b, a] : [a, b];
+  if (!(isStamped(stampOne, re) && !isStamped(plainOne, re) && isPlainPrint(plainOne.name))) return false;
+  if (plainOne.groupId !== stampOne.groupId && SIDE_SET.test(String(plainOne.setName || ''))) return false;
+  const lp = lowestMarket(plainOne), ls = lowestMarket(stampOne);
+  return lp != null && ls != null && lp <= ls;
+}
+
+/**
+ * Candidates with each stamped product's plain twin put ahead of it (the plain twin takes the stamped one's place, the stamped one
+ * follows right behind; the plain twin of the same set when there are several). -> { list, twins }: twins = the stamped products of
+ * the top card when the top is a plain card (else []).
+ */
+function plainTwinFirst(list, re) {
+  const out = list.slice();
+  for (let i = 0; i < out.length; i++) {
+    if (!isStamped(out[i].card, re)) continue;
+    const mine = out[i].card;
+    const twin = at => at > i && areStampTwins(mine, out[at].card, re);
+    let j = out.findIndex((h, at) => twin(at) && h.card.groupId === mine.groupId);
+    if (j < 0) j = out.findIndex((h, at) => twin(at));
+    if (j > i) { const [p] = out.splice(j, 1); out.splice(i, 0, p); i++; }
+  }
+  const top = out[0] ? out[0].card : null;
+  const twins = top ? out.filter(h => areStampTwins(top, h.card, re) && isStamped(h.card, re)).map(h => h.card) : [];
+  return { list: out, twins };
+}
+
+/**
+ * The stamped products of a card in the book: same name stem and number, a stamp tag on the name (its own set first). [] for a card
+ * with no stamped twin (or one that is itself stamped). `excludeGroups`: the sheet's groups (their stamp keywords are added to the list).
+ */
+function stampedTwinsOf(idx, card, excludeGroups) {
+  if (!idx || !card) return [];
+  const re = stampRe(stampKeywords(excludeGroups));
+  if (isStamped(card, re) || !isPlainPrint(card.name)) return [];
+  const pool = new Map();
+  for (const w of new Set(card.nameWords)) for (const c of idx.byWord.get(w) || []) pool.set(String(c.productId), c);
+  const own = c => (c.groupId === card.groupId ? 0 : 1);
+  return [...pool.values()].filter(c => areStampTwins(card, c, re) && isStamped(c, re)).sort((a, b) => own(a) - own(b) || a.productId - b.productId);
+}
+
 /**
  * Puts a PHOTO match (TCGAPIs card recognition through the singles-live function: [{ productId, ... }],
  * best first) together with what the text reader made of the same card (identify()'s answer, or null).
@@ -15082,7 +15176,15 @@ function mergePhotoMatch(idx, photoCandidates, textResult, opts) {
   const offLanguage = photoOffLanguage(idx, photoCandidates, answer, buy, jaIdx);
   // Japanese or Both, and the answer can't say the card's language (TCGAPIs, or no photo answer): never sure either.
   const langUnknown = buy != null && unboughtLang(buy) !== 'ja' && !(answer && answer.languageKnown === true);
-  const withOff = res => (offLanguage ? Object.assign(res, { sure: false, offLanguage }) : langUnknown ? Object.assign(res, { sure: false, langUnknown: true }) : res);
+  // A stamped twin of the card is only a look-alike of the plain card (o.preferPlainTwin, the flow's PREFER_PLAIN_TWIN): the plain
+  // one goes first, and when that pair is the ONLY doubt the match is sure, flagged `assumedNoStamp` so the page can say so.
+  const twinRe = o.preferPlainTwin === true ? stampRe(stampKeywords(o.excludeGroups)) : null;
+  let twins = [];
+  const withOff = res => {
+    const out = offLanguage ? Object.assign(res, { sure: false, offLanguage }) : langUnknown ? Object.assign(res, { sure: false, langUnknown: true }) : res;
+    if (out.sure && twins.length) out.assumedNoStamp = true;
+    return out;
+  };
   const seen = new Set();
   const candidates = [];
   for (const p of Array.isArray(photoCandidates) ? photoCandidates : []) {
@@ -15097,9 +15199,17 @@ function mergePhotoMatch(idx, photoCandidates, textResult, opts) {
   for (const h of text.candidates) {
     if (!seen.has(String(h.card.productId))) { seen.add(String(h.card.productId)); candidates.push(h); }
   }
-  const agree = !!textTop && textTop === candidates[0].card;
-  const confident = !!o.photoConfident && !!photoTop && photoTop === candidates[0].card;
-  return withOff({ candidates: candidates.slice(0, limit), sure: agree || confident });
+  let ordered = candidates;
+  // TCGAPIs was CONFIDENT and its own top pick is a stamped card that has its plain twin in the list: never silently overridden,
+  // the list keeps its order and goes to check (not sure).
+  const confidentStamped = !!twinRe && !!o.photoConfident && !!photoTop && isStamped(photoTop, twinRe) && candidates.some(h => areStampTwins(photoTop, h.card, twinRe));
+  if (twinRe && !confidentStamped) { const t = plainTwinFirst(candidates, twinRe); ordered = t.list; twins = t.twins; }
+  // (a stamped card the photo or the text named stands for its plain twin, once the plain one is on top)
+  const same = (a, b) => !!a && !!b && (a === b || (twins.length > 0 && areStampTwins(a, b, twinRe)));
+  const agree = same(textTop, ordered[0].card);
+  const confident = !!o.photoConfident && same(photoTop, ordered[0].card);
+  const onlyTwins = twins.length > 0 && ordered.every((h, i) => i === 0 || twins.includes(h.card));
+  return withOff({ candidates: ordered.slice(0, limit), sure: !confidentStamped && (agree || confident || onlyTwins) });
 }
 
 /** A person typed it: "charizard 4/102", "025/165", "umbreon ex pre", "pikachu 25". */
@@ -15163,6 +15273,9 @@ window.SinglesMatch = {
   printingsOf: printingsOf,
   defaultPrinting: defaultPrinting,
   priceOf: priceOf,
+  STAMP_FALLBACK: STAMP_FALLBACK,
+  stampKeywords: stampKeywords,
+  stampedTwinsOf: stampedTwinsOf,
   LANG_NAME: LANG_NAME,
   cardLang: cardLang,
   buysLang: buysLang,
@@ -15372,6 +15485,8 @@ function readLine(raw) {
   // The printing was assumed (the lowest one, singlesFlow AUTO_LOWEST_PRINTING), not picked by anyone: the page says so quietly.
   // Only a line that has it carries the field (every other line is exactly what it always was).
   if (raw.assumed === true && line.printing) line.assumed = true;
+  // The card was assumed to be the plain one when a stamped twin of it was also a possible match (singlesFlow PREFER_PLAIN_TWIN).
+  if (raw.assumedStamp === true) line.assumedStamp = true;
   line.key = lineKey(line.productId, line.printing, line.condition);
   return line;
 }
@@ -15391,7 +15506,7 @@ function createSinglesList(initialLines) {
   function merge(line) {
     const same = find(line.key);
     // two lines become one: it is still "assumed" only when both were (a picked copy makes the printing a real choice)
-    if (same) { same.quantity = clampQty(same.quantity + line.quantity); if (!line.assumed) delete same.assumed; return { line: same, merged: true }; }
+    if (same) { same.quantity = clampQty(same.quantity + line.quantity); if (!line.assumed) delete same.assumed; if (!line.assumedStamp) delete same.assumedStamp; return { line: same, merged: true }; }
     lines.push(line);
     return { line, merged: false };
   }
@@ -15405,7 +15520,7 @@ function createSinglesList(initialLines) {
     add(card, opts) {
       const o = opts || {};
       const line = readLine(Object.assign(cardFields(card || {}), {
-        printing: o.printing, assumed: o.assumed === true, condition: o.condition || 'NM', quantity: o.quantity == null ? 1 : o.quantity,
+        printing: o.printing, assumed: o.assumed === true, assumedStamp: o.assumedStamp === true, condition: o.condition || 'NM', quantity: o.quantity == null ? 1 : o.quantity,
         marketCents: o.marketCents, lowCents: o.lowCents, priceSource: o.priceSource, priceAsOf: o.priceAsOf,
         addedAt: o.now,
       }));
@@ -15433,6 +15548,8 @@ function createSinglesList(initialLines) {
         printing: p.printing || line.printing || null,
         // a printing chosen on purpose is no longer assumed; a condition change keeps what it was
         assumed: 'assumed' in p ? p.assumed === true : (p.printing ? false : line.assumed),
+        // a card picked on purpose is no longer assumed to be the plain one; a condition change keeps what it was
+        assumedStamp: 'assumedStamp' in p ? p.assumedStamp === true : line.assumedStamp,
         condition: p.condition || line.condition,
         marketCents: 'marketCents' in p ? p.marketCents : line.marketCents,
         lowCents: 'lowCents' in p ? p.lowCents : line.lowCents,
@@ -16908,6 +17025,17 @@ function orElse(v, d) { return v == null ? d : v; }
  */
 var AUTO_LOWEST_PRINTING = true;
 
+/**
+ * Josh, 12/1 (a plain English "Eevee 173" came back for every photo as its Pokemon Center Exclusive twin, which the sheet's Stamped /
+ * Pokemon Center exclude groups turn down: "Not buying", fixed by hand each time). A photo cannot tell a stamped card from the plain one
+ * (same art, a tiny logo), so when the match holds a stamped product AND its plain twin (same name and number, a stamp tag on one),
+ * the PLAIN card goes first and is the one the photo is matched to; the stamped one stays a look-alike. When that pair was the only
+ * doubt the match is sure and goes on the list with a quiet "Assumed no stamp, tap to change" (the same kind of tag as an assumed
+ * printing); the tag opens Select version with the stamped card in it. false: exactly the earlier order (the stamped one can come
+ * first). A stamped card the person picks is priced like any card: the sheet's own rules still turn it down.
+ */
+var PREFER_PLAIN_TWIN = true;
+
 // ── words that need no engine ───────────────────────────────────────────────────────────────────
 
 var SHORT_PRINTING = {
@@ -17098,7 +17226,11 @@ function staleLiveIds(lines, nowMs, maxAgeMs) {
 
 /** The words under a line whose printing was assumed (AUTO_LOWEST_PRINTING), or '' for any other line. */
 function assumedWords(line) {
-  return line && line.assumed === true && line.printing ? 'Assumed ' + printingLabel(line.printing) + ', tap to change' : '';
+  if (!line) return '';
+  var stamp = line.assumedStamp === true;
+  if (stamp && line.assumed === true && line.printing) return 'Assumed no stamp and ' + printingLabel(line.printing) + ', tap to change';
+  if (stamp) return 'Assumed no stamp, tap to change';
+  return line.assumed === true && line.printing ? 'Assumed ' + printingLabel(line.printing) + ', tap to change' : '';
 }
 
 /**
@@ -17152,7 +17284,7 @@ function pickLine(pick, price) {
 function addPick(pile, pick, price, now) {
   if (!pick.printing && !(pick.card && pick.card.prices && Object.keys(pick.card.prices).length > 1)) return pick;
   var opts = {
-    printing: pick.printing, assumed: pick.assumed === true, condition: pick.condition, quantity: pick.quantity,
+    printing: pick.printing, assumed: pick.assumed === true, assumedStamp: pick.assumedStamp === true, condition: pick.condition, quantity: pick.quantity,
     marketCents: price.market, lowCents: price.low, priceSource: price.source, priceAsOf: price.asOf, now: now,
   };
   var existing = pick.lineKey && pile.get(pick.lineKey) ? pick.lineKey : null;
@@ -17575,6 +17707,7 @@ function createSinglesFlow(deps) {
   var CONDITIONS = SinglesList.CONDITIONS;
   // (deps.autoLowestPrinting overrides the constant: for tests, and a page that wants it off without editing this file)
   var autoLowest = d.autoLowestPrinting != null ? !!d.autoLowestPrinting : AUTO_LOWEST_PRINTING;
+  var preferPlainTwin = d.preferPlainTwin != null ? !!d.preferPlainTwin : PREFER_PLAIN_TWIN;
 
   function newPile(lines) { return SinglesList.createSinglesList(lines || []); }
   function pileFrom(saved) { return SinglesList.fromJSON(saved); }
@@ -17591,7 +17724,33 @@ function createSinglesFlow(deps) {
     if (m.answer) opts.answer = m.answer;
     if (m.buyLanguages != null) opts.buyLanguages = m.buyLanguages;
     if (m.jaIdx) opts.jaIdx = m.jaIdx;
+    // a stamped twin never ranks above its plain card (PREFER_PLAIN_TWIN); the sheet's own stamp-like exclude groups say what a stamp is
+    if (preferPlainTwin) {
+      opts.preferPlainTwin = true;
+      if (m.settings && m.settings.excludeGroups) opts.excludeGroups = m.settings.excludeGroups;
+    }
     return SinglesMatch.mergePhotoMatch(idx, candidates, null, opts);
+  }
+  /** A match that went on the list assuming "no stamp" (a stamped twin of its card was in the look-alikes): the line says so. */
+  function assumedNoStamp(res) { return !!res && res.assumedNoStamp === true; }
+  /** The stamped products of a card (same name and number, a stamp tag), for "It is stamped"; [] when it has none or the flag is off. */
+  function stampTwinsOf(idx, card, settings) {
+    if (!preferPlainTwin || !card || SinglesMatch.stampedTwinsOf == null) return [];
+    return SinglesMatch.stampedTwinsOf(idx, card, settings ? settings.excludeGroups : null);
+  }
+  /**
+   * "It is stamped" (or any other card picked on a pile line): the line's copies become the picked card in the picked printing, priced
+   * like any pick (the sheet's own rules still turn a stamped card down), no longer assumed. Keeps the condition, the count and the
+   * place in the list. -> the new line, or null.
+   */
+  function swapLineCard(pile, line, card, printing, live) {
+    if (!line || !card || !printing) return null;
+    var pr = priceFor(card, printing, live || {});
+    var r = pile.add(card, { printing: printing, condition: line.condition, quantity: line.quantity, marketCents: pr.market, lowCents: pr.low,
+      priceSource: pr.source, priceAsOf: pr.asOf, now: line.addedAt });
+    if (!r || !r.line) return null; // (the old line goes only once the new one is on the list)
+    pile.remove(line.key);
+    return r.line;
   }
   /** Whether a sheet with this buyLanguages buys this card (its own language: a card with no `lang` is English). */
   function buysCard(buyLanguages, card) { return !!card && !isOffCard(card) && SinglesMatch.buysLang(buyLanguages, SinglesMatch.cardLang(card)); }
@@ -17692,6 +17851,7 @@ function createSinglesFlow(deps) {
     if (!printing && autoLowest && printings.length > 1 && !hasEdition(card)) { printing = lowestPrinting(card, live, settings, orElse(k.condition, 'NM')); assumed = !!printing; }
     var pick = { card: card, printing: printing, condition: orElse(k.condition, 'NM'), quantity: orElse(k.quantity, 1), lineKey: null };
     if (assumed) pick.assumed = true;
+    if (k.assumedStamp === true) pick.assumedStamp = true;
     return pick;
   }
 
@@ -17739,25 +17899,28 @@ function createSinglesFlow(deps) {
     var next = Object.assign({}, pick, patch);
     // a printing chosen on purpose (even the one it already had) ends "assumed"; a condition change keeps it
     if (patch && 'printing' in patch && !('assumed' in patch)) delete next.assumed;
+    // (a printing alone keeps "no stamp assumed"; only a different card, picked on purpose, ends it)
+    if (patch && patch.card && pick.card && patch.card.productId !== pick.card.productId && !('assumedStamp' in patch)) delete next.assumedStamp;
     var line = next.lineKey ? pile.get(next.lineKey) : null;
     if (!line) return Object.assign({}, next, { lineKey: null });
     var printing = next.printing || line.printing;
     var pr = priceFor(next.card, printing, live);
     var price = { marketCents: pr.market, lowCents: pr.low, priceSource: pr.source, priceAsOf: pr.asOf };
     var assumed = next.assumed === true;
-    var moves = printing !== line.printing || next.condition !== line.condition || (line.assumed === true && !assumed);
+    var stamp = next.assumedStamp === true;
+    var moves = printing !== line.printing || next.condition !== line.condition || (line.assumed === true && !assumed) || (line.assumedStamp === true && !stamp);
     if (line.quantity > pick.quantity) {
       // The line holds other copies too: the pick's own go onto their own line (or join one that already matches).
       if (!moves) return Object.assign({}, next, { lineKey: line.key });
       // The new line keeps the old one's place in the list (its addedAt).
-      var moved = pile.add(next.card, Object.assign({ printing: printing, assumed: assumed, condition: next.condition, quantity: pick.quantity }, price, { now: line.addedAt })).line;
+      var moved = pile.add(next.card, Object.assign({ printing: printing, assumed: assumed, assumedStamp: stamp, condition: next.condition, quantity: pick.quantity }, price, { now: line.addedAt })).line;
       if (moved) {
         pile.setQuantity(line.key, line.quantity - pick.quantity);
         return Object.assign({}, next, { lineKey: moved.key });
       }
     }
     // The line holds only the pick's copies (or fewer): the whole line changes.
-    var changed = pile.change(line.key, Object.assign({ printing: printing, assumed: assumed, condition: next.condition }, price));
+    var changed = pile.change(line.key, Object.assign({ printing: printing, assumed: assumed, assumedStamp: stamp, condition: next.condition }, price));
     return Object.assign({}, next, { lineKey: changed ? changed.key : null });
   }
 
@@ -17856,7 +18019,7 @@ function createSinglesFlow(deps) {
       var r = byKey.get(l.key);
       var pay = !r ? 'no buy price' : r.outcome === 'pick' ? 'pick variant' : r.outcome === 'priced' ? 'we pay ' + fmt(r.lineCents) : r.outcome === 'staff' ? 'staff price' : 'not buying';
       var market = l.marketCents == null ? 'no market price' : 'market ' + fmt(l.marketCents * l.quantity);
-      return l.quantity + 'x ' + l.name + ' (' + [l.setName, l.num].filter(Boolean).join(' ') + ', ' + (l.printing ? printingLabel(l.printing) + (l.assumed ? ' (assumed)' : '') : 'variant not picked') + ', ' + l.condition + '): ' + pay + ', ' + market;
+      return l.quantity + 'x ' + l.name + ' (' + [l.setName, l.num].filter(Boolean).join(' ') + ', ' + (l.printing ? printingLabel(l.printing) + (l.assumed ? ' (assumed)' : '') : 'variant not picked') + (l.assumedStamp ? ' (assumed no stamp)' : '') + ', ' + l.condition + '): ' + pay + ', ' + market;
     });
     var tail = [''];
     if (priced) {
@@ -18065,7 +18228,7 @@ function createSinglesFlow(deps) {
 
   return {
     // engine-bound
-    CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, search: search, photoResult: photoResult,
+    CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, search: search, photoResult: photoResult, assumedNoStamp: assumedNoStamp, stampTwinsOf: stampTwinsOf, swapLineCard: swapLineCard, preferPlainTwin: preferPlainTwin,
     cardById: cardById, imageUrl: imageUrl, printingsOf: printingsOf, defaultPrinting: defaultPrinting, priceFor: priceFor,
     applyLive: applyLive, newPick: newPick, onlyPrinting: onlyPrinting, lowestPrinting: lowestPrinting, reassume: reassume, hasEdition: hasEdition, autoLowestPrinting: autoLowest, variantQuotes: variantQuotes, upTo: upTo, pickQuote: pickQuote, editPick: editPick, setPickQuantity: setPickQuantity,
     fmt: fmt, excludedBy: excludedBy, whyText: whyText, payView: payView, linePay: linePay, totalsView: totalsView,
@@ -18087,7 +18250,7 @@ function createSinglesFlow(deps) {
     PILE_KEY: PILE_KEY, TO_CHECK_KEY: TO_CHECK_KEY, PHOTO_KEY: PHOTO_KEY,
     buysCard: buysCard, shownCard: shownCard, isOffCard: isOffCard, offNote: offNote, offHint: offHint, offAltsLabel: offAltsLabel, offTile: offTile,
     langWord: langWord, langTag: langTag, readOffCard: readOffCard, JAPANESE_OFF: JAPANESE_OFF,
-    AUTO_LOWEST_PRINTING: AUTO_LOWEST_PRINTING, assumedWords: assumedWords, isDecidedOff: isDecidedOff, hardOff: hardOff, toCheckCount: toCheckCount, offLabel: offLabel,
+    AUTO_LOWEST_PRINTING: AUTO_LOWEST_PRINTING, PREFER_PLAIN_TWIN: PREFER_PLAIN_TWIN, assumedWords: assumedWords, isDecidedOff: isDecidedOff, hardOff: hardOff, toCheckCount: toCheckCount, offLabel: offLabel,
   };
 }
 
@@ -18163,6 +18326,7 @@ window.SinglesFlow = {
   readOffCard: readOffCard,
   JAPANESE_OFF: JAPANESE_OFF,
   AUTO_LOWEST_PRINTING: AUTO_LOWEST_PRINTING,
+  PREFER_PLAIN_TWIN: PREFER_PLAIN_TWIN,
   assumedWords: assumedWords,
   isDecidedOff: isDecidedOff,
   hardOff: hardOff,
@@ -20858,7 +21022,7 @@ window.SinglesPrice = {
         if (fromLast(forSeller)) return null;
         return recognizeIn(photo, buy, forSeller).then(function (f) {
           found = f;
-          return idx ? flow.photoResult(idx, f.candidates, f.confident, { answer: f, buyLanguages: buy, jaIdx: jaIdx }) : null;
+          return idx ? flow.photoResult(idx, f.candidates, f.confident, { answer: f, buyLanguages: buy, jaIdx: jaIdx, settings: settings }) : null;
         });
       }).catch(function () { return null; }).then(function (res) {
         matching = Math.max(0, matching - 1);
@@ -20925,7 +21089,8 @@ window.SinglesPrice = {
       var outcome = flow.photoOutcome(res, hint);
       var top = flow.shownCard(res);
       if (outcome === 'add' && flow.buysCard(buyLanguages(), top)) {
-        var p0 = flow.newPick(top, null, liveMap, settings);
+        // a stamped twin of the card was a possible match and the plain one was taken: the line says "Assumed no stamp" (PREFER_PLAIN_TWIN)
+        var p0 = flow.newPick(top, flow.assumedNoStamp(res) ? { assumedStamp: true } : null, liveMap, settings);
         var p = flow.addPick(pile, p0, flow.priceFor(top, p0.printing, liveMap), now());
         if (p.lineKey) {
           commitPile();
@@ -21007,6 +21172,7 @@ window.SinglesPrice = {
     function pickOfLine(line) {
       var pk = { card: cardOfLine(line), printing: line.printing, condition: line.condition, quantity: line.quantity, lineKey: line.key };
       if (line.assumed === true) pk.assumed = true; // a condition change keeps it assumed; picking a version (editPick) ends it
+      if (line.assumedStamp === true) pk.assumedStamp = true; // (same for "Assumed no stamp")
       return pk;
     }
 
@@ -21177,9 +21343,27 @@ window.SinglesPrice = {
     }
     /** A version picked (from a Select version row or from the full-screen picture): the same pick either way. */
     function applyVersion(sid, productId, printing) {
-      if (sid.indexOf('l:') === 0) pickLinePrinting(sid.slice(2), printing);
-      else pickFromCheck(Number(sid.slice(2)), productId, printing);
+      if (sid.indexOf('l:') === 0) {
+        var ln = pile.get(sid.slice(2));
+        // "It is stamped": a card of Select version other than the line's own (only an "Assumed no stamp" line offers one)
+        if (ln && ln.assumedStamp === true && Number(productId) !== ln.productId) pickLineCard(ln, Number(productId), printing);
+        else pickLinePrinting(sid.slice(2), printing);
+      } else pickFromCheck(Number(sid.slice(2)), productId, printing);
       render();
+    }
+    /** "It is stamped": the line's copies become the stamped card picked in Select version, priced and rejected like any pick. */
+    function pickLineCard(line, productId, printing) {
+      var g = versionGroups('l:' + line.key), card = null;
+      if (g) g.groups.forEach(function (c) { if (c.productId === productId) card = c; });
+      if (!card || !printing) return;
+      var was = line.key;
+      var next = flow.swapLineCard(pile, line, card, printing, liveMap);
+      if (!next) return;
+      if (lastAdded && lastAdded.lineKey === was) lastAdded = null;
+      jumpTo = 'l:' + next.key;
+      commitPile();
+      good();
+      askLive([productId]);
     }
 
     // ── a variant's picture, full screen ─────────────────────────────────────────────────────────────
@@ -21188,13 +21372,19 @@ window.SinglesPrice = {
     function bigUrl(productId) { return String(flow.imageUrl(productId)).replace(/_200w\.jpg$/, '_in_1000x1000.jpg'); }
     /** The cards a slide's Select version offers (the line's card, or the look-alikes, the one on screen first). */
     function versionGroups(sid) {
-      var groups = [], o = { condition: 'NM', quantity: 1, skipKey: null }, current = null;
+      var groups = [], o = { condition: 'NM', quantity: 1, skipKey: null }, current = null, stamped = [], mine = null;
       if (sid.indexOf('l:') === 0) {
         var line = pile.get(sid.slice(2));
         if (!line) return null;
         o = { condition: line.condition, quantity: 1, skipKey: line.key };
         current = line.printing;
         groups.push(cardOfLine(line));
+        // "Assumed no stamp": the stamped products of the same card are one tap away (It is stamped)
+        if (line.assumedStamp === true && idx) {
+          stamped = flow.stampTwinsOf(idx, groups[0], settings).filter(function (c) { return flow.buysCard(buyLanguages(), c); });
+          groups = groups.concat(stamped);
+        }
+        mine = line.productId;
       } else {
         var item = queued(Number(sid.slice(2)));
         if (!item) return null;
@@ -21203,7 +21393,7 @@ window.SinglesPrice = {
         var fo = flipOf(item);
         groups = fo.list.slice(fo.f.at).concat(fo.list.slice(0, fo.f.at)).filter(function (c) { return !flow.isOffCard(c) && flow.buysCard(buyLanguages(), c); });
       }
-      return { groups: groups, o: o, current: current };
+      return { groups: groups, o: o, current: current, mine: mine, stamped: stamped };
     }
     function openZoom(sid, productId) {
       if (!sid || !productId || !el.vfull) return;
@@ -21619,7 +21809,7 @@ window.SinglesPrice = {
       if (wasLast) lastAdded = lastAddedFrom = null;
       commitPile();
       showToast('Removed: ' + flow.cardLabel(line), function () {
-        var r = pile.add(line, { printing: line.printing, assumed: line.assumed === true, condition: line.condition, quantity: line.quantity, marketCents: line.marketCents,
+        var r = pile.add(line, { printing: line.printing, assumed: line.assumed === true, assumedStamp: line.assumedStamp === true, condition: line.condition, quantity: line.quantity, marketCents: line.marketCents,
           lowCents: line.lowCents, priceSource: line.priceSource, priceAsOf: line.priceAsOf, now: line.addedAt });
         var back = r && r.line ? r.line.key : null;
         if (back && wasLast && !lastAdded) { lastAdded = Object.assign({}, wasLast, { lineKey: back }); lastAddedFrom = wasFrom; }
@@ -22125,7 +22315,7 @@ window.SinglesPrice = {
             '<div class="sc-sg-row-del" aria-hidden="true">Remove</div>' +
             '<div class="sc-sg-row-in" data-open="' + escHtml(s.id) + '">' + ownHtml('l:' + l.key) + pic(l.productId, 'sc-sg-thumb', '') +
               '<div class="sc-sg-row-words"><div class="sc-sg-row-name">' + langTagHtml(l) + escHtml(motion.displayName(l.name, l.num)) + '</div>' +
-                '<div class="sc-sg-row-set">' + escHtml([flow.setTitle(l.setName) || l.setAbbr, l.printing ? flow.printingLabel(l.printing) + (l.assumed ? ' (assumed)' : '') : 'Pick variant', l.condition].filter(Boolean).join(' · ')) + '</div></div>' +
+                '<div class="sc-sg-row-set">' + escHtml([flow.setTitle(l.setName) || l.setAbbr, l.printing ? flow.printingLabel(l.printing) + (l.assumed ? ' (assumed)' : '') : 'Pick variant', l.assumedStamp ? 'no stamp assumed' : '', l.condition].filter(Boolean).join(' · ')) + '</div></div>' +
               '<div class="sc-sg-row-right"><div class="sc-sg-row-pay' + cls + '">' + escHtml(lp.text) + '</div>' +
                 '<div class="sc-sg-qty"><button type="button" class="sc-sg-step" data-step="-1" data-key="' + escHtml(l.key) + '" aria-label="One fewer">−</button>' +
                 '<span class="sc-sg-qty-n">' + l.quantity + '</span>' +
@@ -22167,14 +22357,16 @@ window.SinglesPrice = {
       if (!g) { verFor = null; closeZoom(); el.ver.hidden = true; return; }
       var groups = g.groups, o = g.o, current = g.current;
       el.vers.innerHTML = (groups.map(function (card) {
+        // an "Assumed no stamp" line: the line's own card says No stamp, its stamped products say It is stamped
+        var stampWord = g.stamped.length ? (g.stamped.indexOf(card) >= 0 ? 'It is stamped' : 'No stamp') : '';
         var quotes = flow.variantQuotes(lines, card, o, settings, liveMap);
         if (!quotes.length) return '';
         return '<div class="sc-sg-ver-card">' + pic(card.productId, 'sc-sg-thumb', 'Tap for a full-screen picture', true) +
             '<div class="sc-sg-ver-card-w"><div class="sc-sg-ver-card-n">' + (card.lang === 'ja' ? langTagHtml(card) : '') + escHtml(motion.displayName(card.name, card.num)) + '</div>' +
-            '<div class="sc-sg-ver-card-s">' + escHtml([card.num, flow.setTitle(card.setName)].filter(Boolean).join(' · ')) + '</div></div></div>' +
+            '<div class="sc-sg-ver-card-s">' + escHtml([stampWord, card.num, flow.setTitle(card.setName)].filter(Boolean).join(' · ')) + '</div></div></div>' +
           quotes.map(function (q) {
             var pay = !settings ? '' : q.payoutCents != null ? 'We pay ' + flow.fmt(q.payoutCents) : 'Not buying';
-            return '<button type="button" class="sc-sg-ver iop-press" data-id="' + card.productId + '" data-pv="' + escHtml(q.printing) + '" aria-pressed="' + (q.printing === current ? 'true' : 'false') + '">' +
+            return '<button type="button" class="sc-sg-ver iop-press" data-id="' + card.productId + '" data-pv="' + escHtml(q.printing) + '" aria-pressed="' + (q.printing === current && (g.mine == null || card.productId === g.mine) ? 'true' : 'false') + '">' +
               '<span><span class="sc-sg-ver-n">' + escHtml(q.label) + '</span><span class="sc-sg-ver-m">' + escHtml(q.marketCents != null ? 'Market ' + flow.fmt(q.marketCents) : 'No market price') + '</span></span>' +
               '<span class="sc-sg-ver-p' + (q.payoutCents == null && settings ? ' sc-sg-no' : '') + '">' + escHtml(pay) + '</span></button>';
           }).join('');
@@ -25824,7 +26016,9 @@ function tcgplayerCsv(lines) {
   var cards = ordered.reduce(function (n, l) { return n + l.quantity; }, 0);
   // The file keeps TCGplayer's own columns; lines whose printing was assumed (the lowest, never confirmed) are counted so the page can say so.
   var assumed = ordered.reduce(function (n, l) { return n + (l.assumed === true ? l.quantity : 0); }, 0);
-  return { ok: true, text: text, rows: rows, cards: cards, assumed: assumed };
+  // (and the cards taken for the plain print when a stamped twin of them exists: singlesFlow PREFER_PLAIN_TWIN)
+  var assumedStamp = ordered.reduce(function (n, l) { return n + (l.assumedStamp === true ? l.quantity : 0); }, 0);
+  return { ok: true, text: text, rows: rows, cards: cards, assumed: assumed, assumedStamp: assumedStamp };
 }
 
 /** A list's name made safe as a file name, with .csv ("Sat 11/22" -> "Sat 11-22.csv"). */
@@ -26261,6 +26455,7 @@ window.Collections = {
       if (!csv.ok) { sheetNote(csv.why, 'warn'); return; }
       var name = C.csvFileName(e.name);
       var assumedNote = csv.assumed ? ' ' + plural(csv.assumed, 'card', 'cards') + ' went in at an assumed (lowest) printing; confirm them in Scan first if that matters.' : '';
+      if (csv.assumedStamp) assumedNote += ' ' + plural(csv.assumedStamp, 'card', 'cards') + ' went in as the plain card, assumed no stamp; confirm them in Scan first if that matters.';
       el.exp.disabled = true;
       deliver(csv.text, name, C.CSV_MIME).then(function (res) {
         if (res === 'shared') { sheetNote(name + ' (' + plural(csv.cards, 'card', 'cards') + ') is ready: pick Save to Files, AirDrop or Mail in the share sheet.' + assumedNote, 'ok'); return null; }
