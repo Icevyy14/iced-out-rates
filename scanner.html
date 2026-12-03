@@ -3781,6 +3781,12 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-sg-scope-opt{display:flex;align-items:center;gap:8px;min-height:30px;cursor:pointer;white-space:nowrap;}
   #tab-scanner .sc-sg-scope-opt input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--c-ice, var(--sc-steel-ink));}
   #tab-scanner .sc-sg-scope-opt.sc-sg-scope-off{opacity:.55;cursor:default;}
+  /* Magic (singles/MAGIC.md): a third box in the same pill, only when the Magic book and a Magic rate row are there; it switches the camera to
+     "type a card" (photo matching for Magic is coming) and greys the card guide. Nothing of this shows otherwise. */
+  #tab-scanner .sc-sg-scope-opt[hidden]{display:none;}
+  #tab-scanner .sc-sg-scope-note{max-width:100%;padding:0 0 5px 24px;font-size:12px;font-weight:600;line-height:1.3;white-space:normal;opacity:.9;}
+  #tab-scanner .sc-sg-scope-note[hidden]{display:none;}
+  #tab-scanner .sc-sg-cam.sc-sg-cam-magic .sc-sg-guide{opacity:.3;}
   /* a photo being matched: its card is already on the tray, the photo and a small spinner, nothing else (Josh 12/1) */
   #tab-scanner .sc-sg-load-spin{flex:none;display:inline-block;width:18px;height:18px;border-radius:50%;
     border:2px solid var(--sc-line);border-top-color:var(--c-ice, var(--sc-steel-ink));animation:sc-sg-spin 850ms linear infinite;}
@@ -4160,6 +4166,8 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     <div class="sc-vf-hint sc-sg-scope" id="sc-sg-scope" role="group" aria-label="Scan scope" hidden>
       <label class="sc-sg-scope-opt" id="sc-sg-scope-en-l"><input type="checkbox" id="sc-sg-scope-en" checked><span>Pokémon English</span></label>
       <label class="sc-sg-scope-opt" id="sc-sg-scope-ja-l"><input type="checkbox" id="sc-sg-scope-ja" checked><span>Pokémon Japanese</span></label>
+      <label class="sc-sg-scope-opt" id="sc-sg-scope-mtg-l" hidden><input type="checkbox" id="sc-sg-scope-mtg"><span>Magic</span></label>
+      <div class="sc-sg-scope-note" id="sc-sg-scope-note" hidden>Photo matching for Magic is coming</div>
     </div>
     <div class="sc-sg-bottom" id="sc-sg-bottom">
       <div class="sc-vf-hint sc-sg-hint" id="sc-sg-hint" role="status">Tap the camera to scan cards</div>
@@ -4988,6 +4996,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #sc-coll-dialogs #sc-coll-name,#sc-coll-dialogs #sc-coll-del{z-index:26;}
   #sc-coll-dialogs .cl-shade{position:fixed;inset:0;z-index:23;background:rgba(0,0,0,.55);}
   #sc-coll-dialogs .cl-shade[hidden]{display:none;}
+  #sc-coll .cl-btn[hidden],#sc-coll-dialogs .cl-btn[hidden]{display:none;} /* Magic lists have no TCGplayer-layout export */
   #sc-coll-dialogs{--cl-s3:var(--c-s3,#27272B);--cl-text:var(--c-text,#F4F5F7);--cl-dim:var(--c-dim,#8E9097);--cl-ice:var(--c-ice,#66D4FF);--cl-ice-ink:var(--c-ice-ink,#04202E);
     --cl-red:var(--c-red,#FF6B6B);--cl-red-bg:var(--c-red-bg,rgba(255,93,93,.13));--cl-amber:var(--c-amber,#FFB938);--cl-amber-bg:var(--c-amber-bg,rgba(255,185,56,.14));--cl-green:var(--c-green,#3DDC84);}
   #sc-coll-dialogs h2{margin:0;font-size:21px;font-weight:800;letter-spacing:-.02em;overflow-wrap:anywhere;}
@@ -5118,6 +5127,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #sc-search .sr-find .sr-x{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--sr-dim);}
   #sc-search .sr-langs{display:flex;gap:26px;margin:8px var(--sr-g) 0;border-bottom:1px solid var(--sr-line);}
   #sc-search .sr-langs button{padding:10px 0 9px;font-size:15px;font-weight:600;color:var(--sr-dim);position:relative;}
+  #sc-search .sr-langs button[hidden]{display:none;}
   #sc-search .sr-langs button[aria-pressed="true"]{color:var(--sr-text);}
   #sc-search .sr-langs button[aria-pressed="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2.5px;border-radius:2px;background:var(--sr-ice);}
   #sc-search .sr-sets{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px var(--sr-g) 0;}
@@ -5261,6 +5271,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     <div class="sr-langs" id="sc-sr-langs" role="group" aria-label="Language">
       <button type="button" data-sr-lang="en" aria-pressed="true">English</button>
       <button type="button" data-sr-lang="ja" aria-pressed="false">Japanese</button>
+      <button type="button" data-sr-lang="mtg" aria-pressed="false" hidden>Magic</button>
     </div>
     <div id="sc-sr-note"></div>
     <div id="sc-sr-list"></div>
@@ -14716,7 +14727,8 @@ const SIDE_SET = /\(|world championship|jumbo|miscellaneous|deck exclusives|blis
 const NOT_A_SET_CODE = new Set(['hp', 'en', 'ex', 'gx', 'lv', 'v', 'tg', 'gg', 'x', 'vs']);
 
 /** The order a printing is picked in when the camera cannot tell (most common first). */
-const PRINTING_ORDER = ['Normal', 'Holofoil', 'Unlimited', 'Unlimited Holofoil', 'Reverse Holofoil', '1st Edition', '1st Edition Holofoil'];
+// ('Foil' and 'Etched' are Magic's: a Magic card has Normal, then Foil or Etched; no Pokemon card has either)
+const PRINTING_ORDER = ['Normal', 'Holofoil', 'Unlimited', 'Unlimited Holofoil', 'Reverse Holofoil', '1st Edition', '1st Edition Holofoil', 'Foil', 'Etched'];
 
 /** TCGplayer's own product picture. Sizes it serves: 200w (list), 400w is not guaranteed, so 200w only. */
 const imageUrl = productId => 'https://tcgplayer-cdn.tcgplayer.com/product/' + Number(productId) + '_200w.jpg';
@@ -15346,6 +15358,8 @@ function releaseDate(publishedOn) {
 /**
  * book = the parsed pricebook.json ({ build, syncedAt, groups, products, prices }).
  * opts.lang = 'en' (default) or 'ja': which language's cards go in.
+ * opts.kinds = the card kinds that go in, and the book's `kinds` list (default SCAN_KINDS; the Magic book, singles/magicBook.js,
+ *   passes ['magic']: same schema, its own kind, so the Pokemon book is never touched by it).
  * Returns the scan book described above. Cards are ordered by set (oldest first) then productId, so
  * the output is stable for a given book.
  */
@@ -15355,6 +15369,7 @@ function buildScanBook(book, opts) {
   }
   const groups = book.groups || {};
   const lang = opts && opts.lang === 'ja' ? 'ja' : 'en';
+  const kinds = opts && Array.isArray(opts.kinds) && opts.kinds.length ? opts.kinds.slice() : SCAN_KINDS;
   const langOf = p => {
     const l = p.lang || (groups[p.g] && groups[p.g].lang);
     return l === 'ja' ? 'ja' : 'en';
@@ -15372,7 +15387,7 @@ function buildScanBook(book, opts) {
 
   const singles = Object.entries(book.products)
     .map(([id, p]) => ({ id: Number(id), p }))
-    .filter(({ id, p }) => Number.isInteger(id) && p && SCAN_KINDS.includes(p.kind) && groups[p.g] && langOf(p) === lang);
+    .filter(({ id, p }) => Number.isInteger(id) && p && kinds.includes(p.kind) && groups[p.g] && langOf(p) === lang);
 
   // Only the sets that actually hold a single, oldest first (by release year, then groupId).
   const usedGroupIds = [...new Set(singles.map(({ p }) => Number(p.g)))]
@@ -15403,7 +15418,7 @@ function buildScanBook(book, opts) {
       String(p.name || ''),
       p.num == null ? '' : String(p.num),
       p.rarity ? indexOf(rarities, rarityAt, String(p.rarity)) : -1,
-      SCAN_KINDS.indexOf(p.kind),
+      kinds.indexOf(p.kind),
       flat,
     ];
   });
@@ -15414,7 +15429,7 @@ function buildScanBook(book, opts) {
     syncedAt: book.syncedAt || null,
     printings,
     rarities,
-    kinds: SCAN_KINDS.slice(),
+    kinds: kinds.slice(),
     sets,
     cards,
   };
@@ -17096,6 +17111,29 @@ function cameraHint(o) {
   return o.ready ? 'One card in the frame, then tap' : 'Starting the camera…';
 }
 
+// ── Magic (singles/MAGIC.md): a second game in the same list, from its own book (singles-book-mtg.json), typed search only ─────
+// OFF unless the page has the Magic book AND the rate sheet has a Magic row: with neither, none of this is reachable and the screen is
+// exactly what it was. Magic never auto-picks between products or printings (AUTO_LOWEST_PRINTING is for Pokemon only): the same card
+// name is many products (Borderless, Showcase, Extended Art, Foil Etched...), so a card the typing cannot pin down waits for a pick.
+
+/** The key the chosen game is kept under on this device (the pane's own guarded getKey / setKey; an iop* key). */
+var GAME_KEY = 'iopSinglesGame';
+/** The line over the camera in the Magic scope: a photo is not matched against Magic yet (that is Penguin's side); typing is the way in. */
+var MAGIC_PHOTO_LINE = 'Photo matching for Magic is coming';
+/** How many look-alike products the 1/N flip goes through for a Magic card (one name can be a dozen products). */
+var MAGIC_MAX_FLIP = 24;
+/** A Magic card (kind 'magic': the Magic book's cards, and the pile lines made from them). */
+function isMagicCard(card) { return !!card && card.kind === 'magic'; }
+/** Whether the rate sheet has a row for Magic (a row that names the kind 'magic'). Until slab-rates is redeployed with the Magic
+    vocabulary and such a row is saved, Magic is not offered (and the Magic book is not even fetched). */
+function sheetHasMagic(settings) {
+  var rows = settings && Array.isArray(settings.rates) ? settings.rates : [];
+  for (var i = 0; i < rows.length; i++) if (rows[i] && Array.isArray(rows[i].kinds) && rows[i].kinds.indexOf('magic') >= 0) return true;
+  return false;
+}
+/** The game on screen: 'magic' only when it is offered (the Magic book is in and the sheet has a Magic row) and this device chose it; else 'pokemon'. */
+function gameNow(saved, offered) { return offered === true && saved === 'magic' ? 'magic' : 'pokemon'; }
+
 // ── the scan scope: which card languages a photo match may come back as (Josh, 12/1) ───────────────────────────────────────
 // A small control on the Raw and Auto camera: "Pokémon English" and "Pokémon Japanese" checkboxes, kept on this device. A photo match
 // only considers the checked languages, and never one the Singles sheet doesn't buy (the sheet's buyLanguages bounds it).
@@ -17724,7 +17762,7 @@ function createSinglesFlow(deps) {
   /** The pile priced exactly the way the Discord bot prices a singles comp (lot tier, minimum lot). */
   function pricePile(lines, settings) { return SinglesList.priceLines(lines, settings, SinglesPrice, Money); }
 
-  function search(idx, text) { return SinglesMatch.searchCards(idx, text); }
+  function search(idx, text, opts) { return SinglesMatch.searchCards(idx, text, opts); }
   /** The photo match's candidates as cards in our list; a confident top pick is sure (it goes straight onto the pile). */
   // `more` (optional): { answer: the live client's whole recognizeMatch answer (its language fields), buyLanguages: the sheet's
   // setting, jaIdx: the Japanese scan book's index when the page loaded it }. Without it: exactly today's English match.
@@ -17763,7 +17801,8 @@ function createSinglesFlow(deps) {
     return r.line;
   }
   /** Whether a sheet with this buyLanguages buys this card (its own language: a card with no `lang` is English). */
-  function buysCard(buyLanguages, card) { return !!card && !isOffCard(card) && SinglesMatch.buysLang(buyLanguages, SinglesMatch.cardLang(card)); }
+  // (a Magic card has no language to buy or not: the sheet's English / Japanese setting is the Pokemon book's)
+  function buysCard(buyLanguages, card) { return !!card && !isOffCard(card) && (isMagicCard(card) || SinglesMatch.buysLang(buyLanguages, SinglesMatch.cardLang(card))); }
   function cardById(idx, productId) { var c = idx.byId.get(String(productId)); return c == null ? null : c; }
   function imageUrl(productId) { return SinglesMatch.imageUrl(productId); }
   function printingsOf(card) { return SinglesMatch.printingsOf(card); }
@@ -17837,7 +17876,7 @@ function createSinglesFlow(deps) {
     pile.lines().forEach(function (l) {
       if (l.assumed !== true || !l.printing) return;
       var card = cardOf(l);
-      if (!card || !card.prices || hasEdition(card)) return;
+      if (!card || !card.prices || hasEdition(card) || isMagicCard(card)) return;
       var best = lowestPrinting(card, live, settings, l.condition);
       if (!best || best === l.printing) return;
       var pr = priceFor(card, best, live || {});
@@ -17858,7 +17897,7 @@ function createSinglesFlow(deps) {
     var k = keep || {};
     var printing = k.printing && printings.indexOf(k.printing) >= 0 ? k.printing : onlyPrinting(card);
     var assumed = false;
-    if (!printing && autoLowest && printings.length > 1 && !hasEdition(card)) { printing = lowestPrinting(card, live, settings, orElse(k.condition, 'NM')); assumed = !!printing; }
+    if (!printing && autoLowest && printings.length > 1 && !hasEdition(card) && !isMagicCard(card)) { printing = lowestPrinting(card, live, settings, orElse(k.condition, 'NM')); assumed = !!printing; }
     var pick = { card: card, printing: printing, condition: orElse(k.condition, 'NM'), quantity: orElse(k.quantity, 1), lineKey: null };
     if (assumed) pick.assumed = true;
     if (k.assumedStamp === true) pick.assumedStamp = true;
@@ -18248,6 +18287,7 @@ function createSinglesFlow(deps) {
     printingLabel: printingLabel, setTitle: setTitle, plural: plural, matchMeta: matchMeta, lineMeta: lineMeta, shortName: shortName,
     cardLabel: cardLabel, addedNote: addedNote, headerInfo: headerInfo, cameraHint: cameraHint, cameraView: cameraView, isTap: isTap,
     SCOPE_KEY: SCOPE_KEY, readScope: readScope, scanScope: scanScope, scopeToggle: scopeToggle, scopeCandidates: scopeCandidates,
+    GAME_KEY: GAME_KEY, MAGIC_PHOTO_LINE: MAGIC_PHOTO_LINE, MAGIC_MAX_FLIP: MAGIC_MAX_FLIP, isMagicCard: isMagicCard, sheetHasMagic: sheetHasMagic, gameNow: gameNow,
     LIVE_MAX_AGE_MS: LIVE_MAX_AGE_MS, liveFromLines: liveFromLines, freshLive: freshLive, staleLiveIds: staleLiveIds,
     lineOf: lineOf, pickLine: pickLine, addPick: addPick, undoPick: undoPick, removeCopies: removeCopies,
     CARD_RATIO: CARD_RATIO, guideRect: guideRect, guideCrop: guideCrop,
@@ -18271,6 +18311,12 @@ window.SinglesFlow = {
   scanScope: scanScope,
   scopeToggle: scopeToggle,
   scopeCandidates: scopeCandidates,
+  GAME_KEY: GAME_KEY,
+  MAGIC_PHOTO_LINE: MAGIC_PHOTO_LINE,
+  MAGIC_MAX_FLIP: MAGIC_MAX_FLIP,
+  isMagicCard: isMagicCard,
+  sheetHasMagic: sheetHasMagic,
+  gameNow: gameNow,
   printingLabel: printingLabel,
   setTitle: setTitle,
   plural: plural,
@@ -18891,8 +18937,9 @@ const CACHE_MS = 60_000;
 // ── vocabulary (mirrors rates-portal/validate-singles.ts; keep the two in step) ────────────────
 /** The price book's own era keys, oldest first. A row's `eras` is a subset of these (null = any). */
 const ERA_KEYS = Object.freeze(['wotc', 'ex', 'dp', 'hgss', 'bw', 'xy', 'sm', 'swsh', 'sv', 'me', 'other']);
-/** A card is one of three kinds for pricing. Sealed product and "other" catalog rows are never singles. */
-const KIND_KEYS = Object.freeze(['pokemon', 'trainer', 'energy']);
+/** A card is one of three kinds for pricing (plus 'magic', the Magic: The Gathering book, which is its own game: see
+ *  isMagic below). Sealed product and "other" catalog rows are never singles. */
+const KIND_KEYS = Object.freeze(['pokemon', 'trainer', 'energy', 'magic']);
 /** TCGplayer's five conditions, best first. */
 const CONDITION_KEYS = Object.freeze(['NM', 'LP', 'MP', 'HP', 'DMG']);
 /**
@@ -18904,6 +18951,8 @@ const CONDITION_KEYS = Object.freeze(['NM', 'LP', 'MP', 'HP', 'DMG']);
 const PRINTINGS = Object.freeze([
   'Normal', 'Holofoil', 'Reverse Holofoil',
   '1st Edition', '1st Edition Holofoil', 'Unlimited', 'Unlimited Holofoil',
+  // Magic (singles/magicBook.js): tcgcsv lists Normal and Foil; a "(Foil Etched)" product is its own product that the book labels Etched.
+  'Foil', 'Etched',
 ]);
 /** Old spellings this file (and an older rates sheet) used to use, mapped onto the live names above. */
 const PRINTING_ALIASES = Object.freeze({ '1st edition normal': '1st Edition', 'unlimited normal': 'Unlimited' });
@@ -19060,7 +19109,11 @@ function yearFits(yearMin, yearMax, year) {
   return true;
 }
 
-/** Whether a row's `kinds` list takes a card's kind (pokemon/trainer/energy). null = any kind. */
+/** A Magic card (kind 'magic', the book singles/magicBook.js builds). It is its own game: only a row that NAMES magic in its kinds
+ *  prices it (a Pokemon catch-all row with kinds null never takes one), and it ignores the sheet's Pokemon buy-language setting. */
+const isMagic = card => !!card && card.kind === 'magic';
+
+/** Whether a row's `kinds` list takes a card's kind (pokemon/trainer/energy/magic). null = any kind (not for a Magic card: see isMagic). */
 function kindFits(list, kind) {
   if (!Array.isArray(list) || !list.length) return true;
   if (kind == null) return false;
@@ -19249,6 +19302,7 @@ function rowMatches(row, card, basisCents, settings) {
   if (!eraFits(row.eras, card.era)) return false;
   if (!yearFits(row.yearMin, row.yearMax, card.year)) return false;
   if (!kindFits(row.kinds, card.kind)) return false;
+  if (isMagic(card) && !(Array.isArray(row.kinds) && row.kinds.includes('magic'))) return false;
   if (!rarityFits(row.rarities, card.rarity)) return false;
   if (!printingFits(row.printings, card.printing)) return false;
   if (!setFits(row.sets, card.groupId)) return false;
@@ -19256,7 +19310,9 @@ function rowMatches(row, card, basisCents, settings) {
   // ENABLED group in the sheet's exclude-group library, OR matches this row's own `excludes` -
   // whichever fires, the row is skipped exactly like any other mismatch (never rejected outright).
   if (isBannedProductId(settings && settings.bannedProductIds, card.productId)) return false;
-  if (excludeGroupsExclude(settings && settings.excludeGroups, card)) return false;
+  // The sheet's exclude groups are Pokemon's (name words like V or Stamped): a Magic card is only held back by a group that names magic
+  const groupsFor = isMagic(card) ? ((settings && settings.excludeGroups) || []).filter(g => g && Array.isArray(g.kinds) && g.kinds.includes('magic')) : (settings && settings.excludeGroups);
+  if (excludeGroupsExclude(groupsFor, card)) return false;
   if (rowExcludes(row, card)) return false;
   return true;
 }
@@ -19319,8 +19375,9 @@ function priceCard(card, settings, opts = {}) {
   }
   // A language we do not buy is turned down before anything else is looked at (it wins over "no
   // market price"): a Japanese card is never priced off an English band, and the reverse.
-  const lang = cardLang(card);
-  const langRejected = languageRejection(lang, settings);
+  const magic = isMagic(card);
+  const lang = magic ? 'en' : cardLang(card);
+  const langRejected = magic ? null : languageRejection(lang, settings);
   if (langRejected) return langRejected;
   const japanesePct = lang === 'ja' ? readJapanesePct(settings && settings.japanesePct) : null;
   const japaneseMax = lang === 'ja' ? readJapaneseMaxMarketCents(settings && settings.japaneseMaxMarketCents) : null;
@@ -19381,6 +19438,8 @@ function priceCard(card, settings, opts = {}) {
     return {
       row, rateName: row.label, pct: row.pct, basis, basisCents,
       condPct, payoutCents, flags: basisFlags,
+      // a Magic card keeps its own flat rate: the Pokemon lot-size tiers never move it (as a Japanese card's own percent)
+      ...(magic ? { fixedPct: true } : {}),
     };
   }
   return { rejected: true, why: 'outside our current ranges', flags: [] };
@@ -19683,6 +19742,7 @@ window.SinglesPrice = {
     var pendingKept = '', lostNote = false;
     var LOST_PHOTO = 'A photo still matching was dropped. Take it again.';
     var SCOPE_KEY = 'iopSinglesScope'; // the scan scope's boxes, per device (flow.SCOPE_KEY is the same word: the tests pin it)
+    var GAME_KEY = 'iopSinglesGame';   // 'magic' when this device chose the Magic scope (flow.GAME_KEY is the same word: the tests pin it)
     var STATUS_WAIT_MS = 8000;
     var STATUS_EVERY_MS = 5 * 60 * 1000;
     var RATES_EVERY_MS = 5 * 60 * 1000;
@@ -19709,6 +19769,7 @@ window.SinglesPrice = {
     var flow = null, motion = null, live = null, text = null, deck = null;
     var idx = null, bookInfo = null, bookFailed = false, bookLoading = null;
     var jaIdx = null, jaLoading = null, jaTriedAt = 0;
+    var mtgIdx = null, mtgLoading = null, mtgTriedAt = 0; // the Magic card list (singles-book-mtg.json): fetched only when the rate sheet has a Magic row
     var settings = null, ratesState = 'loading', ratesAsking = false, ratesAt = 0;
     var liveState = null, statusAsking = false, statusAt = 0, statusFailed = false, tickTimer = null;
     var on = false, active = false;
@@ -19726,6 +19787,7 @@ window.SinglesPrice = {
     function clearShots() { nextShots = []; queueEpoch++; }
     var autoTaps = []; // Auto's photo taps of the last AUTO_SLAB_MS: { at, done, slab, pick, queueId } (slabTaken drops what a slab read undoes)
     var note = '', noteTimer = null, toastTimer = null, toastUndo = null, flashTimer = null;
+    var MAGIC_PLACEHOLDER = 'Magic card name, like Lightning Bolt';
     var BUSY_HINT = 'Photo matching is busy, retrying'; // photo matching is in a short backoff: typed search and slabs carry on
     var busyTimer = null;
     var SEEN_HINT = 'Barcode found, hold steady'; // Classic's own words
@@ -19804,7 +19866,7 @@ window.SinglesPrice = {
       if (!h || !root || !window.SinglesFlow || !window.SinglesPrice) return; // not this page, or a page without the engine: inert
       host = h;
       ['sc-sg', 'sc-sg-cam', 'sc-sg-video', 'sc-sg-guide', 'sc-sg-cam-wait', 'sc-sg-cam-off', 'sc-sg-cam-text', 'sc-sg-cam-on', 'sc-sg-cam-stop',
-        'sc-sg-torch', 'sc-sg-zoom', 'sc-sg-scope', 'sc-sg-scope-en', 'sc-sg-scope-ja', 'sc-sg-scope-en-l', 'sc-sg-scope-ja-l', 'sc-sg-bottom', 'sc-sg-hint', 'sc-sg-slab', 'sc-sg-slab-text', 'sc-sg-slab-yes', 'sc-sg-slab-no',
+        'sc-sg-torch', 'sc-sg-zoom', 'sc-sg-scope', 'sc-sg-scope-en', 'sc-sg-scope-ja', 'sc-sg-scope-en-l', 'sc-sg-scope-ja-l', 'sc-sg-scope-mtg', 'sc-sg-scope-mtg-l', 'sc-sg-scope-note', 'sc-sg-bottom', 'sc-sg-hint', 'sc-sg-slab', 'sc-sg-slab-text', 'sc-sg-slab-yes', 'sc-sg-slab-no',
         'sc-sg-panel', 'sc-sg-pay', 'sc-sg-pay-key', 'sc-sg-sum-check', 'sc-sg-sum-pricing', 'sc-sg-tick', 'sc-sg-review-open', 'sc-sg-card', 'sc-sg-track', 'sc-sg-dots', 'sc-sg-slabs', 'sc-sg-grab', 'sc-sg-sum', 'sc-sg-tall', 'sc-sg-tall-raw',
         'sc-sg-find', 'sc-sg-search', 'sc-sg-go', 'sc-sg-type-open', 'sc-sg-type-close', 'sc-sg-info', 'sc-sg-shade', 'sc-sg-photo-full', 'sc-sg-photo-img', 'sc-sg-vfull', 'sc-sg-vfull-close', 'sc-sg-vfull-stage', 'sc-sg-vfull-prev', 'sc-sg-vfull-next', 'sc-sg-vfull-spin', 'sc-sg-vfull-pic', 'sc-sg-vfull-cap', 'sc-sg-vfull-picks', 'sc-sg-review', 'sc-sg-review-title', 'sc-sg-review-close', 'sc-sg-tot', 'sc-sg-totals',
         'sc-sg-rows', 'sc-sg-pile-empty', 'sc-sg-confirm', 'sc-sg-confirm-text', 'sc-sg-clear-yes', 'sc-sg-clear-no', 'sc-sg-pile-btns',
@@ -19851,6 +19913,7 @@ window.SinglesPrice = {
       ['pointerdown', 'pointerup'].forEach(function (t) { on_(el.scope, t, function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); }); });
       on_(el['scope-en'], 'change', function () { scopeTap('en'); });
       on_(el['scope-ja'], 'change', function () { scopeTap('ja'); });
+      on_(el['scope-mtg'], 'change', function () { gameTap(!!(el['scope-mtg'] && el['scope-mtg'].checked)); });
       on_(el.video, 'playing', videoLive);
       on_(el.video, 'loadeddata', videoLive);
       // No shutter (Penguin, 11/25): a tap anywhere on the running camera takes the card.
@@ -20618,9 +20681,10 @@ window.SinglesPrice = {
           if (next) { settings = next; ratesState = 'live'; } else if (!settings) ratesState = 'failed';
         }, function () {
           if (!settings) ratesState = 'failed';
-        }).then(function () { ratesAsking = false; ratesAt = now(); ensureJaBook(); if (settings && pile && flow.reassume(pile, cardOfLine, liveMap, settings)) commitPile(); render(); });
+        }).then(function () { ratesAsking = false; ratesAt = now(); ensureJaBook(); ensureMtgBook(); if (settings && pile && flow.reassume(pile, cardOfLine, liveMap, settings)) commitPile(); render(); });
       }
       ensureJaBook();
+      ensureMtgBook();
     }
     function buyLanguages() { return settings && settings.buyLanguages ? settings.buyLanguages : 'english'; }
 
@@ -20648,15 +20712,37 @@ window.SinglesPrice = {
       if (!el.scope || !flow) return;
       var s = scopeNow();
       var photoKind = !one() || kindNow() !== 'slab';
-      el.scope.hidden = !(on && photoKind && s.visible && !!stream);
+      var offered = magicOffered(), magic = offered && magicOn();
+      el.scope.hidden = !(on && photoKind && s.visible && (!!stream || offered)); // (Magic offered: the pill shows with the camera off too, typing is the way in)
       [['en', s.en], ['ja', s.ja]].forEach(function (p) {
         var box = el['scope-' + p[0]], lab = el['scope-' + p[0] + '-l'];
         if (!box) return;
         var only = !s.locked && p[1].enabled && p[1].checked && !(p[0] === 'en' ? s.ja.checked : s.en.checked); // the last one checked stays
-        box.checked = !!p[1].checked;
-        box.disabled = !p[1].enabled || only;
-        if (lab && lab.classList) lab.classList.toggle('sc-sg-scope-off', !p[1].enabled);
+        box.checked = !!p[1].checked && !magic;
+        box.disabled = !p[1].enabled || only || magic;
+        if (lab && lab.classList) lab.classList.toggle('sc-sg-scope-off', !p[1].enabled || magic);
       });
+      if (el['scope-mtg-l']) el['scope-mtg-l'].hidden = !offered;
+      if (el['scope-mtg']) el['scope-mtg'].checked = magic;
+      if (el['scope-note']) { el['scope-note'].hidden = !magic; if (magic) el['scope-note'].textContent = flow.MAGIC_PHOTO_LINE; }
+    }
+    // ── Magic (singles/MAGIC.md): its own card list, typed search only; offered only with BOTH the book and a Magic rate row ───────────
+    /** Offered: the Magic book is loaded AND the rate sheet has a row for Magic. Without both, nothing of Magic shows and nothing is fetched. */
+    function magicOffered() { try { return !!(flow && mtgIdx && flow.sheetHasMagic(settings)); } catch (e) { return false; } }
+    /** The Magic scope is on: offered, and this device chose it. */
+    function magicOn() { try { return !!flow && flow.gameNow(getKey(GAME_KEY), magicOffered()) === 'magic'; } catch (e) { return false; } }
+    function gameTap(wantMagic) {
+      setKey(GAME_KEY, wantMagic ? 'magic' : 'pokemon');
+      clearShots(); // a queued tap was for the other scope
+      render();
+    }
+    function ensureMtgBook() {
+      if (!flow || !settings || mtgIdx || mtgLoading || !flow.sheetHasMagic(settings)) return;
+      if (mtgTriedAt && now() - mtgTriedAt < RETRY_MS) return;
+      mtgTriedAt = now();
+      mtgLoading = getJson('singles-book-mtg.json', 60000).then(function (raw) {
+        mtgIdx = window.SinglesMatch.indexBook(raw);
+      }).catch(function () { mtgIdx = null; }).then(function () { mtgLoading = null; render(); });
     }
     function ensureJaBook() {
       if (buyLanguages() === 'english' || jaIdx || jaLoading) return;
@@ -20958,6 +21044,7 @@ window.SinglesPrice = {
 
     /** `taken` (optional): a photo already taken (Auto's seek takes it at the tap, before its slab look). */
     function shutter(taken, takenFor) {
+      if (on && magicOn()) { say(flow.MAGIC_PHOTO_LINE + '. Tap search to type a card.'); return; } // Magic: no photo is matched (yet); typing is the way in
       if (on && capturing && !(typeof taken === 'string' && taken) && nativeCam()) { nativeShot(false, lastTapBox); return; } // the app is taking one: this tap waits its turn
       if (!on || capturing) return;
       if (!stream) { startCamera(); return; }
@@ -21059,6 +21146,7 @@ window.SinglesPrice = {
 
     /** Bridge version 5 (not in the apps yet): the app's text reader answered for one shot. */
     function cardRead(photo, ocr, forSeller) {
+      if (magicOn()) { say(flow.MAGIC_PHOTO_LINE + '. Tap search to type a card.'); return; } // (the app's own reader answering in the Magic scope: no photo is matched)
       if (!idx) { matchPhoto(photo, forSeller); return; }
       var lid = loadStart(photo);
       matching++;
@@ -21165,7 +21253,10 @@ window.SinglesPrice = {
     /** The card list's card behind a pile line (its prices, for Select version), or the line itself when the list is not in. */
     function cardOfLine(line) {
       var c = null;
-      try { c = line.lang === 'ja' ? (jaIdx ? flow.cardById(jaIdx, line.productId) : null) : (idx ? flow.cardById(idx, line.productId) : null); } catch (e) { c = null; }
+      try {
+        c = line.kind === 'magic' ? (mtgIdx ? flow.cardById(mtgIdx, line.productId) : null)
+          : line.lang === 'ja' ? (jaIdx ? flow.cardById(jaIdx, line.productId) : null) : (idx ? flow.cardById(idx, line.productId) : null);
+      } catch (e) { c = null; }
       return c || Object.assign({ prices: {} }, line);
     }
     /** An unsure card's look-alikes for the 1/N flip: the card in a language we don't buy first when there is one. */
@@ -21173,7 +21264,9 @@ window.SinglesPrice = {
       var res = item && item.result;
       var out = [];
       if (res && res.offLanguage) out.push(res.offLanguage);
-      ((res && res.candidates) || []).forEach(function (h) { if (h && h.card && out.length < MAX_FLIP) out.push(h.card); });
+      var first = res && res.candidates && res.candidates[0];
+      var reach = first && flow.isMagicCard(first.card) ? flow.MAGIC_MAX_FLIP : MAX_FLIP; // one Magic name is often many products
+      ((res && res.candidates) || []).forEach(function (h) { if (h && h.card && out.length < reach) out.push(h.card); });
       return out;
     }
     function flipOf(item) { var list = lookAlikes(item); return { list: list, f: deck.flip(flips[item.id] || 0, list.length) }; }
@@ -21594,10 +21687,12 @@ window.SinglesPrice = {
         return;
       }
       if (/^\d{7,}$/.test(q.replace(/\s+/g, ''))) { slabScanned(); return; }
-      if (!idx) { say(bookFailed ? "The card list didn't load, so typing can't find cards yet." : 'The card list is still loading…'); ensureData(); return; }
-      var res = flow.search(idx, q);
+      var magic = magicOn(); // the Magic scope types against the Magic card list; every other case is the Pokemon list, as ever
+      var book = magic ? mtgIdx : idx;
+      if (!book) { say(bookFailed ? "The card list didn't load, so typing can't find cards yet." : 'The card list is still loading…'); ensureData(); return; }
+      var res = magic ? flow.search(book, q, { limit: flow.MAGIC_MAX_FLIP }) : flow.search(book, q);
       var top = res.candidates[0];
-      if (!top) { bad(); showToast('No card found for "' + q + '". Try the name and the number, like Pikachu 25.', null, true); return; }
+      if (!top) { bad(); showToast(magic ? 'No Magic card found for "' + q + '". Try the whole card name, like Lightning Bolt.' : 'No card found for "' + q + '". Try the name and the number, like Pikachu 25.', null, true); return; }
       el.search.value = '';
       try { el.search.blur(); } catch (e) { /* fine */ }
       closeType();
@@ -22060,6 +22155,10 @@ window.SinglesPrice = {
         : (note ? flow.cameraHint({ capturing: false, note: note, ready: ready }) // (no "Hold still…" while a picture is taken: Josh, 12/1, taps must not feel like a pause)
           : (busyUntil && !view.off && (!one() || kindChosen() !== 'slab')) ? BUSY_HINT
           : one() ? window.OneScan.hintFor(kindChosen(), rawAllowed()) : 'Fill the frame with one card, then tap'); // (a photo being matched is a loading card on the tray: nothing here)
+      var magicCam = magicOn();
+      if (magicCam && !seenHint && (!note || view.off)) el.hint.textContent = flow.MAGIC_PHOTO_LINE; // Magic: photo matching is coming, typing is the way in
+      if (el.cam.classList && (magicCam || el.cam.classList.contains('sc-sg-cam-magic'))) el.cam.classList.toggle('sc-sg-cam-magic', magicCam);
+      if (el.search && (magicCam || el.search.placeholder === MAGIC_PLACEHOLDER)) el.search.placeholder = magicCam ? MAGIC_PLACEHOLDER : 'Card name and number';
       if (el.hint.classList) el.hint.classList.toggle('sc-sg-hint-seen', seenHint);
       renderScope();
       try { placeGuide(); } catch (e) { /* placed again on the next draw */ }
@@ -22068,6 +22167,7 @@ window.SinglesPrice = {
     // EN / JP on a card (look only), so staff always see which list the card came from.
     function langTagHtml(card) {
       var ja = !!card && card.lang === 'ja';
+      if (card && card.kind === 'magic') return '<span class="sc-sg-lang">MTG</span>'; // Magic has no EN / JP: its own tag
       return '<span class="sc-sg-lang' + (ja ? ' sc-sg-jp' : '') + '">' + flow.langTag(ja ? 'ja' : 'en') + '</span>';
     }
     /** A raw row's own photo (small, tap for full size) with a small Change link under it (the row opens the card, where the version and
@@ -24587,13 +24687,15 @@ function dateLabel(publishedOn, year) {
  * groupId); then the promos, kits and other side products (era 'other', or a date we can't trust), newest first too.
  * A date on or after the day before the book was synced is not trusted (tcgcsv stamps some old side products with the sync
  * day: POP Series, trainer kits): it is dropped and the set goes with the others. In the Japanese book every set is a main set
- * (it has no eras). An old book without the appended fields still works: no date (year shown instead), cards counted from the
+ * (it has no eras). opts.game 'magic' (the Magic book, singles/magicBook.js): every set is a main set too (Magic has no Pokemon eras), no
+ * Pokemon logo is looked up (a Magic group id could collide with a Pokemon one), and the tile says its set code in place of a series: the text chip. An old book without the appended fields still works: no date (year shown instead), cards counted from the
  * book, lang from opts. Sets with no card in the book are left out.
  */
 function readSets(raw, opts) {
   if (!raw || !Array.isArray(raw.sets) || !Array.isArray(raw.cards)) return [];
   var lang = opts && opts.lang === 'ja' ? 'ja' : 'en';
-  var logos = opts && typeof opts.logos === 'function' ? opts.logos : null;
+  var magic = !!(opts && opts.game === 'magic');
+  var logos = !magic && opts && typeof opts.logos === 'function' ? opts.logos : null;
   var synced = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw.syncedAt || raw.build || ''));
   var untrustedFrom = '';
   if (synced) {
@@ -24628,7 +24730,8 @@ function readSets(raw, opts) {
       lang: setLang,
       firstProductId: first[setIndex] ? first[setIndex].id : null,
       logo: logo,
-      main: setLang === 'ja' || (trusted && String(s[4] || 'other') !== 'other'),
+      main: magic || setLang === 'ja' || (trusted && String(s[4] || 'other') !== 'other'),
+      game: magic ? 'magic' : 'pokemon',
     });
   });
   out.sort(function (a, b) {
@@ -24657,7 +24760,7 @@ function tileFace(t) {
   return {
     logo: t && t.logo ? String(t.logo) : '',
     name: setTitle(t && t.name),
-    series: seriesLabel(t && t.era),
+    series: t && t.game === 'magic' ? String((t && t.abbr) || 'Magic') : seriesLabel(t && t.era),
     count: n + (n === 1 ? ' card' : ' cards'),
     date: t ? dateLabel(t.publishedOn, t.year) : '',
   };
@@ -24777,7 +24880,7 @@ function search(index, query, opts) {
 }
 
 /** Every printing the book has a row for, in a steady order (Normal, Holofoil, Reverse Holofoil, then the rest A-Z). */
-var PRINTING_ORDER = ['Normal', 'Holofoil', 'Reverse Holofoil', '1st Edition', '1st Edition Holofoil', 'Unlimited', 'Unlimited Holofoil'];
+var PRINTING_ORDER = ['Normal', 'Holofoil', 'Reverse Holofoil', '1st Edition', '1st Edition Holofoil', 'Unlimited', 'Unlimited Holofoil', 'Foil', 'Etched'];
 function printingsOf(card) {
   var names = card && card.prices ? Object.keys(card.prices) : [];
   return names.sort(function (a, b) {
@@ -24965,6 +25068,14 @@ function setNote(opts) {
   return { kind: 'book', text: text + '.' + (o.liveAllowed ? ' Open a card for today\'s price.' : '') };
 }
 
+/** The Magic tab shows only when the Magic card list loaded AND the rate sheet has a row for Magic (a row that names the kind 'magic'):
+ *  until slab-rates is redeployed with the Magic vocabulary and such a row is saved, there is no Magic tab and no Magic list is fetched. */
+function showMagic(hasMagicBook, settings) {
+  var rows = settings && Array.isArray(settings.rates) ? settings.rates : [];
+  for (var i = 0; i < rows.length; i++) if (rows[i] && Array.isArray(rows[i].kinds) && rows[i].kinds.indexOf('magic') >= 0) return !!hasMagicBook;
+  return false;
+}
+
 /** The Japanese tab shows only when the Japanese card list loaded AND our sheet buys Japanese. */
 function showJapanese(hasJaBook, settings) {
   var b = settings && settings.buyLanguages;
@@ -25004,6 +25115,7 @@ window.SearchBook = {
   priceNote: priceNote,
   setNote: setNote,
   showJapanese: showJapanese,
+  showMagic: showMagic,
   dollars: dollars,
 };
 })();
@@ -25016,6 +25128,7 @@ window.SearchBook = {
     'use strict';
     var BOOK_URL = 'singles-book.json';
     var JA_BOOK_URL = 'singles-book-ja.json';
+    var MTG_BOOK_URL = 'singles-book-mtg.json'; // Magic (singles/MAGIC.md): its tab shows only with this list loaded AND a Magic row on the rate sheet
     var LANG_KEY = 'iopSearchLang';
     var PAGE = 60;            // cards drawn per "Show more" in search results
     var SET_PAGE = 300;       // cards drawn per "Show more" on a set page (a main set fits in one go)
@@ -25030,15 +25143,15 @@ window.SearchBook = {
     var root = null, el = {};
     var registered = false, active = false;
 
-    var books = { en: null, ja: null };   // { raw, idx, tiles, index }
-    var loading = { en: null, ja: null };
-    var failed = { en: false, ja: false };
+    var books = { en: null, ja: null, mtg: null };   // { raw, idx, tiles, index }
+    var loading = { en: null, ja: null, mtg: null };
+    var failed = { en: false, ja: false, mtg: false };
     var settings = null, ratesState = 'idle', ratesAt = 0, ratesAsking = false;
     var offers = new Map();   // productId -> { offer: SearchBook.cardOffer, live: the answer it used } (cleared when the sheet or who may see prices changes)
     var offerKey = '';
 
     var view = 'sets';        // 'sets' | 'set' | 'card'
-    var lang = 'en';
+    var lang = 'en';          // 'en' | 'ja' | 'mtg'
     var query = '', queryTimer = null;
     var setId = null, sort = 'number', shown = SET_PAGE;
     var cardId = null, picked = null, cardFrom = 'sets', resultsShown = PAGE;
@@ -25051,6 +25164,7 @@ window.SearchBook = {
     var LIVE_KEEP_MS = 10 * 60 * 1000; // the same 10 minutes the live client keeps an answer
 
     // ── small helpers ──
+    function normLang(v) { return v === 'ja' || v === 'mtg' ? v : 'en'; }
     function esc(s) {
       return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
     }
@@ -25151,10 +25265,11 @@ window.SearchBook = {
     function loadBook(which) {
       if (books[which] || loading[which]) return loading[which] || Promise.resolve();
       failed[which] = false;
-      loading[which] = getJson(which === 'ja' ? JA_BOOK_URL : BOOK_URL).then(function (raw) {
+      loading[which] = getJson(which === 'ja' ? JA_BOOK_URL : which === 'mtg' ? MTG_BOOK_URL : BOOK_URL).then(function (raw) {
         var idx = window.SinglesMatch.indexBook(raw, which === 'ja' ? { lang: 'ja' } : undefined);
         var logos = window.SetLogos && typeof window.SetLogos.logoFor === 'function' ? window.SetLogos.logoFor : null;
-        var tiles = B.readSets(raw, { lang: which, logos: logos });
+        // Magic: no Pokemon set logo (readSets never looks one up for it), a text chip with the set code instead
+        var tiles = B.readSets(raw, { lang: which === 'ja' ? 'ja' : 'en', logos: logos, game: which === 'mtg' ? 'magic' : null });
         books[which] = { raw: raw, idx: idx, tiles: tiles, index: null, byGroup: new Map(tiles.map(function (t) { return [t.groupId, t]; })) };
       }).catch(function () { failed[which] = true; }).then(function () { loading[which] = null; render(); });
       return loading[which];
@@ -25177,6 +25292,7 @@ window.SearchBook = {
       }, function () { if (!settings) ratesState = 'failed'; }).then(function () {
         ratesAsking = false;
         if (B.showJapanese(true, settings)) loadBook('ja');
+        if (B.showMagic(true, settings)) loadBook('mtg'); // (only when the sheet has a Magic row: no row, no request)
         render();
       });
     }
@@ -25205,7 +25321,7 @@ window.SearchBook = {
     function restore(p) {
       if (!p || typeof p !== 'object' || (p.view !== 'set' && p.view !== 'card')) return;
       bindDom(); // (reads the language Search is on)
-      if ((p.lang === 'ja' ? 'ja' : 'en') !== lang) return;
+      if (normLang(p.lang) !== lang) return;
       pendingPlace = { view: p.view, set: typeof p.set === 'number' ? p.set : null, card: typeof p.card === 'number' ? p.card : null, from: p.from === 'set' ? 'set' : 'sets', lang: lang };
       if (typeof p.q === 'string' && p.q.trim()) {
         pendingPlace.q = p.q.slice(0, 60);
@@ -25326,6 +25442,11 @@ window.SearchBook = {
     }
 
     function renderSets() {
+      // The Magic tab: only with the Magic list loaded AND a Magic rate row (and a login that sees prices). Until the sheet has answered a
+      // device that left Search on Magic waits for it; if Magic is not offered then, it is English.
+      var mtgOk = B.showMagic(!!books.mtg, settings) && pricesAllowed();
+      if (el.mtgTab) el.mtgTab.hidden = !mtgOk;
+      if (lang === 'mtg' && !mtgOk && (ratesState === 'live' || ratesState === 'failed')) lang = 'en';
       var b = books[lang];
       el.clear.hidden = !query;
       // The Japanese tab is always there, next to English. Until the Japanese list is loaded AND our sheet buys Japanese AND this
@@ -25334,6 +25455,7 @@ window.SearchBook = {
       if (el.jaTab) el.jaTab.hidden = false;
       if (el.enTab) el.enTab.setAttribute('aria-pressed', String(lang === 'en'));
       if (el.jaTab) el.jaTab.setAttribute('aria-pressed', String(lang === 'ja'));
+      if (el.mtgTab) el.mtgTab.setAttribute('aria-pressed', String(lang === 'mtg'));
       el.note.innerHTML = lang === 'ja' && !jaOk ? '' : priceNote();
       if (lang === 'ja' && !jaOk) {
         el.clear.hidden = !query;
@@ -25444,12 +25566,12 @@ window.SearchBook = {
         '<div class="sr-nav"><button type="button" class="sr-icon iop-press" data-sr-back aria-label="Back">' + ICON_BACK + '</button>' +
         '<span class="sr-ttl">' + esc(B.setTitle(card.setName)) + '</span><span class="sr-icon sr-blank"></span></div>' +
         '<div class="sr-hero">' + img(card.productId, name, true) + '</div>' +
-        '<div class="sr-cinfo"><div class="sr-r1"><span class="sr-nm">' + esc(name) + '</span><span class="sr-badge">' + (card.lang === 'ja' ? 'JP' : 'EN') + '</span></div>' +
+        '<div class="sr-cinfo"><div class="sr-r1"><span class="sr-nm">' + esc(name) + '</span><span class="sr-badge">' + (card.kind === 'magic' ? 'MTG' : card.lang === 'ja' ? 'JP' : 'EN') + '</span></div>' +
         '<div class="sr-sub sr-num">' + esc([card.num, B.setTitle(card.setName), card.rarity].filter(Boolean).join(' · ')) + '</div>' + pill + '</div>' +
         '<div class="sr-vhead"><div class="sr-label">Variant</div>' + hint + '</div>' +
         (vs.length ? '<div class="sr-vars' + (vs.length < 3 ? ' sr-n' + vs.length : '') + '">' + chips + '</div>' : '') +
         (priced && vs.length ? srcLine(B.priceNote(offer, chosen, { state: loading ? 'loading' : 'done', bookAsOf: bookAsOf(), nowMs: Date.now() })) : '') +
-        '<div class="sr-cta"><button type="button" class="sr-btn sr-alt iop-press" data-sr-comps>' + ICON_COMPS + 'Comps</button>' +
+        '<div class="sr-cta">' + (card.kind === 'magic' ? '' : '<button type="button" class="sr-btn sr-alt iop-press" data-sr-comps>' + ICON_COMPS + 'Comps</button>') + // (Comps are Pokemon's: no Magic comps yet)
         '<button type="button" class="sr-btn sr-pri iop-press sr-num' + (justAdded ? (notBuying ? ' sr-added sr-added-no' : ' sr-added') : '') + '" data-sr-add' + (canAdd && !justAdded ? '' : ' disabled') +
           (justAdded ? ' aria-live="polite"' : '') + '>' + esc(addLabel) + '</button></div>';
       pressAll(el.card);
@@ -25534,8 +25656,8 @@ window.SearchBook = {
       if (t.hasAttribute('data-sr-add')) return addToList();
       if (t.hasAttribute('data-sr-comps')) return openComps();
       if (t.hasAttribute('data-sr-lang')) {
-        lang = t.getAttribute('data-sr-lang') === 'ja' ? 'ja' : 'en'; setKey(LANG_KEY, lang);
-        if (lang === 'en' || B.showJapanese(true, settings)) loadBook(lang);
+        lang = normLang(t.getAttribute('data-sr-lang')); setKey(LANG_KEY, lang);
+        if (lang === 'en' || (lang === 'ja' && B.showJapanese(true, settings)) || (lang === 'mtg' && B.showMagic(true, settings))) loadBook(lang);
         if (view !== 'sets') view = 'sets';
         pendingPlace = null;
         render();
@@ -25560,6 +25682,7 @@ window.SearchBook = {
       el.toast = document.getElementById('sc-sr-toast');
       el.enTab = root.querySelector('[data-sr-lang="en"]');
       el.jaTab = root.querySelector('[data-sr-lang="ja"]');
+      el.mtgTab = root.querySelector('[data-sr-lang="mtg"]');
       root.addEventListener('click', onClick);
       document.getElementById('sc-sr-find').addEventListener('submit', function (ev) { ev.preventDefault(); try { el.q.blur(); } catch (e) { /* fine */ } });
       el.q.addEventListener('input', function () {
@@ -25567,7 +25690,7 @@ window.SearchBook = {
         queryTimer = setTimeout(function () { query = el.q.value || ''; resultsShown = PAGE; renderSets(); }, 120);
       });
       el.q.addEventListener('focus', function () { indexOf(lang); });
-      lang = getKey(LANG_KEY) === 'ja' ? 'ja' : 'en';
+      lang = normLang(getKey(LANG_KEY));
       return true;
     }
     function enter() {
@@ -25576,6 +25699,7 @@ window.SearchBook = {
       root.hidden = false;
       loadBook('en');
       if (lang === 'ja' && B.showJapanese(true, settings)) loadBook('ja');
+      if (lang === 'mtg' && B.showMagic(true, settings)) loadBook('mtg');
       loadSheet(false);
       render();
       // the word index is built once, when the phone is idle (not on the first frame of the tab)
@@ -26309,6 +26433,9 @@ window.Collections = {
       }
     }
 
+    function hasMagic(lines) {
+      return (Array.isArray(lines) ? lines : []).some(function (l) { return !!l && l.kind === 'magic'; });
+    }
     function fillSheet(id) {
       var e = cols.get(id);
       if (!e) { closeDialog(el.sheet); return null; }
@@ -26324,6 +26451,8 @@ window.Collections = {
         : '';
       el.exp.disabled = !!sum.toPick || !sum.cards;
       el.exp.textContent = sum.toPick ? 'Export CSV · pick ' + plural(sum.toPick, 'version', 'versions') + ' first' : 'Export CSV';
+      // Magic (singles/MAGIC.md): the partner's machine prints the invoice, so a list with Magic cards has no TCGplayer-layout CSV (hidden, not removed)
+      el.exp.hidden = hasMagic(e.lines);
       el.open.textContent = cols.openId() === id ? 'Back to Scan' : 'Open in Scan';
       el.sheetCards.innerHTML = cardsHtml(e.lines, priced && priced.notBuying);
       Array.prototype.forEach.call(el.sheetCards.querySelectorAll('img'), function (img) {
@@ -26460,7 +26589,7 @@ window.Collections = {
     }
     function exportList() {
       var e = cols.get(sheetId);
-      if (!e) return;
+      if (!e || hasMagic(e.lines)) return;
       var csv = C.tcgplayerCsv(e.lines);
       if (!csv.ok) { sheetNote(csv.why, 'warn'); return; }
       var name = C.csvFileName(e.name);
