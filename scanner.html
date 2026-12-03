@@ -4798,9 +4798,14 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     <div><div class="iop-who-n" id="sc-acct-name">Signed in</div><div class="iop-who-r" id="sc-acct-role"></div></div>
   </div>
   <div id="sc-acct-admin"></div>
+  <div id="sc-acct-scan" hidden>
+    <div class="iop-label">Scanning</div>
+    <div class="iop-rows" id="sc-acct-scan-rows" role="radiogroup" aria-label="Scanning"></div>
+  </div>
   <div class="iop-label">App</div>
   <div class="iop-rows">
-    <button type="button" class="iop-row iop-press" id="sc-acct-settings"><span>Scanning settings and sign out</span></button>
+    <button type="button" class="iop-row iop-press" id="sc-acct-signout"><span>Sign out</span></button>
+    <button type="button" class="iop-row iop-press" id="sc-acct-settings"><span>More settings and delete account</span></button>
     <div class="iop-row" id="sc-acct-cards" hidden><span>Card list</span><span id="sc-acct-cards-v"></span></div>
   </div>
   <div class="iop-label">Look</div>
@@ -6421,6 +6426,23 @@ function isSpecial(slab, settings) {
   return isSpecialTitle(slab.title, slab.year ?? null, settings, false);
 }
 /**
+ * Legendary Collection reverse: its OWN band (owner, 2026-12-03), apart from `special` (Shinings, e-Readers, Gold Stars),
+ * so one rate row can name Legendary Collection reverses without taking a Gold Star, and a special row cannot take one
+ * (when the sheet's specialKeywords no longer list "Legendary Collection"). The words "legendary collection" AND a
+ * reverse (the plain holos are not in it), on a card whose year is not past vintageMaxYear. `lenient` is
+ * needsCardLadder's "could Card Ladder's fuller title still match": the reverse requirement is dropped, since a terse
+ * Triumph title may not say "reverse" yet.
+ */
+function isLegendaryTitle(title, year, settings, lenient) {
+  const t = plainWords(String(title ?? ''));
+  if (!t || !(' ' + t + ' ').includes(' legendary collection ')) return false;
+  if (year != null && settings && Number.isFinite(settings.vintageMaxYear) && year > settings.vintageMaxYear) return false;
+  return lenient ? true : isReverseTitle(t);
+}
+function isLegendary(slab, settings) {
+  return isLegendaryTitle(slab.title, slab.year ?? null, settings, false);
+}
+/**
  * The avg-of-3 value a slab is priced on. "Use last sale if trending down": when the caller found the newest sale
  * lower than each of the two before it (slab.avg3TrendDown, from money.trendingDown over the dated sales), the
  * newest sale stands in for the average, on every basis that reads the average (avg3 and lowest). No average, or no
@@ -6524,6 +6546,7 @@ function rowMatches(row, slab, basisCents, settings) {
   if (row.certRule === 'new' && !isNewCert(slab.cert)) return false;
   if (row.vintage && !isVintage(slab, settings)) return false;
   if (row.special && !isSpecial(slab, settings)) return false;
+  if (row.legendary && !isLegendary(slab, settings)) return false;
   return true;
 }
 
@@ -6722,7 +6745,7 @@ const CL_RANGE_MARGIN_PCT = 0.25;
  * title Triumph DID give us that names no holo/special wording, counts as a confident "no."
  */
 function vintageOrSpecialCouldMatch(row, hint, settings) {
-  if (!row.vintage && !row.special) return true;
+  if (!row.vintage && !row.special && !row.legendary) return true;
   const { year, title } = hint;
   if (year == null) return true;
   if (year <= settings.vintageMaxYear) return true;
@@ -6730,6 +6753,7 @@ function vintageOrSpecialCouldMatch(row, hint, settings) {
   const t = plainWords(title);
   if (row.vintage && hasWord(t, 'holo') && !hasWord(t, 'non holo') && !hasWord(t, 'nonholo')) return true;
   if (row.special && isSpecialTitle(title, year, settings, true)) return true;
+  if (row.legendary && isLegendaryTitle(title, year, settings, true)) return true;
   return false;
 }
 
@@ -13470,9 +13494,13 @@ function copyAdjust(a) {
 /** Which band a rate row is, on which sheet ('normal' = the weekend Scanner rates, 'consignor'): never its percent. */
 function bandKey(rule, row) {
   if (!isObj(row)) return null;
-  return (rule === 'consignor' ? 'consignor' : 'normal') + '|' + JSON.stringify(BAND_FIELDS.map(function (f) {
+  var fields = BAND_FIELDS.map(function (f) {
     return row[f] === undefined ? null : row[f];
-  }));
+  });
+  // A Legendary Collection band is a different band, but the key of every band without the flag stays exactly what it was,
+  // so a saved per-pile band edit keeps finding its band.
+  if (row.legendary === true) fields.push('legendary');
+  return (rule === 'consignor' ? 'consignor' : 'normal') + '|' + JSON.stringify(fields);
 }
 
 /** The pile's own percent for a band, before the Adjust % box: its edit, else the weekend percent. */
@@ -24149,12 +24177,25 @@ try {
     var rows = '<button type="button" class="iop-row iop-press" data-acct-go="sheet"><span>Sheet</span><span>Cert lists</span></button>';
     box.innerHTML = '<div class="iop-label">Admin</div><div class="iop-rows" id="sc-acct-admin-rows">' + rows + '</div>';
   }
+  /** Scanning: Scan automatically / Tap to scan, right here (only where this page decides it; the apps below bridge 6 keep it in their own camera's gear). */
+  function drawScan() {
+    var box = d.getElementById('sc-acct-scan'), rows = d.getElementById('sc-acct-scan-rows');
+    if (!box || !rows) return;
+    var info = null;
+    try { info = window.IOPAccount && typeof window.IOPAccount.scanModes === 'function' ? window.IOPAccount.scanModes() : null; } catch (e) { info = null; }
+    if (!info || !info.supported || !info.list || !info.list.length) { box.hidden = true; rows.innerHTML = ''; return; }
+    box.hidden = false;
+    rows.innerHTML = info.list.map(function (m) {
+      return '<button type="button" class="iop-row iop-theme-row iop-press" role="radio" data-scan-mode="' + escText(m.id) + '" aria-checked="' + (m.id === info.mode) + '"><span>' + escText(m.name) + '<span class="iop-who-r" style="display:block">' + escText(m.detail) + '</span></span></button>';
+    }).join('');
+  }
   function draw(ctx) {
     var c = ctx || {};
     var n = d.getElementById('sc-acct-name'), r = d.getElementById('sc-acct-role');
     if (n) n.textContent = c.name ? c.name : 'Signed in';
     if (r) r.textContent = c.role === 'owner' ? 'Owner' : c.role === 'sourcer' ? 'Sourcer account' : '';
     drawThemes();
+    drawScan();
     drawAdmin(c);
     drawCardList(c);
   }
@@ -24174,10 +24215,14 @@ try {
   if (el.addEventListener) el.addEventListener('click', function (ev) {
     var t = ev.target && ev.target.closest ? ev.target.closest('[data-theme-id]') : null;
     if (t) { try { window.IOPTheme.set(t.getAttribute('data-theme-id')); } catch (e) { /* stays */ } drawThemes(); return; }
+    var sm = ev.target && ev.target.closest ? ev.target.closest('[data-scan-mode]') : null;
+    if (sm) { try { window.IOPAccount.setScanMode(sm.getAttribute('data-scan-mode')); } catch (e) { /* stays */ } drawScan(); return; }
+    var so = ev.target && ev.target.closest ? ev.target.closest('#sc-acct-signout') : null;
+    if (so) { try { window.IOPAccount.signOut(); } catch (e) { /* the sheet's own Sign out is still there */ } return; }
     var g = ev.target && ev.target.closest ? ev.target.closest('[data-acct-go]') : null;
     if (g) { window.IOPPanes.show(g.getAttribute('data-acct-go')); return; }
     var s = ev.target && ev.target.closest ? ev.target.closest('#sc-acct-settings') : null;
-    if (s) { var gear = d.getElementById('sc-settings-open'); if (gear && gear.click) gear.click(); }
+    if (s) { try { if (window.IOPAccount && window.IOPAccount.open()) return; } catch (e) { /* the gear, below */ } var gear = d.getElementById('sc-settings-open'); if (gear && gear.click) gear.click(); }
   });
   try { window.addEventListener('iopthemechange', function () { if (!el.hidden) drawThemes(); }); } catch (e) { /* drawn on the next enter */ }
   window.IOPPanes.register('account', { el: el, title: 'Account', enter: draw, update: draw });
@@ -33097,7 +33142,21 @@ var CompsPane = (function () {
       // For the apps: an Account row of their own opens this same sheet (Sign out, Delete my account), the way the
       // Account entry does: window.IOPAccount && window.IOPAccount.open(). Answers true once the sheet is open.
       try {
-        window.IOPAccount = { open: function () { return openSettings(null, true); } };
+        window.IOPAccount = {
+          open: function () { return openSettings(null, true); },
+          // The Account tab's own Sign out and Scanning rows (portal-account.html): they do not depend on this sheet opening, which in the
+          // apps could show nothing (Josh 12/03: no way to sign out of a test login, scan mode only reachable from Account > Sheet).
+          signOut: function () { try { closeSettings(); } catch (e) { /* the sheet was not open */ } signOut(''); return true; },
+          scanModes: function () {
+            var supported = !!(bridge.scanSurfaceSupported() || !(bridge.isAvailable() || camKind === 'webview' || !cameraSupported()));
+            return {
+              supported: supported,
+              mode: scanMode,
+              list: AutoScan.MODES.map(function (m) { return { id: m, name: AutoScan.MODE_TEXT[m].name, detail: AutoScan.MODE_TEXT[m].detail }; })
+            };
+          },
+          setScanMode: function (m) { setScanMode(m); return scanMode; }
+        };
       } catch (e) { /* a frozen window: the page's own Account entry still works */ }
       if (settingsUi.done) settingsUi.done.addEventListener('click', closeSettings);
       // Escape: the dialog's own 'cancel'; and any key while it is open, for a browser with no showModal().

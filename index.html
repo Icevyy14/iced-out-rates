@@ -1101,6 +1101,7 @@ function defaults()           {
         certRule: 'any',
         vintage: false,
         special: false,
+        legendary: false,
       },
     ],
     buyLanguages: LANGUAGE_KEYS.slice(),
@@ -1237,6 +1238,7 @@ function migrateRow(raw         , legacyDefault       )          {
     certRule: r.certRule === 'new' ? 'new' : r.certRule == null || r.certRule === '' ? 'any' : r.certRule,
     vintage: normBool(r.vintage),
     special: normBool(r.special),
+    legendary: false,
   };
 }
 
@@ -1309,6 +1311,7 @@ function normalizeRow(raw         , legacyDefault       )          {
     certRule: r.certRule === 'new' ? 'new' : r.certRule == null || r.certRule === '' ? 'any' : r.certRule,
     vintage: normBool(r.vintage),
     special: normBool(r.special),
+    legendary: normBool(r.legendary),
   };
 }
 
@@ -1915,6 +1918,11 @@ function validateRow(raw         , n        , errors          )                 
     if (typeof r.special !== 'boolean') errors.push(at + 'Special or WOTC only must be on or off.');
     else special = r.special;
   }
+  let legendary = false;
+  if (r.legendary != null && r.legendary !== '') {
+    if (typeof r.legendary !== 'boolean') errors.push(at + 'Legendary Collection reverses only must be on or off.');
+    else legendary = r.legendary;
+  }
 
   if (errors.length > before) return null;
 
@@ -1934,6 +1942,7 @@ function validateRow(raw         , n        , errors          )                 
     certRule,
     vintage,
     special,
+    legendary,
   };
 }
 
@@ -2197,7 +2206,8 @@ window.RatesValidate = {
       minConfidence: r.minConfidence == null ? '' : str(r.minConfidence),
       certRule: r.certRule === 'new' ? 'new' : 'any',
       vintage: !!r.vintage,
-      special: !!r.special
+      special: !!r.special,
+      legendary: !!r.legendary
     };
   }
 
@@ -2255,7 +2265,8 @@ window.RatesValidate = {
       minConfidence: r.minConfidence,
       certRule: r.certRule,
       vintage: r.vintage,
-      special: r.special
+      special: r.special,
+      legendary: r.legendary
     };
   }
 
@@ -2288,7 +2299,7 @@ window.RatesValidate = {
       sort: sort, sport: sport || '*', grader: '*',
       gradeMin: 1, gradeMax: 10, from: 0, to: null,
       pct: '', basis: 'clv', label: '', languages: null,
-      minConfidence: null, certRule: 'any', vintage: false, special: false
+      minConfidence: null, certRule: 'any', vintage: false, special: false, legendary: false
     });
   }
 
@@ -2476,6 +2487,7 @@ window.RatesValidate = {
     var tags = '';
     if (r.vintage) tags += '<span class="tier-tag hot">Vintage</span>';
     if (r.special) tags += '<span class="tier-tag hot">Special</span>';
+    if (r.legendary) tags += '<span class="tier-tag hot">Legendary Collection</span>';
     if (overridden) tags += '<span class="tier-tag" title="This tier has its own languages">' + esc(langs) + '</span>';
     return '' +
       '<span class="tier-band">' + esc(tierBand(r.from, r.to)) + '</span>' +
@@ -2517,7 +2529,9 @@ window.RatesValidate = {
             '<button type="button" class="tgl' + (r.vintage ? ' on' : '') + '" data-act="vintage" aria-pressed="' + !!r.vintage + '"' +
               ' title="Vintage only: WOTC-era holo. The card year is at or under the vintage year below and the name contains holo.">Vintage</button>' +
             '<button type="button" class="tgl' + (r.special ? ' on' : '') + '" data-act="special" aria-pressed="' + !!r.special + '"' +
-              ' title="Special only: a special set or WOTC era. The card year is at or under the vintage year below, or the name contains one of the special keywords.">Special</button>') +
+              ' title="Special only: a special set or WOTC era. The card year is at or under the vintage year below, or the name contains one of the special keywords.">Special</button>' +
+            '<button type="button" class="tgl' + (r.legendary ? ' on' : '') + '" data-act="legendary" aria-pressed="' + !!r.legendary + '"' +
+              ' title="Legendary Collection reverses only: the name says Legendary Collection and it is a reverse holo. Its own band, apart from Special.">Legendary</button>') +
           tierField('Sort order', '<input class="sort" type="number" step="1" data-k="sort" value="' + esc(r.sort) + '" title="Sort order: lower = checked first" aria-label="Sort order, lower is checked first">') +
           tierField('Note', '<input class="label-input" type="text" data-k="label" maxlength="100" placeholder="optional, staff and sellers see this" value="' + esc(r.label) + '" title="Note (optional). Staff and sellers see this." aria-label="Note">', true) +
         '</div>' +
@@ -2753,7 +2767,7 @@ window.RatesValidate = {
       return;
     }
 
-    if (act === 'vintage' || act === 'special') {
+    if (act === 'vintage' || act === 'special' || act === 'legendary') {
       row[act] = !row[act];
       btn.classList.toggle('on', row[act]);
       btn.setAttribute('aria-pressed', String(!!row[act]));
