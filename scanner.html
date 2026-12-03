@@ -4051,7 +4051,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   }
   #tab-scanner .sc-sg-row-in{
     position:relative;display:flex;align-items:center;gap:10px;padding:9px 16px;background:var(--c-s1, var(--sc-card-bg));cursor:pointer;
-    touch-action:pan-y;transition:transform 200ms var(--sc-ease);
+    touch-action:pan-y;transition:transform 200ms ease-out; /* plain ease-out like the slab list: the sharp --sc-ease glided like ice skates (Penguin 12/03) */
   }
   #tab-scanner .sc-sg-row-in.sc-sg-drag{transition:none;}
   #tab-scanner .sc-sg-row.sc-sg-amber .sc-sg-row-in{box-shadow:inset 3px 0 0 var(--c-amber, var(--sc-check));}
@@ -12615,9 +12615,9 @@ var LOCK_PX = 10;            // movement before a direction is picked (a tap wob
 var HOLD_PX = 5;             // movement before the page may be held (the start of a scroll wobbles a few px sideways)
 var HOLD_RATIO = 1.2;        // to hold, |dx| must be at least this many times |dy|: about 40 degrees off horizontal at most
 var HORIZONTAL_RATIO = 1.5;  // |dx| must be this many times |dy|: about 34 degrees off horizontal at most
-var DELETE_FRACTION = 0.4;   // past 40% of the row's width, letting go deletes
-var FLICK_PX_PER_MS = 0.5;   // 500 px a second to the left is a flick...
-var FLICK_MIN_PX = 24;       // ...once the row has moved at least this far
+var DELETE_FRACTION = 0.5;   // past 50% of the row's width, letting go deletes
+var FLICK_PX_PER_MS = 0.8;   // 800 px a second to the left is a flick...
+var FLICK_MIN_PX = 60;       // ...once the row has moved at least this far
 var VELOCITY_WINDOW_MS = 100; // the flick speed is measured over the last 100 ms of the move
 var PAUSE_MS = 60;           // still this long before lifting: no flick
 
@@ -12676,7 +12676,7 @@ function releaseDecision(offset, width, velocity) {
  * first move that holdsPage until a direction is picked (unless it turns up or down first), and for the whole of a swipe.
  */
 function createSwipe(width) {
-  var x0 = 0, y0 = 0, st = 'idle', off = 0, samples = [], held = false;
+  var x0 = 0, y0 = 0, st = 'idle', off = 0, samples = [], held = false, xs = null;
   function track(x, t) {
     samples.push({ x: x, t: t });
     while (samples.length > 2 && t - samples[1].t > VELOCITY_WINDOW_MS) samples.shift();
@@ -12691,12 +12691,15 @@ function createSwipe(width) {
       // The page was already held for this finger (it can't scroll now): still heading clearly left, it's a swipe.
       if (st === 'pass' && held && holdsPage(dx, dy)) st = 'swipe';
     }
-    if (st === 'swipe') { off = clampOffset(dx, width); track(x, t); }
+    if (st === 'swipe') {
+      if (xs === null) xs = x0 + Math.max(dx, -LOCK_PX); // the row follows from where the swipe was picked: no jump of LOCK_PX (Penguin 12/03)
+      off = clampOffset(x - xs, width); track(x, t);
+    }
     return { state: st, offset: off, hold: holding() };
   }
   function holding() { return st === 'swipe' || (st === 'pending' && held); }
   return {
-    start: function (x, y, t) { x0 = x; y0 = y; st = 'pending'; off = 0; held = false; samples = [{ x: x, t: t }]; },
+    start: function (x, y, t) { x0 = x; y0 = y; xs = null; st = 'pending'; off = 0; held = false; samples = [{ x: x, t: t }]; },
     move: move,
     end: function (x, y, t) {
       if (st === 'idle' || st === 'done') return { outcome: 'tap', offset: 0 };
@@ -12711,7 +12714,7 @@ function createSwipe(width) {
       var outcome = releaseDecision(off, width, paused ? 0 : velocityOf(samples));
       return { outcome: outcome, offset: outcome === 'delete' ? off : 0 };
     },
-    cancel: function () { st = 'done'; off = 0; held = false; samples = []; },
+    cancel: function () { st = 'done'; xs = null; off = 0; held = false; samples = []; },
     holding: holding,
     state: function () { return st; },
     offset: function () { return off; },
@@ -18543,9 +18546,9 @@ var LOCK_PX = 10;
 var HOLD_PX = 5;
 var HOLD_RATIO = 1.2;
 var HORIZONTAL_RATIO = 1.5;
-var DELETE_FRACTION = 0.4;
-var FLICK_PX_PER_MS = 0.5;
-var FLICK_MIN_PX = 24;
+var DELETE_FRACTION = 0.5;
+var FLICK_PX_PER_MS = 0.8;
+var FLICK_MIN_PX = 60;
 var VELOCITY_WINDOW_MS = 100;
 var PAUSE_MS = 60;
 
@@ -18592,7 +18595,7 @@ function releaseDecision(offset, width, velocity) {
 
 /** One finger on one row `width` wide: start / move / end / cancel. */
 function createSwipe(width) {
-  var x0 = 0, y0 = 0, off = 0;
+  var x0 = 0, y0 = 0, off = 0, xs = null;
   var st = 'idle';
   var samples = [];
   var held = false; // the page has been held still for this finger (holdsPage)
@@ -18610,12 +18613,15 @@ function createSwipe(width) {
       // The page was already held (it can't scroll now): still heading clearly left, it's a swipe.
       if (st === 'pass' && held && holdsPage(dx, dy)) st = 'swipe';
     }
-    if (st === 'swipe') { off = clampOffset(dx, width); track(x, t); }
+    if (st === 'swipe') {
+      if (xs === null) xs = x0 + Math.max(dx, -LOCK_PX); // the row follows from where the swipe was picked: no jump of LOCK_PX (Penguin 12/03)
+      off = clampOffset(x - xs, width); track(x, t);
+    }
     return { state: st, offset: off, hold: holding() };
   }
   function holding() { return st === 'swipe' || (st === 'pending' && held); }
   return {
-    start: function (x, y, t) { x0 = x; y0 = y; st = 'pending'; off = 0; held = false; samples = [{ x: x, t: t }]; },
+    start: function (x, y, t) { x0 = x; y0 = y; xs = null; st = 'pending'; off = 0; held = false; samples = [{ x: x, t: t }]; },
     move: move,
     end: function (x, y, t) {
       if (st === 'idle' || st === 'done') return { outcome: 'tap', offset: 0 };
@@ -18630,7 +18636,7 @@ function createSwipe(width) {
       var outcome = releaseDecision(off, width, paused ? 0 : velocityOf(samples));
       return { outcome: outcome, offset: outcome === 'delete' ? off : 0 };
     },
-    cancel: function () { st = 'done'; off = 0; held = false; samples = []; },
+    cancel: function () { st = 'done'; xs = null; off = 0; held = false; samples = []; },
     holding: holding,
     state: function () { return st; },
   };
