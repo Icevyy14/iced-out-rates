@@ -6537,6 +6537,9 @@ function rowMatches(row, slab, basisCents, settings) {
   // The row's own language list when it has one, else the sheet-wide one every row inherits.
   if (!languagesFit(row.languages || settings.buyLanguages, slabLanguage(slab.language))) return false;
   if (row.minConfidence != null && !(slab.confidence != null && slab.confidence >= row.minConfidence)) return false;
+  // A ceiling (owner, 2026-12-03: average if the confidence is under 3): a band for the LOW-confidence cards, paired with a band
+  // that has the matching minConfidence. A slab with no confidence at all never matches it (unknown is not low).
+  if (row.maxConfidence != null && !(slab.confidence != null && slab.confidence <= row.maxConfidence)) return false;
   if (row.certRule === 'new' && !isNewCert(slab.cert)) return false;
   if (row.vintage && !isVintage(slab, settings)) return false;
   if (row.special && !isSpecial(slab, settings)) return false;
@@ -6762,6 +6765,7 @@ function hintGatesCouldFit(row, hint, settings) {
   if (hint.sport != null && !sportFits(row.sport, hint.sport)) return false;
   if (hint.grade != null && !gradeFits(row, hint.grade)) return false;
   if (hint.confidence != null && row.minConfidence != null && hint.confidence < row.minConfidence) return false;
+  if (hint.confidence != null && row.maxConfidence != null && hint.confidence > row.maxConfidence) return false;
   if (hint.language != null && !languagesFit(row.languages || settings.buyLanguages, slabLanguage(hint.language))) return false;
   return vintageOrSpecialCouldMatch(row, hint, settings);
 }
@@ -13494,6 +13498,8 @@ function bandKey(rule, row) {
   // A Legendary Collection band is a different band, but the key of every band without the flag stays exactly what it was,
   // so a saved per-pile band edit keeps finding its band.
   if (row.legendary === true) fields.push('legendary');
+  // Same for a confidence ceiling: bands without one keep their old key.
+  if (row.maxConfidence != null && row.maxConfidence !== '') fields.push('maxConfidence' + row.maxConfidence);
   return (rule === 'consignor' ? 'consignor' : 'normal') + '|' + JSON.stringify(fields);
 }
 

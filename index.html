@@ -1100,6 +1100,7 @@ function defaults()           {
         label: 'Every slab, up to $100',
         languages: null,
         minConfidence: null,
+        maxConfidence: null,
         certRule: 'any',
         vintage: false,
         special: false,
@@ -1237,6 +1238,7 @@ function migrateRow(raw         , legacyDefault       )          {
     languages: Object.prototype.hasOwnProperty.call(V1_LANGUAGE, lang) ? V1_LANGUAGE[lang] : [lang],
     minConfidence:
       r.minConfidence === '' || r.minConfidence == null ? null : normNumber(r.minConfidence, r.minConfidence),
+    maxConfidence: null,
     certRule: r.certRule === 'new' ? 'new' : r.certRule == null || r.certRule === '' ? 'any' : r.certRule,
     vintage: normBool(r.vintage),
     special: normBool(r.special),
@@ -1310,6 +1312,8 @@ function normalizeRow(raw         , legacyDefault       )          {
     languages: normLanguages(r.languages),
     minConfidence:
       r.minConfidence === '' || r.minConfidence == null ? null : normNumber(r.minConfidence, r.minConfidence),
+    maxConfidence:
+      r.maxConfidence === '' || r.maxConfidence == null ? null : normNumber(r.maxConfidence, r.maxConfidence),
     certRule: r.certRule === 'new' ? 'new' : r.certRule == null || r.certRule === '' ? 'any' : r.certRule,
     vintage: normBool(r.vintage),
     special: normBool(r.special),
@@ -1901,6 +1905,20 @@ function validateRow(raw         , n        , errors          )                 
     } else minConfidence = c;
   }
 
+  // maxConfidence (a ceiling for the low-confidence band)
+  let maxConfidence                = null;
+  if (r.maxConfidence != null && r.maxConfidence !== '') {
+    const c = num(r.maxConfidence);
+    if (c === null || !Number.isInteger(c) || c < LIMITS.minConfidence || c > LIMITS.maxConfidence) {
+      errors.push(
+        at + 'Max confidence must be a whole number between ' + LIMITS.minConfidence + ' and ' +
+          LIMITS.maxConfidence + '.',
+      );
+    } else if (minConfidence !== null && c < minConfidence) {
+      errors.push(at + 'Max confidence cannot be lower than the min confidence.');
+    } else maxConfidence = c;
+  }
+
   // certRule
   let certRule           = 'any';
   if (r.certRule != null && r.certRule !== '') {
@@ -1941,6 +1959,7 @@ function validateRow(raw         , n        , errors          )                 
     label,
     languages,
     minConfidence,
+    maxConfidence,
     certRule,
     vintage,
     special,
@@ -2206,6 +2225,7 @@ window.RatesValidate = {
       label: str(r.label),
       languages: (Array.isArray(r.languages) && r.languages.length) ? r.languages.slice() : null,
       minConfidence: r.minConfidence == null ? '' : str(r.minConfidence),
+      maxConfidence: r.maxConfidence == null ? '' : str(r.maxConfidence),
       certRule: r.certRule === 'new' ? 'new' : 'any',
       vintage: !!r.vintage,
       special: !!r.special,
@@ -2265,6 +2285,7 @@ window.RatesValidate = {
       label: r.label,
       languages: r.languages ? r.languages.slice() : null,
       minConfidence: r.minConfidence,
+      maxConfidence: r.maxConfidence,
       certRule: r.certRule,
       vintage: r.vintage,
       special: r.special,
@@ -2301,7 +2322,7 @@ window.RatesValidate = {
       sort: sort, sport: sport || '*', grader: '*',
       gradeMin: 1, gradeMax: 10, from: 0, to: null,
       pct: '', basis: 'clv', label: '', languages: null,
-      minConfidence: null, certRule: 'any', vintage: false, special: false, legendary: false
+      minConfidence: null, maxConfidence: null, certRule: 'any', vintage: false, special: false, legendary: false
     });
   }
 
@@ -2483,6 +2504,7 @@ window.RatesValidate = {
     bits.push('<b>' + esc(GRADER_LABEL[r.grader] || r.grader) + ' ' + esc(tierGrades(r)) + '</b>');
     bits.push(esc(BASIS_LABEL[r.basis] || r.basis));
     if (r.minConfidence !== '' && r.minConfidence != null) bits.push('conf ' + esc(CONF_LABEL[r.minConfidence] || r.minConfidence));
+    if (r.maxConfidence !== '' && r.maxConfidence != null) bits.push('conf up to ' + esc(r.maxConfidence));
     if (r.certRule && r.certRule !== 'any') bits.push(esc(CERT_LABEL[r.certRule] || r.certRule));
     var overridden = Array.isArray(r.languages) && r.languages.length > 0;
     var langs = (overridden ? r.languages : state.buyLanguages).map(langAb).join(' ');
@@ -2525,6 +2547,7 @@ window.RatesValidate = {
             '<select data-k="gradeMax" title="Max grade" aria-label="Max grade">' + gradeOptions(r.gradeMax) + '</select>') +
           tierField('Pays on', '<select data-k="basis" title="What this tier\'s percent is taken from." aria-label="Basis">' + basisOptions(r.basis) + '</select>' + bgsNoSalesNote(r)) +
           tierField('Confidence', '<select data-k="minConfidence" title="Lowest read confidence this tier accepts" aria-label="Min confidence">' + confOptions(r.minConfidence) + '</select>') +
+          tierField('Up to confidence', '<select data-k="maxConfidence" title="Highest read confidence this tier accepts (for a low-confidence tier)" aria-label="Max confidence">' + opts([['', 'No ceiling'], ['1', 'Up to 1'], ['2', 'Up to 2'], ['3', 'Up to 3'], ['4', 'Up to 4'], ['5', 'Up to 5']], r.maxConfidence) + '</select>') +
           tierField('Certs', '<select data-k="certRule" title="Which cert numbers this tier takes. New certs means a PSA cert of 70,000,000 or higher." aria-label="Cert rule">' + certOptions(r.certRule) + '</select>') +
           tierField('Languages', langChips(r)) +
           tierField('Only',
