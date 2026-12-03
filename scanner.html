@@ -21939,7 +21939,9 @@ window.SinglesPrice = {
     var rowNoClickUntil = 0;
     function rowDown(ev) {
       var row = ev.target && ev.target.closest ? ev.target.closest('.sc-sg-row') : null;
-      if (!row || !row.getAttribute('data-key')) return;
+      // a line on the list (data-key) or a To check card (data-sid): both come off with a swipe left
+      var sid = row ? (row.getAttribute('data-key') ? 'l:' + row.getAttribute('data-key') : row.getAttribute('data-sid')) : null;
+      if (!sid) return;
       if (ev.target.closest && ev.target.closest('button') && !ev.target.closest('[data-step]')) return;
       var inner = row.querySelector('.sc-sg-row-in');
       var width = row.getBoundingClientRect().width;
@@ -21960,8 +21962,7 @@ window.SinglesPrice = {
         inner.classList.remove('sc-sg-drag');
         if (out.outcome === 'delete') {
           inner.style.transform = 'translateX(-' + width + 'px)';
-          var key = row.getAttribute('data-key');
-          setTimeout(function () { removeLine(key); }, reduceMotion() ? 0 : 180);
+          setTimeout(function () { removeSlide(sid); }, reduceMotion() ? 0 : 180);
         } else {
           inner.style.transform = '';
         }
@@ -22445,7 +22446,9 @@ window.SinglesPrice = {
         if (!item) return '';
         var c = item.kind === 'match' ? (flipOf(item).list[flipOf(item).f.at] || {}) : null;
         var decidedRow = flow.isDecidedOff(item); // "Not buying (Japanese)": no action, no amber
-        return '<div class="sc-sg-row' + (decidedRow ? '' : ' sc-sg-amber') + '">' +
+        // swipe left takes a To check card off too (the same as its X on the panel; Undo puts it back)
+        return '<div class="sc-sg-row' + (decidedRow ? '' : ' sc-sg-amber') + '" data-sid="' + escHtml(s.id) + '">' +
+          '<div class="sc-sg-row-del" aria-hidden="true">Remove</div>' +
           '<div class="sc-sg-row-in" data-open="' + escHtml(s.id) + '">' +
             ownHtml('q:' + item.id) + (c && c.productId ? pic(c.productId, 'sc-sg-thumb', '') : '<span class="sc-sg-thumb"></span>') +
             '<div class="sc-sg-row-words"><div class="sc-sg-row-name">' + (c ? langTagHtml(c) + escHtml(c.name ? motion.displayName(c.name, c.num) : flow.langWord(c.lang) + ' card') : 'No match') + '</div>' +
