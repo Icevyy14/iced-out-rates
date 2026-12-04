@@ -6672,6 +6672,10 @@ function priceWithoutAverage(slab, settings) {
  *      rejection that is for want of data (no value, no sale, no confidence), not a judgement about the slab.
  */
 function priceSlab(slab, settings, opts = {}) {
+  // Owner, 2026-12-04: OUR quote no longer swaps the newest sale in when the sales trend down: the average of the last 3 stands (a very high
+  // sale is already left out of it upstream). Trader's own engine (traderPayout, the resale check) still reads the trend flag on its own slab
+  // objects, so "Trader pays on the newest sale" and our margin under him are unchanged.
+  if (slab && slab.avg3TrendDown === true) slab = { ...slab, avg3TrendDown: false };
   const override = normalizeBasis(opts && opts.basis);
   const buy = buySideOf(settings);
   let sawAnyValue = false;
