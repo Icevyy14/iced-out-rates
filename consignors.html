@@ -1189,11 +1189,12 @@ const BASIS_LABEL                         = {
   last: 'Last sale',
 };
 
-const CERT_RULES = ['any', 'new'];
+const CERT_RULES = ['any', 'new', 'old'];
 
 const CERT_RULE_LABEL                         = {
   any: 'Any cert',
   new: 'New certs (7+)',
+  old: 'Older certs (under 7+)',
 };
 
 /** The confidence dropdown, blank meaning "don't care". */
@@ -2149,7 +2150,7 @@ function validateRow(raw         , n        , errors          )                 
   let certRule           = 'any';
   if (r.certRule != null && r.certRule !== '') {
     if (typeof r.certRule !== 'string' || CERT_RULES.indexOf(r.certRule) < 0) {
-      errors.push(at + 'Cert rule must be Any or New certs.');
+      errors.push(at + 'Cert rule must be Any, New certs or Older certs.');
     } else certRule = r.certRule            ;
   }
 
@@ -2265,7 +2266,7 @@ function toFormRow(r) {
     languages: Array.isArray(r.languages) && r.languages.length ? r.languages.slice() : null,
     minConfidence: r.minConfidence == null ? '' : str(r.minConfidence),
     maxConfidence: r.maxConfidence == null ? '' : str(r.maxConfidence),
-    certRule: r.certRule === 'new' ? 'new' : 'any',
+    certRule: r.certRule === 'new' ? 'new' : r.certRule === 'old' ? 'old' : 'any',
     vintage: !!r.vintage,
     special: !!r.special,
     legendary: !!r.legendary,

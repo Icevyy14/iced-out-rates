@@ -6553,6 +6553,8 @@ function rowMatches(row, slab, basisCents, settings) {
   // that has the matching minConfidence. A slab with no confidence at all never matches it (unknown is not low).
   if (row.maxConfidence != null && !(slab.confidence != null && slab.confidence <= row.maxConfidence)) return false;
   if (row.certRule === 'new' && !isNewCert(slab.cert)) return false;
+  // 'old' (owner, 2026-12-04): the bucket for every cert NOT starting with 7+, so it never overlaps the new-cert band above it
+  if (row.certRule === 'old' && isNewCert(slab.cert)) return false;
   if (row.vintage && !isVintage(slab, settings)) return false;
   if (row.special && !isSpecial(slab, settings)) return false;
   if (row.legendary && !isLegendary(slab, settings)) return false;
@@ -6774,6 +6776,7 @@ function vintageOrSpecialCouldMatch(row, hint, settings) {
 function hintGatesCouldFit(row, hint, settings) {
   if (!graderFits(row.grader, hint.grader)) return false;
   if (row.certRule === 'new' && !isNewCert(hint.cert)) return false;
+  if (row.certRule === 'old' && isNewCert(hint.cert)) return false;
   if (hint.sport != null && !sportFits(row.sport, hint.sport)) return false;
   if (hint.grade != null && !gradeFits(row, hint.grade)) return false;
   if (hint.confidence != null && row.minConfidence != null && hint.confidence < row.minConfidence) return false;
