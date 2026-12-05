@@ -6396,6 +6396,7 @@ function isVintage(slab, settings) {
  * `lenient` is for needsCardLadder's "could Card Ladder's fuller title still match" check: it drops the
  * Legendary-Collection-reverse requirement, since a terse Triumph title may not say "reverse" yet.
  */
+const E_CARD_JP_SETS = ['holo theater', 'alto mare', 'limited vs', 'split earth', 'mysterious mountains', 'wind from the sea', 'town on no map', 'golden sky silent sea'];
 function isReverseTitle(t) {
   const words = t.split(' ');
   return words.includes('reverse') || words.includes('rev');
@@ -6408,6 +6409,8 @@ function isSpecialTitle(title, year, settings, lenient) {
   if (hasWord(t, 'gold star')) return true;
   if (hasWord(t, 'e reader') || hasWord(t, 'ereader') || hasWord(t, 'e card') || hasWord(t, 'ecard') || hasWord(t, 'e series')) return true;
   if ((year === 2002 || year === 2003) && hasWord(t, 'holo') && /(^| )h[0-9]{1,2}( |$)/.test(t)) return true;
+  // The Japanese e-Card era (2001-2003): its sets and the Holo-Theater promos carry none of the English e-Reader words above.
+  if ((year == null || (year >= 2001 && year <= 2003)) && E_CARD_JP_SETS.some(w => hasWord(t, w))) return true;
   return ((settings && settings.specialKeywords) || []).some(w => {
     const k = plainWords(w);
     // whole words only, and only on a card that can be vintage: "Shining Fates" (2021) and a 2024 "Shiny Charizard"
