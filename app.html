@@ -6234,6 +6234,8 @@ const REJECT_WHY_SALES = 'not enough sales to price';
 const REJECT_WHY_LANGUAGE = 'language could not be confirmed';
 const REJECT_WHY_NO_VALUE = 'no value found for this slab';
 const REJECT_WHY_CONFIDENCE = 'Triumph gave no confidence for this slab';
+/** A card that is not an official Pokemon TCG issue (Topsun, Carddass and the like): never bought. The seller reads this one in the same sentence as the others. */
+const REJECT_WHY_UNOFFICIAL = 'Not an official Pokemon TCG card';
 
 /**
  * A saved basis key as one of today's keys, or null when it isn't one. The bot used to offer a
@@ -6432,6 +6434,20 @@ function isSpecial(slab, settings) {
  * needsCardLadder's "could Card Ladder's fuller title still match": the reverse requirement is dropped, since a terse
  * Triumph title may not say "reverse" yet.
  */
+/**
+ * Unofficial Pokemon issues, by the brand named in the title (Josh, 2026-12-05: Topsun Blue Backs were being bought): Topsun / Top Sun, Carddass, Amada,
+ * Calbee, Bandai. Whole words only. NOT rejected on purpose: Meiji promos (official TCG-era promos), McDonald's, Japanese promos, and Topps, whose
+ * US Pokemon cards were licensed (the word is Topps, never Topsun). Only a card whose title says Pokemon.
+ */
+const UNOFFICIAL_BRANDS = ['topsun', 'top sun', 'carddass', 'card dass', 'amada', 'calbee', 'bandai'];
+function isUnofficialPokemon(slab) {
+  if (!slab) return false;
+  const names = [slab.title].concat(Array.isArray(slab.titles) ? slab.titles : []);
+  return names.some(n => {
+    const t = plainWords(n);
+    return !!t && (' ' + t + ' ').includes(' pokemon ') && UNOFFICIAL_BRANDS.some(b => (' ' + t + ' ').includes(' ' + b + ' '));
+  });
+}
 function isLegendaryTitle(title, year, settings, lenient) {
   const t = plainWords(String(title ?? ''));
   if (!t || !(' ' + t + ' ').includes(' legendary collection ')) return false;
@@ -6668,6 +6684,7 @@ function priceSlab(slab, settings, opts = {}) {
   // A quote no longer swaps the newest sale in when the sales trend down: the average of the last 3 stands (a very high sale is
   // already left out of it upstream). The flag stays on the slab for the code outside this file that still reads it.
   if (slab && slab.avg3TrendDown === true) slab = { ...slab, avg3TrendDown: false };
+  if (isUnofficialPokemon(slab)) return { rejected: true, buySide: true, why: REJECT_WHY_UNOFFICIAL };
   const override = normalizeBasis(opts && opts.basis);
   const buy = buySideOf(settings);
   let sawAnyValue = false;
@@ -6903,6 +6920,8 @@ window.PriceCore = {
   REJECT_WHY_LANGUAGE: REJECT_WHY_LANGUAGE,
   REJECT_WHY_NO_VALUE: REJECT_WHY_NO_VALUE,
   REJECT_WHY_CONFIDENCE: REJECT_WHY_CONFIDENCE,
+  REJECT_WHY_UNOFFICIAL: REJECT_WHY_UNOFFICIAL,
+  isUnofficialPokemon: isUnofficialPokemon,
   lowestSaleOf: lowestSaleOf,
   priceWithoutAverage: priceWithoutAverage,
   needsCardLadder: needsCardLadder,
@@ -31825,6 +31844,10 @@ var CompsPane = (function () {
       if (!isFinite(dollars) || dollars <= 0 || !isFinite(pct)) return price;
       var cents = Math.round(dollars * 100);
       if (cents <= price.payoutCents) return price;
+      // Where the account may see Triumph's own percentage (the owner and the test logins), compare on the SAME basis as our row: its percent plus the 5 points
+      // we keep, against the portal's percent, so a lock only wins when the portal's percent is above that.
+      var tri = item.lockRatePct;
+      if (tri !== null && tri !== undefined && isFinite(Number(tri)) && typeof price.pct === 'number' && Number(tri) <= price.pct + 5) return price;
       var row = price.row && typeof price.row === 'object' ? Object.assign({}, price.row, { label: 'Triumph lock rate (higher than our rate)' }) : price.row;
       return Object.assign({}, price, { payoutCents: cents, pct: pct, basis: 'lock', rateName: 'Triumph lock', row: row, lockRate: true });
     }
@@ -31864,8 +31887,11 @@ var CompsPane = (function () {
       var parts = CardView.shortCard(item.card || '');
       var forLine = lk.plKey !== currentKey
         ? '<p class="sc-pl-for">' + esc((parts.card ? parts.card + (parts.number ? ' ' + parts.number : '') : 'Cert ' + item.cert) + (item.grade ? ', ' + String(item.grader || '').toUpperCase() + ' ' + item.grade : '')) + '</p>' : '';
+      // Only the owner and the test logins are sent Triumph's own percentage (lockRatePct): their card shows it beside the offer.
+      var lockRate = item.lockRatePct !== null && item.lockRatePct !== undefined && isFinite(Number(item.lockRatePct))
+        ? '<div class="sc-pl-sub sc-pl-rate">' + esc('Lock rate (what we get) ' + (Math.round(Number(item.lockRatePct) * 100) / 100) + '%') + '</div>' : '';
       var you = !showYou ? '' : '<div class="sc-pl-you"' + (st.dim ? ' data-dim' : '') + '><div class="sc-pl-key">' + esc(youKey) + '</div>' +
-        '<div class="sc-pl-val">' + esc(st.big) + '</div>' + (st.sub ? '<div class="sc-pl-sub">' + esc('You get ' + st.sub) + '</div>' : '') + '</div>';
+        '<div class="sc-pl-val">' + esc(st.big) + '</div>' + (st.sub ? '<div class="sc-pl-sub">' + esc('You get ' + st.sub) + '</div>' : '') + lockRate + '</div>';
       // (the room left is what it was before the lock: a locked card does not repeat it beside "Locked")
       var room = st.rangeLine && st.kind !== 'locked' && st.kind !== 'test' ? st.rangeLine : null;
       var info = '<div class="sc-pl-info"><div class="sc-lk-status" data-tone="' + esc(st.tone) + '" data-kind="' + esc(st.kind) + '" role="status">' + esc(st.status) + '</div>' +
