@@ -19763,6 +19763,24 @@ function validateSettings(raw) {
   };
 }
 
+/**
+ * The APP's singles sheet (owner, 2026-12-05): the shared singles sheet is the rate the Discord tickets pay; what the app pays a seller at a show is
+ * 3 points under it, like the slab side's Scanner sheet. The page applies this to the sheet it fetches; the Discord flow
+ * (singles/comp.js) reads the sheet as it is and never calls this. Every row percent, every lot-tier percent and the Japanese flat percent go down by
+ * `points` (never under 0); nothing else changes. Pure: returns a copy.
+ */
+const APP_POINTS_UNDER_SHEET = 3;
+function underSheet(settings, points) {
+  if (!settings || typeof settings !== 'object') return settings;
+  const p = typeof points === 'number' && isFinite(points) && points >= 0 ? points : APP_POINTS_UNDER_SHEET;
+  const cut = (v) => (typeof v === 'number' && isFinite(v) ? Math.max(0, Math.round((v - p) * 100) / 100) : v);
+  const out = Object.assign({}, settings);
+  if (Array.isArray(settings.rates)) out.rates = settings.rates.map((r) => (r && typeof r === 'object' ? Object.assign({}, r, { pct: cut(r.pct) }) : r));
+  if (Array.isArray(settings.lotTiers)) out.lotTiers = settings.lotTiers.map((t) => (t && typeof t === 'object' ? Object.assign({}, t, { pct: cut(t.pct) }) : t));
+  if (typeof settings.japanesePct === 'number') out.japanesePct = cut(settings.japanesePct);
+  return out;
+}
+
 window.SinglesPrice = {
   SCHEMA: SCHEMA,
   ERA_KEYS: ERA_KEYS,
@@ -19777,6 +19795,8 @@ window.SinglesPrice = {
   tierForTotal: tierForTotal,
   payoutOf: payoutOf,
   priceCard: priceCard,
+  underSheet: underSheet,
+  APP_POINTS_UNDER_SHEET: APP_POINTS_UNDER_SHEET,
   validateSettings: validateSettings,
   normalizeBasis: normalizeBasis,
   isBasis: isBasis,
@@ -20753,6 +20773,7 @@ window.SinglesPrice = {
         if (!settings) ratesState = 'loading';
         (api ? getJson(api.replace(/\/+$/, '') + '/singles') : Promise.reject(new Error('no rates address'))).then(function (raw) {
           var next = window.SinglesPrice.validateSettings(raw);
+          if (next) next = window.SinglesPrice.underSheet(next); // the app pays 3 points under the shared sheet
           if (next) { settings = next; ratesState = 'live'; } else if (!settings) ratesState = 'failed';
         }, function () {
           if (!settings) ratesState = 'failed';
@@ -25419,6 +25440,7 @@ window.SearchBook = {
       if (!settings) ratesState = 'loading';
       getJson(api + '/singles').then(function (raw) {
         var next = window.SinglesPrice.validateSettings(raw);
+        if (next) next = window.SinglesPrice.underSheet(next); // the app pays 3 points under the shared sheet
         if (next) { settings = next; ratesState = 'live'; ratesAt = Date.now(); } else if (!settings) ratesState = 'failed';
       }, function () { if (!settings) ratesState = 'failed'; }).then(function () {
         ratesAsking = false;
