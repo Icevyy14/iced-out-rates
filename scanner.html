@@ -12584,7 +12584,8 @@ function salesView(sales, opts) {
     var price = fmt(s.cents);
     var said = (w.day || 'Date unknown') + ', ' + price +
       (inAvg ? ', in the Avg of 3' : out ? ', left out of the Avg of 3: far above the other sales, likely a shill bid' : '');
-    return { day: w.day, ago: w.ago, days: w.days, age: shortAgo(w.days), price: price, chip: chipPrice(s.cents), cents: s.cents, inAvg: inAvg, out: out, said: said };
+    var dm = dayOf(s.date);
+    return { day: w.day, ago: w.ago, days: w.days, age: shortAgo(w.days), md: dm ? (dm.getMonth() + 1) + '/' + dm.getDate() : '', price: price, chip: chipPrice(s.cents), cents: s.cents, inAvg: inAvg, out: out, said: said };
   });
 
   var spark = null;
@@ -22806,7 +22807,9 @@ function rowOf(raw) {
   return row;
 }
 
-function emptyState() { return { v: SHEETS_VERSION, open: null, sheets: [] }; }
+var MAX_LOCKED_SEEN = 3000;
+// lockedSeen: the certs already sent to the Locked sheet (so taking one off it sticks); kept with the sheets, certs only.
+function emptyState() { return { v: SHEETS_VERSION, open: null, sheets: [], lockedSeen: [] }; }
 
 /** A saved value (text or object) read back defensively: bad rows dropped, a cert on two sheets kept only on the first. */
 function parseState(raw) {
@@ -22814,6 +22817,7 @@ function parseState(raw) {
   if (typeof raw === 'string') { try { j = JSON.parse(raw); } catch (e) { j = null; } }
   var st = emptyState();
   if (!j || typeof j !== 'object' || !Array.isArray(j.sheets)) return st;
+  if (Array.isArray(j.lockedSeen)) st.lockedSeen = j.lockedSeen.filter(function (k) { return typeof k === 'string' && /^\d{1,20}$/.test(k); }).slice(-MAX_LOCKED_SEEN);
   var seen = {}, ids = {};
   j.sheets.forEach(function (s) {
     if (!s || typeof s !== 'object') return;
@@ -22930,6 +22934,14 @@ function createSheetBook(opts) {
       return true;
     },
     whereIs: whereIs,
+    /** Has this cert (zero-stripped key) already been sent to the Locked sheet? */
+    lockedSeen: function (key) { return state.lockedSeen.indexOf(key) >= 0; },
+    /** Remembers certs (zero-stripped keys) as sent to the Locked sheet. */
+    markLocked: function (keys) {
+      keys.forEach(function (k) { if (/^\d{1,20}$/.test(k) && state.lockedSeen.indexOf(k) < 0) state.lockedSeen.push(k); });
+      if (state.lockedSeen.length > MAX_LOCKED_SEEN) state.lockedSeen = state.lockedSeen.slice(-MAX_LOCKED_SEEN);
+      save();
+    },
     /** `parsed` = certs.js parseOneCert's { cert, certKey, grader }; `extra` (optional) = { cost, mv } in cents.
         -> { ok: true, row } | { ok: false, dup: sheet } | { ok: false, zero: true } */
     add: function (sheetId, parsed, extra) {
@@ -24063,8 +24075,33 @@ window.SheetFiles = {
       if (r.added) good(false); else bad();
     }
 
+    /** Every cert a lock took (Josh, 12/5: "every time you lock a cert it should go to the Locked sheet"): puts each on the sheet named Locked, made on
+        the first one and never made the open sheet. A cert already on another sheet moves over (a locked cert belongs to Locked). A cert is put there ONCE:
+        taking it off Locked sticks, the next sync does not bring it back. Certs (strings, or { cert, grader, marketCents }); -> number put on. */
+    function addLocked(input) {
+      if (!canAdd()) return 0;
+      ensureBook();
+      var certs = distinctCerts(input);
+      var fresh = certs.filter(function (p) { return !book.lockedSeen(p.cert.replace(/^0+(?=\d)/, '')); });
+      if (!fresh.length) return 0;
+      var sh = book.sheets().filter(function (s) { return s.name.toLowerCase() === 'locked'; })[0];
+      if (!sh) { var prev = book.state().open; sh = book.create('Locked'); if (prev && book.get(prev)) book.select(prev); }
+      var added = 0;
+      fresh.forEach(function (p) {
+        var key = p.cert.replace(/^0+(?=\d)/, '');
+        var there = book.whereIs(key);
+        if (there && there.sheet.id === sh.id) return;
+        if (there) book.removeRow(there.sheet.id, key);
+        var r = book.add(sh.id, p, { mv: p.marketCents });
+        if (r.ok) added++;
+      });
+      book.markLocked(fresh.map(function (p) { return p.cert.replace(/^0+(?=\d)/, ''); }));
+      if (added) { if (on) render(); renderPicker(); changed(); }
+      return added;
+    }
+
     return {
-      canAdd: canAdd, lists: lists, addCerts: addCerts, openAddPicker: openAddPicker,
+      canAdd: canAdd, lists: lists, addCerts: addCerts, addLocked: addLocked, openAddPicker: openAddPicker,
       attach: attach, activate: paneActivate, deactivate: paneDeactivate, refresh: refresh, isOn: isOn,
       enter: enter, leave: leave, scanned: scanned,
     };
@@ -29124,7 +29161,7 @@ var CompsPane = (function () {
         return '<li class="sc-chip' + (r.inAvg ? ' sc-chip-avg' : '') + (r.out ? ' sc-chip-out' : '') + '">' +
           '<span class="sc-vh">' + esc(r.said) + '</span>' +
           '<span class="sc-chip-price" aria-hidden="true">' + esc(r.chip) + '</span>' +
-          '<span class="sc-chip-age" aria-hidden="true">' + esc(r.age || '-') + '</span>' +
+          '<span class="sc-chip-age" aria-hidden="true">' + esc(r.md || r.age || '-') + '</span>' +
         '</li>';
       }).join('');
       if (!v.spark) { dom.spark.innerHTML = ''; return; }
@@ -29271,7 +29308,8 @@ var CompsPane = (function () {
         var keep = !sheet && kept && kept.rule === choice.rule && typeof kept.payoutCents === 'number';
         meta.base = keep ? kept : r.base;
         if (ctx.settings || !(meta.we && typeof meta.we.payoutCents === 'number')) meta.we = r.we; // We pay is kept the same way
-        pile.addCard(e.cert, e.grader, mv, keep ? PileRates.repct(kept, pileAdjust, points, PriceCore.money) : r.price);
+        var cardKey = pileMetaKey(e.grader, e.certKey);
+        pile.addCard(e.cert, e.grader, mv, plLockPrice(cardKey, keep ? PileRates.repct(kept, pileAdjust, points, PriceCore.money) : r.price));
       });
       savePile();
     }
@@ -31435,6 +31473,7 @@ var CompsPane = (function () {
           if (b.locked && b.locked.length) {
             var l = b.locked[0];
             item.mine = 'locked';
+            try { SheetPane.addLocked([{ cert: item.cert, grader: item.grader }]); } catch (e) { /* the lock is done; the Locked sheet catches up on the next My locks load */ }
             lk.phase = 'done'; lk.done = { kind: 'locked', pct: l.yourPct, dollars: l.yourDollars, ledger: b.ledger !== false };
             feedback.play('ok');
             bridge.haptic('success');
@@ -31442,6 +31481,7 @@ var CompsPane = (function () {
           }
           var nl = (b.notLocked && b.notLocked[0]) || {};
           item.takeable = false; item.reasonCode = nl.reasonCode || 'other'; item.reason = nl.reason || 'Not accepted right now.';
+          plReprice(); // the lock did not go through: the card goes back to our rate
           if (nl.allocation !== undefined) item.allocation = nl.allocation; // the numbers the function refused on: the card never reads older ones beside its words
           lk.phase = 'ready'; feedback.play('bad');
           // "already locked" right after our own try may be that very try (a slow answer we gave up on): it is on My locks, which was just refreshed
@@ -31708,6 +31748,8 @@ var CompsPane = (function () {
         if (r.ok && r.body && r.body.ok === true) {
           lk.data = { locks: r.body.locks || [], queued: r.body.queued || [], notLocked: r.body.notLocked || [], pending: r.body.pending || [] };
           lk.dataAt = Date.now();
+          // a lock the 3 AM queue made, or one made on another phone, reaches the Locked sheet here
+          try { SheetPane.addLocked(lk.data.locks.map(function (l) { return { cert: l.cert, grader: l.grader }; })); } catch (e) { /* the sheet is optional */ }
         } else { lk.dataErr = lkFailWords(r); }
         if (lk.on) renderLock();
         if (lk.dataReload) { lk.dataReload = false; lkLoadLocks(true); }
@@ -31921,10 +31963,34 @@ var CompsPane = (function () {
     }
     /** What the pricing screen says about a card: 'buying' (it has our offer), 'wait' (its price is still on its way) or 'not' (no offer: Not buying, Needs
         average of 3, no rate sheet). The Lock card and the row's lock chip are for a card we are NOT buying only. */
+    /** Josh, 12/5: "if there is allocation for it in the portal and I can buy it normally, it should do whatever the higher is". A card we buy whose
+        lock (what this login gets from Triumph, the function's youGetDollars) pays MORE than our offer is priced at the lock, and the Lock card shows for it
+        so it gets locked. Only while the function says the card can be locked or queued (or already was by this login); dollars are what is compared,
+        since our rate can sit on the average and the lock on the value. Never a lower price than ours, never when the portal has no room. */
+    function plLockPrice(key, price) {
+      if (!plOn() || !price || typeof price.payoutCents !== 'number' || price.lockRate) return price;
+      var rec = plRes.map[key];
+      var item = rec && rec.res;
+      if (!item || item.error || !lk.ctx) return price;
+      var kind = LockMode.cardPhase(item, lk.ctx).kind;
+      if (kind !== 'lockable' && kind !== 'queueable' && kind !== 'locked' && kind !== 'queued') return price;
+      var dollars = Number(item.youGetDollars), pct = Number(item.youGetPct);
+      if (!isFinite(dollars) || dollars <= 0 || !isFinite(pct)) return price;
+      var cents = Math.round(dollars * 100);
+      if (cents <= price.payoutCents) return price;
+      var row = price.row && typeof price.row === 'object' ? Object.assign({}, price.row, { label: 'Triumph lock rate (higher than our rate)' }) : price.row;
+      return Object.assign({}, price, { payoutCents: cents, pct: pct, basis: 'lock', rateName: 'Triumph lock', row: row, lockRate: true });
+    }
+    /** What came in about a card from the function (or a lock) can change which price is higher: price the pile again. */
+    function plReprice() {
+      if (!plOn()) return;
+      repriceAll(); renderPile(); if (currentKey) renderCurrent();
+    }
     function plBuyState(key) {
       var meta = key ? pileMeta[key] : null;
       var entry = key ? pileEntry(key) : null;
       if (!meta || !meta.facts || !entry || !entry.price) return 'wait';
+      if (entry.price.lockRate) return 'not'; // priced at the lock: the Lock card is the way to take it
       var shown = PileRates.shownPrice(entry.price, figuresOf(entry));
       if (shown && typeof shown.payoutCents === 'number') return 'buying';
       if (shown && shown.awaitingAverage && meta.facts.avgStatus === 'pending') return 'wait';
@@ -31998,6 +32064,7 @@ var CompsPane = (function () {
         lkTakeWindow(r.body.lock);
         if (key && plRes.map[key]) plRes.map[key] = { res: res, at: Date.now() };
         if (here) { lk.item = res; lk.phase = 'ready'; lk.note = ''; }
+        plReprice(); // the lock may pay more, or no longer be open: the pile follows
         plSync();
         renderPile();
       });
