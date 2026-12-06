@@ -14148,6 +14148,8 @@ function bandGroups(bands, nowMs) {
 /** The two small notes shown once at the top of the tab (Triumph's own screen says both). No "team", no "sheet": nothing of Triumph's own wording. */
 var ALLOC_NOTES = {
   shared: 'Shared with everyone locking through us. First come, first served.',
+  // the percents on this tab are the rate table's, so they read "About"; a card's own percent (the one you are paid on) is on the card when you scan it
+  aboutRate: 'Percents here are about. The exact percent you are paid on is on the card when you scan it.',
   psa: 'Only PSA slabs are accepted (no CGC or BGS).',
   // shown only when they apply
   ratesDown: 'Your rates could not be read just now, so they are hidden. Tap Refresh.',
@@ -14285,7 +14287,7 @@ function allocRow(r, straddles) {
   var range = spanText(r.min, r.max);
   var leftText = r.unlimited === true ? 'Unlimited room' : dollarsPlain(r.left) + ' left';
   var you = straddles ? youGetSpan(r.youGetPct, r.youGetPctHigh) : '';
-  return { range: range, leftText: leftText, text: range + ' · ' + leftText, you: you ? 'You get ' + you : '' };
+  return { range: range, leftText: leftText, text: range + ' · ' + leftText, you: you ? 'About ' + you : '' };
 }
 
 /** The sum of what is left in these ranges, in dollars (summed in cents). */
@@ -14368,6 +14370,7 @@ function allocView(a, st) {
   var openHere = 0;
   if (a && a.ownLookupsCounted === true) notes.push(ALLOC_NOTES.counted);
   if (!ratesKnown) notes.push(ALLOC_NOTES.ratesDown);
+  else notes.push(ALLOC_NOTES.aboutRate);
   var noRate = ratesKnown ? 'No rate' : 'Rates unavailable';
   if (cur) {
     (cur.groups || []).forEach(function (g) {
@@ -31685,7 +31688,7 @@ var CompsPane = (function () {
       var you = g.youGet ? '<span class="sc-lk-grp-you-v">' + esc(g.youGet) + '</span>'
         : '<span class="sc-lk-grp-you-v" data-quiet>' + esc(g.youGetNone || (g.rateOnScan ? 'Scan a card to see' : 'No rate')) + '</span>';
       h += '<div class="sc-lk-grp-head"><div class="sc-lk-grp-left"><span class="sc-lk-left-n">' + esc(g.leftText) + '</span><span class="sc-lk-left-w">' + esc(g.leftWord || 'left') + '</span></div>' +
-        '<div class="sc-lk-grp-you"><span class="sc-lk-grp-you-k">You get</span>' + you + '</div></div>';
+        '<div class="sc-lk-grp-you"><span class="sc-lk-grp-you-k">About</span>' + you + '</div></div>';
       if (pot && g.names && g.names.length) {
         var open = !!lk.allocOpen[g.id + ':names'];
         h += '<p class="sc-lk-names">' + esc(open ? g.names.join(', ') : g.names.slice(0, 4).join(', ') + (g.names.length > 4 ? ', and more' : '')) + '</p>';
