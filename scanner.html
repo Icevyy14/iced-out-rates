@@ -3070,14 +3070,16 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .scanner-layout.sc-singles-mode #sc-vf-wrap,
   #tab-scanner .scanner-layout.sc-singles-mode #sc-score,
   #tab-scanner .scanner-layout.sc-singles-mode #sc-sheet-cue,
-  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up) #sc-result,
-  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up) #sc-seller,
-  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up) #sc-lock,
-  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up) #sc-dock,
-  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up) #sc-rule-card,
-  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up) #sc-pl,
+  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up):not(.sc-one-fly) #sc-result,
+  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up):not(.sc-one-fly) #sc-seller,
+  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up):not(.sc-one-fly) #sc-lock,
+  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up):not(.sc-one-fly) #sc-dock,
+  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up):not(.sc-one-fly) #sc-rule-card,
+  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up):not(.sc-one-fly) #sc-pl,
   #tab-scanner .scanner-layout.sc-singles-mode .sc-brand,
-  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up) #sc-earlier{display:none !important;}
+  #tab-scanner .scanner-layout.sc-singles-mode:not(.sc-one-up):not(.sc-one-fly) #sc-earlier{display:none !important;}
+  /* (.sc-one-fly: the tray on its way up or down under a finger or settling, SinglesPane's flight: the slab sections show in it the whole
+     way, so they fade in and out with the tray instead of popping at the end; Penguin 12/06 "i want it to feel fluid") */
   /* one scanner, one screen: the slab list pulled up (.sc-one-up). The slab sections (the card, Lock card, seller card, lock screens,
      Normal / Lower + Hide + type a cert, Price with, the pile with Rates / Adjust % / Add to sheet / its rows) are moved, once, into the
      tray's own body (#sc-sg-tall), so the tray grows up over the camera and holds them; the camera keeps running underneath. Only where
@@ -3795,7 +3797,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
 
   /* one scanner, one screen (Penguin 11/26): Slab shows the slab rows in the card panel's own room; the raw cards stay drawn underneath
      (only hidden), so the panel, and the camera above it, keep exactly their height when the switch flips */
-  #tab-scanner .sc-sg-slabs{position:absolute;inset:0;z-index:2;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:var(--c-s1, var(--sc-card-bg));}
+  #tab-scanner .sc-sg-slabs{position:absolute;inset:0 1px;z-index:2;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:var(--c-s1, var(--sc-card-bg));}
   #tab-scanner .sc-sg-slabs[hidden]{display:none;}
   #tab-scanner .sc-sg-panel.sc-sg-show-slabs .sc-sg-track,#tab-scanner .sc-sg-panel.sc-sg-show-slabs .sc-sg-dots{visibility:hidden;}
   /* a slab row is a raw card's compact row (Penguin 11/26: "exactly identical"): the 64 px picture, the name, grade and cert under it,
@@ -3827,25 +3829,58 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   /* a problem line (no card list, no rates, buying paused) sits over the camera's top, out of the flow, so it never moves anything */
   #tab-scanner .scanner-layout.sc-one .sc-sg-info{position:absolute;z-index:4;top:calc(56px + env(safe-area-inset-top));left:16px;right:16px;margin:0;
     padding:6px 12px;border-radius:12px;text-align:center;background:color-mix(in srgb, var(--sc-cam) 72%, transparent);color:var(--sc-danger-ink);pointer-events:none;}
-  /* pulled up (Slab, or Auto showing slabs): the tray grows up over the camera, its foot where it was, and holds the whole slab screen */
+  /* pulled up (Slab, or Auto showing slabs): the tray grows up over the camera, its foot where it was, and holds the whole slab screen.
+     .sc-sg-up is the tray resting up; .sc-sg-fly is the tray on its way (a finger on it, or settling after one): the same fixed place
+     as up, moved down by the script (transform) and cut off at its foot (clip-path), so it can sit anywhere between down and up and
+     follow the finger without re-laying out the list every frame (Penguin 12/06: "i want it to feel fluid") */
   #tab-scanner .sc-sg-tall{display:none;}
-  #tab-scanner .sc-sg-panel.sc-sg-up{
+  #tab-scanner .sc-sg-panel:is(.sc-sg-up, .sc-sg-fly){
     position:fixed;z-index:30;margin:0;display:flex;flex-direction:column;
     left:var(--sc-sg-up-l, 16px);width:var(--sc-sg-up-w, calc(100vw - 32px));bottom:var(--sc-sg-up-b, 120px);top:calc(env(safe-area-inset-top) + 56px);
-    transition:top 260ms var(--sc-ease);
   }
-  #tab-scanner .sc-sg-panel.sc-sg-up .sc-sg-deck,#tab-scanner .sc-sg-panel.sc-sg-up .sc-sg-foot{display:none;}
-  #tab-scanner .sc-sg-panel.sc-sg-up .sc-sg-sum{flex:none;}
-  #tab-scanner .sc-sg-panel.sc-sg-up .sc-sg-tall{
-    display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  #tab-scanner .sc-sg-panel.sc-sg-up:not(.sc-sg-fly) .sc-sg-deck,#tab-scanner .sc-sg-panel.sc-sg-up:not(.sc-sg-fly) .sc-sg-foot{display:none;}
+  /* on its way: the compact card and its foot stay pinned to the tray's foot (where they were) and fade, while the full list fades in
+     above them, so the eye sees one become the other instead of a swap */
+  /* on its way the clip rounds the visible bottom, so the box's own bottom corners and bottom line go (they would show as a notch and a
+     seam where its stretch strip joins it); the outer shadow would be cut by the clip anyway */
+  #tab-scanner .sc-sg-panel.sc-sg-fly{will-change:transform;overflow:visible;border-bottom-left-radius:0;border-bottom-right-radius:0;
+    box-shadow:inset 1px 0 0 var(--sc-line), inset -1px 0 0 var(--sc-line), inset 0 1px 0 var(--sc-line);}
+  /* pulled higher than up, the tray stretches instead of lifting off its foot: this strip under it is shown by the clip (a negative cut)
+     while the tray's top rises, so the camera never shows through under the foot */
+  #tab-scanner .sc-sg-panel.sc-sg-fly::after{content:"";position:absolute;left:0;right:0;top:100%;height:40px;margin-top:-1px;z-index:0;
+    background:var(--c-s1, var(--sc-card-bg));box-shadow:inset 1px 0 0 var(--sc-line), inset -1px 0 0 var(--sc-line);pointer-events:none;}
+  /* the compact card and its foot sit over the full list on the way (z-index, the tray's own solid colour), so the list's words never
+     show through the card's; the card's own words fade by a cover of the tray's colour (--sc-sg-low), and the solid card goes after them.
+     They take no taps on the way (the finger is on the header, or the tray is settling) */
+  #tab-scanner .sc-sg-panel.sc-sg-fly .sc-sg-deck{position:absolute;left:0;right:0;bottom:34px;will-change:transform, opacity;}
+  #tab-scanner .sc-sg-panel.sc-sg-fly .sc-sg-foot{position:absolute;left:0;right:0;bottom:0;will-change:transform, opacity;}
+  #tab-scanner .sc-sg-panel.sc-sg-fly :is(.sc-sg-deck, .sc-sg-foot){z-index:2;background:var(--c-s1, var(--sc-card-bg));pointer-events:none;
+    box-shadow:inset 1px 0 0 var(--sc-line), inset -1px 0 0 var(--sc-line);}
+  #tab-scanner .sc-sg-panel.sc-sg-fly :is(.sc-sg-deck, .sc-sg-foot)::after{content:"";position:absolute;inset:0;z-index:5;pointer-events:none;
+    background:var(--c-s1, var(--sc-card-bg));opacity:calc(1 - var(--sc-sg-low, 1));}
+  #tab-scanner .sc-sg-panel.sc-sg-fly :is(.sc-sg-tall, .sc-sg-tall-raw){will-change:transform, opacity;}
+  #tab-scanner .sc-sg-panel.sc-sg-fly .sc-sg-sum{position:relative;z-index:1;background:var(--c-s1, var(--sc-card-bg));}
+  #tab-scanner .sc-sg-panel:is(.sc-sg-up, .sc-sg-fly) .sc-sg-sum{flex:none;}
+  #tab-scanner .sc-sg-panel:is(.sc-sg-up, .sc-sg-fly) .sc-sg-tall{
+    display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;
+    overscroll-behavior-y:none; /* no bounce at its top (iOS 16+): a pull down there is the tray coming down, never the list stretching */
     padding:10px 12px calc(14px + env(safe-area-inset-bottom, 0px));
   }
   #tab-scanner .sc-sg-review-btn.sc-sg-done::after{transform:rotate(90deg);}
+  /* on its way, the Review arrow turns with the tray (right when down, pointing down when up) and the handle narrows: both say where
+     the tray is going. --sc-sg-p is how far up it is (0..1), set every frame (under the finger and while it settles), so no transition */
+  #tab-scanner .sc-sg-panel.sc-sg-fly .sc-sg-review-btn::after{transform:rotate(calc(var(--sc-sg-p, 0) * 90deg));transition:none;}
+  #tab-scanner .scanner-layout.sc-one .sc-sg-panel.sc-sg-fly .sc-sg-grab::before{transform:scaleX(calc(1 - var(--sc-sg-p, 0) * .35));transition:none;}
+  /* the camera dims as the tray rises over it (and brightens as it goes back), so it reads as behind the list, still running */
+  #tab-scanner .sc-sg-dim{position:absolute;inset:0;z-index:8;background:var(--sc-cam);opacity:0;pointer-events:none;transition-property:none;}
+  /* the tray and its dim are moved by the script only (every frame, or at once with reduced motion): no CSS transition of their own, so
+     the page's reduced-motion rule (every transition 0.01 ms, which still lands a frame late) never shows a stale frame at rest */
+  #tab-scanner .scanner-layout.sc-one .sc-sg-panel{transition-property:none;}
   /* Raw pulled up: the same tray, the same rise, the switch still showing; it holds the Review list (totals, rows, Copy list, New seller) */
   #tab-scanner .sc-sg-tall-raw{display:none;}
-  #tab-scanner .sc-sg-panel.sc-sg-up.sc-sg-up-raw .sc-sg-tall{display:none;}
-  #tab-scanner .sc-sg-panel.sc-sg-up.sc-sg-up-raw .sc-sg-tall-raw{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;}
-  #tab-scanner .sc-sg-tall-raw .sc-sg-sheet-body{padding-top:10px;}
+  #tab-scanner .sc-sg-panel:is(.sc-sg-up, .sc-sg-fly).sc-sg-up-raw .sc-sg-tall{display:none;}
+  #tab-scanner .sc-sg-panel:is(.sc-sg-up, .sc-sg-fly).sc-sg-up-raw .sc-sg-tall-raw{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;}
+  #tab-scanner .sc-sg-tall-raw .sc-sg-sheet-body{padding-top:10px;overscroll-behavior-y:none;} /* the same: a pull down at its top moves the tray */
   /* Hide mode on the one screen (the phone shown to a seller): the raw tray shows the cards only, like the slab tray: no pay pill, no
      market or "up to" line, no Comps, no remove, no version prices (money review + owner QA 11/27) */
   #tab-scanner .scanner-layout.sc-one.sc-seller-mode .sc-sg :is(.sc-sg-deck .sc-sg-pill, .sc-sg-deck .sc-sg-meta, .sc-sg-deck .sc-sg-comps, .sc-sg-deck .sc-sg-x, .sc-sg-ver-m, .sc-sg-ver-p, .sc-sg-tot, .sc-sg-tot-note, .sc-sg-row-pay){display:none !important;}
@@ -4014,16 +4049,24 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-sg-find .sc-btn{flex:none;min-height:var(--sc-field-h);}
 
   /* the sheets (Review, Select version): over the page, never over the tab bar (Penguin: the bar stays on every screen) */
-  #tab-scanner .sc-sg-shade{position:fixed;inset:0;z-index:23;background:color-mix(in srgb, var(--sc-cam) 55%, transparent);animation:sc-sg-appear 180ms var(--sc-ease) both;}
+  #tab-scanner .sc-sg-shade{position:fixed;inset:0;z-index:23;background:color-mix(in srgb, var(--sc-cam) 55%, transparent);animation:sc-sg-appear 260ms cubic-bezier(.2,.9,.3,1) backwards;}
   #tab-scanner .sc-sg-shade[hidden],#tab-scanner .sc-sg-sheet[hidden]{display:none;}
   #tab-scanner .sc-sg-sheet{
     position:fixed;left:0;right:0;z-index:24;bottom:calc(var(--sc-bar-base, var(--sc-tabbar-h)) + env(safe-area-inset-bottom));
     max-height:calc(100vh - var(--sc-bar-base, var(--sc-tabbar-h)) - env(safe-area-inset-bottom) - 64px);max-height:calc(100svh - var(--sc-bar-base, var(--sc-tabbar-h)) - env(safe-area-inset-bottom) - 64px);
     display:flex;flex-direction:column;margin:0 auto;max-width:520px;border-radius:22px 22px 0 0;overflow:hidden;
     background:var(--c-s1, var(--sc-card-bg));box-shadow:0 -12px 40px -8px var(--sc-dock-sh), inset 0 1px 0 var(--sc-line);
-    animation:sc-sg-rise 240ms var(--sc-ease) both;
+    animation:sc-sg-rise 340ms cubic-bezier(.2,.9,.3,1) backwards; /* backwards only: once in, a drag's own transform takes over */
   }
-  @keyframes sc-sg-rise{from{transform:translateY(24px);opacity:0;}to{transform:none;opacity:1;}}
+  /* a sheet comes up from the bottom edge (where it goes back to), not out of thin air (Penguin 12/06: "show why its going there") */
+  @keyframes sc-sg-rise{from{transform:translateY(100%);}to{transform:none;}}
+  /* its handle: a drag down on it (or on the sheet's title row) takes the sheet down with the finger */
+  #tab-scanner .sc-sg-sheet::before{content:"";position:absolute;top:6px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--c-s4, var(--sc-faint));}
+  #tab-scanner .sc-sg-sheet-head{touch-action:none;cursor:grab;}
+  /* a row arriving in a tray list slides in from where new ones come (the top), a row taken off slides out to the side */
+  #tab-scanner .sc-sg-arrive{animation:sc-sg-arrive 240ms cubic-bezier(.2,.9,.3,1) backwards;}
+  @keyframes sc-sg-arrive{from{opacity:0;transform:translateY(-10px);}to{opacity:1;transform:none;}}
+  #tab-scanner .sc-sg-leave{opacity:0;transform:translateX(28px);transition:opacity 170ms ease-out, transform 170ms ease-out;pointer-events:none;}
   #tab-scanner .sc-sg-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 16px 10px;}
   #tab-scanner .sc-sg-sheet-title{margin:0;font-size:20px;font-weight:800;letter-spacing:-.01em;color:var(--c-text, var(--sc-ink));}
   #tab-scanner .sc-sg-sheet-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 0 12px;}
@@ -4148,7 +4191,10 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     #tab-scanner .sc-sg-spin{animation:sc-sg-breathe 900ms ease-in-out infinite alternate;}
     #tab-scanner .sc-sg-review-btn:active,#tab-scanner .sc-sg-x:active,#tab-scanner .sc-sg-flip:active,#tab-scanner .sc-sg-selver:active,
     #tab-scanner .sc-sg-comps:active,#tab-scanner .sc-sg-ver:active{transform:none;}
-    #tab-scanner .sc-sg-panel.sc-sg-up{transition:none;}
+    #tab-scanner .sc-sg-panel.sc-sg-up,#tab-scanner .sc-sg-panel.sc-sg-fly,#tab-scanner .sc-sg-panel.sc-sg-fly *,#tab-scanner .sc-sg-panel.sc-sg-fly .sc-sg-review-btn::after,
+    #tab-scanner .scanner-layout.sc-one .sc-sg-panel.sc-sg-fly .sc-sg-grab::before{transition:none !important;}
+    #tab-scanner .sc-sg-arrive{animation:none;}
+    #tab-scanner .sc-sg-leave{transition:none;}
   }
 </style>
 
@@ -4160,6 +4206,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     <svg class="sc-vf-marks sc-sg-marks" id="sc-sg-marks" aria-hidden="true"></svg>
     <div class="sc-vf-flash sc-sg-tick" id="sc-sg-tick" aria-hidden="true" hidden></div>
     <div class="sc-sg-cam-off" id="sc-sg-cam-off"><p class="sc-sg-cam-off-text" id="sc-sg-cam-text">Camera off</p></div>
+    <div class="sc-sg-dim" id="sc-sg-dim" aria-hidden="true"></div>
     <button type="button" class="sc-vf-round" id="sc-sg-type-open" aria-label="Type a card" title="Type a card" aria-controls="sc-sg-find" aria-expanded="false"></button>
     <button type="button" class="sc-vf-round" id="sc-sg-cam-on" aria-label="Turn camera on" title="Turn camera on"></button>
     <button type="button" class="sc-vf-round" id="sc-sg-cam-stop" aria-label="Turn camera off" title="Turn camera off" hidden></button>
@@ -12805,6 +12852,228 @@ window.SwipeRow = {
 
 (function () {
 'use strict';
+// The Scan tray and the Scan sheets follow the finger (Penguin, 12/06: "it flips to it instantly and its not like a gradual pull. i want
+// it to feel fluid. i want everything to show why its going there").
+//
+// The decisions only, like scanner/swipeRow.js: where the tray's top edge is for a finger that has moved so far, how hard it resists
+// past either end, whether letting go settles it up or down, and how long the settle takes. The pane (rates-portal/singles-pane.html)
+// owns the Pointer Events, the styles and what up and down mean.
+//
+// Positions are in px measured UP from the tray's resting place down: 0 is down (the compact tray), `travel` is up (the full list).
+//   - While a finger is on it, the tray moves exactly as far as the finger (1:1), so it reads as being carried, not switched.
+//   - Past either end it still moves, but less and less (rubberBand, the same curve iOS uses), so it never hits a wall and never jumps.
+//     The give is small (OVER_MAX_PX past the top, UNDER_MAX_PX past the rest): enough to feel the end, never enough to slide the tray
+//     under the status bar or over the switch and the tab bar.
+//   - Letting go: a quick flick decides by its direction (FLICK_PX_PER_MS over the last VELOCITY_WINDOW_MS, at least FLICK_MIN_PX moved);
+//     otherwise the tray goes to whichever end is nearer (past halfway). A finger that stopped before lifting (PAUSE_MS) is not a flick.
+//   - A finger that hardly moved (under TAP_PX) is a tap: the pane toggles, the same way a tap on Review does.
+//   - The tray's settle is a spring (createSettle): it starts at the finger's own speed (still finger: from a standstill, no snap; a flick:
+//     carried on at the flick's speed), and lands softly. The pane draws it frame by frame, so everything tied to the tray's progress
+//     (the fades, the dim, the arrow) stays tied to it all the way, and a finger can catch it anywhere with nothing jumping.
+//   - The sheets still settle with a CSS transition: settleMs (longer for farther, shorter after a flick) and EASE.
+//
+// Pure, like every scanner/ sibling (embedded whole into the page by rates-portal/build-portal.js as window.TrayMotion): the clock
+// comes in with each point, there is no DOM here. Tested in scanner/trayMotion.test.js.
+'use strict';
+
+var TAP_PX = 10;                // a finger that moved less than this is a tap, not a drag
+var FLICK_PX_PER_MS = 0.5;      // 500 px a second is a flick (iOS sheets decide by a similar speed)...
+var FLICK_MIN_PX = 12;          // ...once it has moved at least this far (a shaky tap is never a flick)
+var VELOCITY_WINDOW_MS = 100;   // the speed is measured over the last 100 ms of the move
+var FRAME_MS = 16;              // two points in the same instant count as one frame apart (a jump in one frame is fast, not infinite)
+var PAUSE_MS = 80;              // still this long before lifting: no flick, the position decides
+var RUBBER = 0.55;              // iOS's rubber-band constant: how much it gives past an end
+var OVER_MAX_PX = 24;           // past the top (pulled higher than up): never more than this, so the tray stays clear of the status bar
+var UNDER_MAX_PX = 48;          // past the rest (pushed lower than down): never more than this, so it only tucks in a little at the bottom
+var SPRING_RESPONSE_MS = 300;   // the settle spring's period (iOS sheets use about 0.3 s): its stiffness, critically damped (no bounce)
+var SPRING_MAX_V = 8;           // px per ms: a wild flick is taken at most this fast, so the tray never shoots
+var SETTLE_LIMIT_MS = 1200;     // a settle never runs longer than this (it is long finished by then; a safety stop)
+var SETTLE_MIN_MS = 180;        // the shortest settle (a few px left to go)
+var SETTLE_MAX_MS = 380;        // the longest settle (the whole way, from a standing start)
+var EASE = 'cubic-bezier(.2,.9,.3,1)';
+
+function num(x) { return typeof x === 'number' && isFinite(x) ? x : 0; }
+
+/** How far along the tray is, 0 (down) to 1 (up), from its position. Everything that cross-fades reads this. */
+function progressOf(pos, travel) {
+  var t = num(travel);
+  if (t <= 0) return pos > 0 ? 1 : 0;
+  var p = num(pos) / t;
+  return p < 0 ? 0 : p > 1 ? 1 : p;
+}
+
+/** How far the tray moves for a finger `over` px past an end: always less than the finger, never more than `dim`. */
+function rubberBand(over, dim) {
+  var o = Math.abs(num(over));
+  var d = Math.max(1, num(dim));
+  var r = (1 - 1 / (o * RUBBER / d + 1)) * d;
+  return num(over) < 0 ? -r : r;
+}
+
+/** The finger distance past an end that gives a stretch of `r` (the inverse of rubberBand), so a settle can start from a stretched
+    tray without it jumping. */
+function unRubber(r, dim) {
+  var d = Math.max(1, num(dim));
+  var a = Math.min(Math.abs(num(r)), d * 0.999);
+  var o = (d / RUBBER) * (1 / (1 - a / d) - 1);
+  return num(r) < 0 ? -o : o;
+}
+
+function capsOf(caps) {
+  return {
+    over: caps && caps.over != null ? Math.max(1, num(caps.over)) : OVER_MAX_PX,
+    under: caps && caps.under != null ? Math.max(1, num(caps.under)) : UNDER_MAX_PX,
+  };
+}
+
+/** Where the tray is drawn for an unbounded position `raw`: as is between the ends, rubber-banded past them. */
+function shown(raw, travel, caps) {
+  var t = Math.max(0, num(travel)), c = capsOf(caps);
+  raw = num(raw);
+  if (raw < 0) return rubberBand(raw, c.under);
+  if (raw > t) return t + rubberBand(raw - t, c.over);
+  return raw;
+}
+
+/** The unbounded position a drawn position `pos` stands for (the inverse of shown). */
+function unshown(pos, travel, caps) {
+  var t = Math.max(0, num(travel)), c = capsOf(caps);
+  pos = num(pos);
+  if (pos < 0) return unRubber(pos, c.under);
+  if (pos > t) return t + unRubber(pos - t, c.over);
+  return pos;
+}
+
+/** The tray's position for a drag that started at `startPos` and has moved `dy` px (screen y: negative is up). 1:1 inside the ends,
+    rubber-banded past them (caps: { over, under } px at most; the tray's own by default). */
+function follow(startPos, dy, travel, caps) {
+  return shown(unshown(startPos, travel, caps) - num(dy), travel, caps);
+}
+
+/** A critically damped spring `t` ms after it starts `d0` px from its target with speed `v0` (px per ms; same sign as d0 moves away).
+    -> { x: px from the target, v: px per ms }. Starts at exactly the given speed and comes to rest with no bounce of its own. */
+function springAt(d0, v0, t) {
+  var w = (2 * Math.PI) / SPRING_RESPONSE_MS;
+  var a = num(d0), b = num(v0) + w * a, tt = Math.max(0, num(t)), e = Math.exp(-w * tt);
+  return { x: (a + b * tt) * e, v: (num(v0) - w * b * tt) * e };
+}
+
+/** The tray settling from `from` (where it is drawn) to `to` (0 or travel) carried on at `velocity` (px per ms, positive is up).
+    at(ms since start) -> { pos (to draw), done }. A flick toward the end may carry it a little past, rubber-banded like a finger. */
+function createSettle(from, to, travel, velocity, caps) {
+  var target = num(to);
+  var d0 = unshown(from, travel, caps) - target;
+  var v0 = Math.max(-SPRING_MAX_V, Math.min(SPRING_MAX_V, num(velocity)));
+  return {
+    at: function (ms) {
+      var s = springAt(d0, v0, ms);
+      var done = num(ms) >= SETTLE_LIMIT_MS || (Math.abs(s.x) < 0.5 && Math.abs(s.v) < 0.02);
+      return { pos: done ? target : shown(target + s.x, travel, caps), done: done };
+    },
+  };
+}
+
+/** The speed (px per ms, positive is up) over the last VELOCITY_WINDOW_MS of the samples ({ pos, t }). */
+function velocityOf(samples) {
+  if (!samples || samples.length < 2) return 0;
+  var last = samples[samples.length - 1];
+  var first = samples[samples.length - 2];
+  for (var i = samples.length - 2; i >= 0; i--) {
+    if (last.t - samples[i].t > VELOCITY_WINDOW_MS) break;
+    first = samples[i];
+  }
+  var dt = Math.max(FRAME_MS, num(last.t) - num(first.t));
+  return (num(last.pos) - num(first.pos)) / dt;
+}
+
+/** Up or down when the finger lifts at `pos` with `velocity` (px per ms, positive is up). `moved`: px the finger went in all. */
+function settleTo(pos, travel, velocity, moved) {
+  var v = num(velocity);
+  if (Math.abs(v) >= FLICK_PX_PER_MS && Math.abs(num(moved)) >= FLICK_MIN_PX) return v > 0 ? 'up' : 'down';
+  return num(pos) >= num(travel) / 2 ? 'up' : 'down';
+}
+
+/** How long the settle from `from` to `to` takes (ms): longer for farther, shorter when a flick already carries it. */
+function settleMs(from, to, travel, velocity) {
+  var dist = Math.abs(num(to) - num(from));
+  if (dist <= 0.5) return 0; // already there: nothing to animate
+  var t = Math.max(1, num(travel));
+  var share = Math.min(1, dist / t);
+  var ms = SETTLE_MIN_MS + (SETTLE_MAX_MS - SETTLE_MIN_MS) * Math.sqrt(share);
+  var v = Math.abs(num(velocity));
+  // a flick: a shorter settle, so the sheet leaves at about the finger's speed rather than slowing to a fixed pace
+  if (v > 0.05 && dist > 0) ms = Math.min(ms, Math.max(SETTLE_MIN_MS, (dist / v) * 2.2));
+  return Math.round(Math.max(SETTLE_MIN_MS, Math.min(SETTLE_MAX_MS, ms)));
+}
+
+/** One drag: start(y, t) where the tray is at `startPos` (of `travel`), then move(y, t) for each point (-> the position to draw),
+    then release(y, t) -> { outcome: 'tap' | 'settle', to: 'up' | 'down', pos, from, ms, velocity }. caps: how far it gives past
+    each end ({ over, under } px; the tray's own by default). */
+function createDrag(startPos, travel, y0, t0, caps) {
+  var start = num(startPos), tr = Math.max(0, num(travel));
+  var sy = num(y0), lastY = sy, pos = start, maxMoved = 0, done = false;
+  var samples = [{ pos: start, t: num(t0) }];
+  function move(y, t) {
+    if (done) return pos;
+    lastY = num(y);
+    var dy = lastY - sy;
+    if (Math.abs(dy) > maxMoved) maxMoved = Math.abs(dy);
+    pos = follow(start, dy, tr, caps);
+    samples.push({ pos: pos, t: num(t) });
+    if (samples.length > 40) samples.splice(0, samples.length - 40);
+    return pos;
+  }
+  return {
+    move: move,
+    release: function (y, t) {
+      if (done) return { outcome: 'tap', to: pos >= tr / 2 ? 'up' : 'down', pos: pos, from: pos, ms: 0, velocity: 0 };
+      // a finger that stood still before it lifted is not flicking, however fast it moved before (measured before the lift's own point)
+      var paused = typeof t === 'number' && samples.length > 1 && num(t) - samples[samples.length - 1].t > PAUSE_MS;
+      if (typeof y === 'number' && num(y) !== lastY) { move(y, t); paused = false; } // the lift's own point, when the finger moved since its last move
+      done = true;
+      if (maxMoved < TAP_PX) return { outcome: 'tap', to: start >= tr / 2 ? 'down' : 'up', pos: pos, from: pos, ms: 0, velocity: 0 };
+      var v = paused ? 0 : velocityOf(samples);
+      var to = settleTo(pos, tr, v, maxMoved);
+      return { outcome: 'settle', to: to, pos: pos, from: pos, ms: settleMs(pos, to === 'up' ? tr : 0, tr, v), velocity: v };
+    },
+    pos: function () { return pos; },
+    moved: function () { return maxMoved; },
+  };
+}
+
+window.TrayMotion = {
+  TAP_PX: TAP_PX,
+  FLICK_PX_PER_MS: FLICK_PX_PER_MS,
+  FLICK_MIN_PX: FLICK_MIN_PX,
+  VELOCITY_WINDOW_MS: VELOCITY_WINDOW_MS,
+  FRAME_MS: FRAME_MS,
+  PAUSE_MS: PAUSE_MS,
+  RUBBER: RUBBER,
+  OVER_MAX_PX: OVER_MAX_PX,
+  UNDER_MAX_PX: UNDER_MAX_PX,
+  SPRING_RESPONSE_MS: SPRING_RESPONSE_MS,
+  SPRING_MAX_V: SPRING_MAX_V,
+  SETTLE_LIMIT_MS: SETTLE_LIMIT_MS,
+  SETTLE_MIN_MS: SETTLE_MIN_MS,
+  SETTLE_MAX_MS: SETTLE_MAX_MS,
+  EASE: EASE,
+  progressOf: progressOf,
+  rubberBand: rubberBand,
+  unRubber: unRubber,
+  shown: shown,
+  unshown: unshown,
+  follow: follow,
+  springAt: springAt,
+  createSettle: createSettle,
+  velocityOf: velocityOf,
+  settleTo: settleTo,
+  settleMs: settleMs,
+  createDrag: createDrag,
+};
+})();
+
+(function () {
+'use strict';
 /**
  * Sourcer accounts: the rules BOTH sides must agree on, in one place.
  *
@@ -19965,7 +20234,7 @@ window.SinglesPrice = {
       host = h;
       ['sc-sg', 'sc-sg-cam', 'sc-sg-video', 'sc-sg-guide', 'sc-sg-cam-wait', 'sc-sg-cam-off', 'sc-sg-cam-text', 'sc-sg-cam-on', 'sc-sg-cam-stop',
         'sc-sg-torch', 'sc-sg-zoom', 'sc-sg-scope', 'sc-sg-scope-en', 'sc-sg-scope-ja', 'sc-sg-scope-en-l', 'sc-sg-scope-ja-l', 'sc-sg-scope-mtg', 'sc-sg-scope-mtg-l', 'sc-sg-scope-note', 'sc-sg-bottom', 'sc-sg-hint', 'sc-sg-slab', 'sc-sg-slab-text', 'sc-sg-slab-yes', 'sc-sg-slab-no',
-        'sc-sg-panel', 'sc-sg-pay', 'sc-sg-pay-key', 'sc-sg-sum-check', 'sc-sg-sum-pricing', 'sc-sg-tick', 'sc-sg-review-open', 'sc-sg-card', 'sc-sg-track', 'sc-sg-dots', 'sc-sg-slabs', 'sc-sg-grab', 'sc-sg-sum', 'sc-sg-tall', 'sc-sg-tall-raw',
+        'sc-sg-panel', 'sc-sg-dim', 'sc-sg-pay', 'sc-sg-pay-key', 'sc-sg-sum-check', 'sc-sg-sum-pricing', 'sc-sg-tick', 'sc-sg-review-open', 'sc-sg-card', 'sc-sg-track', 'sc-sg-dots', 'sc-sg-slabs', 'sc-sg-grab', 'sc-sg-sum', 'sc-sg-tall', 'sc-sg-tall-raw',
         'sc-sg-find', 'sc-sg-search', 'sc-sg-go', 'sc-sg-type-open', 'sc-sg-type-close', 'sc-sg-info', 'sc-sg-shade', 'sc-sg-photo-full', 'sc-sg-photo-img', 'sc-sg-vfull', 'sc-sg-vfull-close', 'sc-sg-vfull-stage', 'sc-sg-vfull-prev', 'sc-sg-vfull-next', 'sc-sg-vfull-spin', 'sc-sg-vfull-pic', 'sc-sg-vfull-cap', 'sc-sg-vfull-picks', 'sc-sg-review', 'sc-sg-review-title', 'sc-sg-review-close', 'sc-sg-tot', 'sc-sg-totals',
         'sc-sg-rows', 'sc-sg-pile-empty', 'sc-sg-confirm', 'sc-sg-confirm-text', 'sc-sg-clear-yes', 'sc-sg-clear-no', 'sc-sg-pile-btns',
         'sc-sg-copy', 'sc-sg-clear', 'sc-sg-ver', 'sc-sg-ver-close', 'sc-sg-vers', 'sc-sg-toast', 'sc-sg-toast-text', 'sc-sg-toast-undo'
@@ -20036,27 +20305,133 @@ window.SinglesPrice = {
         openReview();
       });
       on_(el['sum-check'], 'click', function () { if (one() && pileShownNow === 'slabs') { pullUp(); return; } goNextAmber(); });
-      // one screen: the grab handle and the header pull the tray up (and back down); a tap on the handle does the same
+      // one screen: the grab handle and the header carry the tray up (and back down) with the finger; a tap on the handle does the same
       [el.grab, el.sum].forEach(function (n) {
         on_(n, 'pointerdown', function (ev) {
           if (!one() || (n === el.sum && ev.target && ev.target.closest && ev.target.closest('button'))) return;
-          trayDrag = { y: ev.clientY, t: now(), grab: n === el.grab };
+          if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button > 0)) return;
+          trayDrag = { y: ev.clientY, t: now(), grab: n === el.grab, id: ev.pointerId, drag: null };
         });
       });
-      on_(window, 'pointerup', function (ev) {
-        var d = trayDrag; trayDrag = null;
-        if (!d || !one()) return;
-        var dy = ev.clientY - d.y;
-        if (dy < -TRAY_PULL_PX) pullUp();
-        else if (dy > TRAY_PULL_PX) pullDown();
-        else if (d.grab && Math.abs(dy) < 10) { if (trayUpNow) pullDown(); else pullUp(); }
+      on_(window, 'pointermove', function (ev) {
+        var d = trayDrag;
+        if (!d || d.touch || (d.id != null && ev.pointerId != null && ev.pointerId !== d.id)) return;
+        trayDragMove(ev.clientY);
       });
-      on_(window, 'pointercancel', function () { trayDrag = null; });
+      on_(window, 'pointerup', function (ev) {
+        var d = trayDrag;
+        if (!d || d.touch || (d.id != null && ev.pointerId != null && ev.pointerId !== d.id)) return;
+        trayDragEnd(ev.clientY);
+      });
+      on_(window, 'pointercancel', function (ev) {
+        var d = trayDrag;
+        if (!d || d.touch || (d.id != null && ev && ev.pointerId != null && ev.pointerId !== d.id)) return;
+        trayDrag = null;
+        if (fly && !fly.settling) flySettle(trayUpNow || rawUpNow ? 'up' : 'down'); // the browser took the gesture: back where it was
+      });
+      // tray up: a pull down on the list while it is scrolled to its top takes the tray down with the finger (Apple Maps / Music), before
+      // the list's own bounce starts; any other move is the list's own scroll. One finger (by its identifier): a second finger, or the
+      // system taking the touch, never decides it.
+      var touchOf = function (list, id) { for (var i = 0; list && i < list.length; i++) if (list[i].identifier === id) return list[i]; return null; };
+      // scrolled down anywhere between the finger and the tray (Raw's list scrolls in its own box inside the tray): the list's, not ours
+      var scrolledFrom = function (n, list) {
+        for (var k = 0; n && k < 40; n = n.parentNode, k++) { if ((n.scrollTop || 0) > 0) return true; if (n === list) break; }
+        return false;
+      };
+      var ltMove = function (ev) {
+        var lt = listTouch;
+        var t = lt && ev ? touchOf(ev.touches, lt.id) || touchOf(ev.changedTouches, lt.id) : null;
+        if (!t) return;
+        var dx = t.clientX - lt.x, dy = t.clientY - lt.y;
+        if (!lt.taken) {
+          if (scrolledFrom(lt.target, lt.list) || dy < -4 || Math.abs(dx) > 10) { listTouch = null; return; } // a scroll or a swipe: not ours
+          if (ev.cancelable === false && !lt.held) { listTouch = null; return; } // the phone is already scrolling the list with it
+          // a move down at the list's top can only bounce it: held from its first px, so the phone never starts that bounce (once it has,
+          // the touch can no longer be taken over)
+          if (dy >= 2 && dy >= Math.abs(dx)) lt.held = true;
+          if (lt.held && ev.cancelable && ev.preventDefault) ev.preventDefault();
+          if (dy < 6 || Math.abs(dy) < Math.abs(dx) * 1.2) return;
+          lt.taken = true;
+          trayDrag = { y: lt.y, t: lt.t, grab: false, id: null, drag: null, touch: true };
+          // from here the finger is followed on the page itself: a row redrawn under it (a price landing) no longer hears its touches
+          // and on the touched node itself: touches stay aimed at it, so once a redraw takes it off the page they never reach the
+          // document, only it (review 12/06: the tray froze mid-pull with the camera paused)
+          lt.heard = [document];
+          if (lt.target && lt.target !== document && lt.target.addEventListener) lt.heard.push(lt.target);
+          ltHeard = lt.heard;
+          lt.heard.forEach(function (n) {
+            if (!n.addEventListener) return;
+            n.addEventListener('touchmove', ltDocMove, { passive: false });
+            n.addEventListener('touchend', ltDocEnd, { passive: false });
+            n.addEventListener('touchcancel', ltDocCancel, { passive: true });
+          });
+        }
+        if (ev.cancelable && ev.preventDefault) ev.preventDefault(); // the list holds still while the tray moves
+        trayDragMove(t.clientY);
+      };
+      var ltHeard = [];
+      var ltOff = function () {
+        var heard = ltHeard.length ? ltHeard : [document];
+        ltHeard = [];
+        heard.forEach(function (n) {
+          if (!n || !n.removeEventListener) return;
+          n.removeEventListener('touchmove', ltDocMove, { passive: false });
+          n.removeEventListener('touchend', ltDocEnd, { passive: false });
+          n.removeEventListener('touchcancel', ltDocCancel, { passive: true });
+        });
+      };
+      var ltEnd = function (ev, cancelled) {
+        var lt = listTouch;
+        if (!lt) return;
+        var t = ev ? touchOf(ev.changedTouches, lt.id) : null;
+        if (!t) return; // another finger lifted: this pull carries on
+        listTouch = null;
+        ltOff();
+        if (!lt.taken || !trayDrag || !trayDrag.touch) return;
+        if (cancelled) { // the phone took the touch (a call, a system swipe): back where it was, never decided by it
+          trayDrag = null;
+          if (fly && !fly.settling) flySettle(trayUpNow || rawUpNow ? 'up' : 'down');
+          return;
+        }
+        if (ev.cancelable && ev.preventDefault) ev.preventDefault(); // a pull, not a tap: no click lands on the row under the finger
+        trayDragEnd(t.clientY);
+      };
+      // heard on the touched node and again on the document while it is still on the page: each event is acted on once
+      var ltOnce = function (ev) { if (!ev || typeof ev !== 'object') return true; if (ev.__iopLt) return false; try { ev.__iopLt = 1; } catch (e) { /* frozen */ } return true; };
+      var ltDocMove = function (ev) { if (!ltOnce(ev)) return; if (listTouch && listTouch.taken) ltMove(ev); else ltOff(); };
+      var ltDocEnd = function (ev) { if (!ltOnce(ev)) return; if (listTouch && listTouch.taken) ltEnd(ev, false); else ltOff(); };
+      var ltDocCancel = function (ev) { if (!ltOnce(ev)) return; if (listTouch && listTouch.taken) ltEnd(ev, true); else ltOff(); };
+      trayTalls().forEach(function (list) {
+        if (!list.addEventListener) return;
+        // passive: it only notes where the finger went down, so the list's own scroll never waits on it
+        list.addEventListener('touchstart', function (ev) {
+          if (listTouch && listTouch.taken) return; // a second finger while the tray is being pulled: the first one still has it
+          var t = ev && ev.touches && ev.touches.length === 1 ? ev.touches[0] : null;
+          listTouch = t && one() && (trayUpNow || rawUpNow) && !fly && !trayDrag && !scrolledFrom(ev.target, list)
+            ? { id: t.identifier, x: t.clientX, y: t.clientY, t: now(), taken: false, held: false, target: ev.target, list: list } : null;
+        }, { passive: true });
+        list.addEventListener('touchmove', function (ev) { if (listTouch && !listTouch.taken && listTouch.list === list && ltOnce(ev)) ltMove(ev); }, { passive: false });
+        list.addEventListener('touchend', function (ev) { if (listTouch && !listTouch.taken) ltEnd(ev, false); }, { passive: true });
+        list.addEventListener('touchcancel', function (ev) { if (listTouch && !listTouch.taken) ltEnd(ev, true); }, { passive: true });
+      });
       // a slab row: its x is the pile row's own remove; anywhere else on it pulls the list up (the card, its figures, every control)
       on_(el.slabs, 'click', function (ev) {
         var t = ev.target;
         var rm = t && t.closest ? t.closest('[data-slab-rm]') : null;
-        if (rm) { try { host.removeSlab(rm.getAttribute('data-slab-rm')); } catch (e) { /* the row stays */ } return; }
+        if (rm) {
+          var rmKey = rm.getAttribute('data-slab-rm');
+          var rmRow = rm.closest ? rm.closest('.sc-sg-slabrow') : null;
+          if (slabLeaving[rmKey]) return;
+          if (rmRow && rmRow.classList && !motionOff()) {
+            // it slides out to the side first, so it is clear which one went, then the page takes it off
+            slabLeaving[rmKey] = true;
+            rmRow.classList.add('sc-sg-leave');
+            setTimeout(function () { delete slabLeaving[rmKey]; try { host.removeSlab(rmKey); } catch (e) { /* the row stays */ } }, 170);
+            return;
+          }
+          try { host.removeSlab(rmKey); } catch (e) { /* the row stays */ }
+          return;
+        }
         // a failed slab (1.14.2): the row (its Retry, or anywhere on it) prices it again, and the tray stays where it is
         var pend = t && t.closest ? t.closest('[data-slab-pending]') : null;
         if (pend) {
@@ -20065,6 +20440,15 @@ window.SinglesPrice = {
         }
         if (t && t.closest && t.closest('[data-slab]')) pullUp();
       });
+      // the sheets: a drag down on the title row (or its handle) takes the sheet down with the finger
+      [el.review, el.ver].forEach(function (sheet) {
+        var head = null;
+        try { head = sheet && sheet.querySelector ? sheet.querySelector('.sc-sg-sheet-head') : null; } catch (e) { head = null; }
+        on_(head, 'pointerdown', function (ev) { sheetDragStart(ev, sheet); });
+      });
+      on_(window, 'pointermove', sheetDragMove);
+      on_(window, 'pointerup', function (ev) { sheetDragEnd(ev, false); });
+      on_(window, 'pointercancel', function (ev) { sheetDragEnd(ev, true); });
       on_(el['review-close'], 'click', function () { closeSheets(); });
       on_(el['ver-close'], 'click', function () { closeVer(); });
       on_(el.shade, 'click', function () { if (rawUpNow) closeVer(); else closeSheets(); });
@@ -20331,6 +20715,7 @@ window.SinglesPrice = {
     function show() {
       if (on || !host) return;
       on = true;
+      slabSeen = null; // the screen coming up draws its rows as they are: nothing slides in
       entering = true;
       enteredAt = now();
       host.layout.classList.add('sc-singles-mode');
@@ -20368,6 +20753,8 @@ window.SinglesPrice = {
       el.root.hidden = true;
       el.slab.hidden = true;
       closeSheets(true);
+      flyStop(); // the screen is going: the tray is at rest at once, no flight and no finger left behind
+      sheetsStop();
       hideToast();
       changed();
     }
@@ -20399,6 +20786,7 @@ window.SinglesPrice = {
         el.search.setAttribute('aria-label', k === 'slab' ? "Type a slab's cert number" : k === 'auto' ? "Type a slab's cert, or a card's name and number, like Pikachu 25" : "Type a card's name and number, like Pikachu 25");
       }
       kindShown = k;
+      if (showing !== pileShownNow) slabSeen = null; // the other pile comes up: its rows were there all along, none slides in
       pileShownNow = showing;
       try { el.root.setAttribute('data-kind', k); } catch (e) { /* a test double */ }
       if (el.panel && el.panel.classList) el.panel.classList.toggle('sc-sg-show-slabs', showing === 'slabs');
@@ -20428,11 +20816,19 @@ window.SinglesPrice = {
       el['review-open'].disabled = false; // the whole slab screen (Rates, Adjust %, type a cert) even before the first slab
       el['review-open'].classList.toggle('sc-sg-zero', !trayUpNow && !rows.length); // it still opens, but reads as quiet like Raw's Review 0
       var pillCls = { pay: 'sc-sg-pay', no: 'sc-sg-no', chk: 'sc-sg-chk' };
+      // a slab new to the list slides in at the top (where new ones go), so the eye sees where it went; one being priced and then priced
+      // is the same slab (its cert), so it comes in once. The first drawing after the screen comes up animates nothing.
+      var seenBefore = slabSeen;
+      slabSeen = {};
+      rows.forEach(function (r) { slabSeen[r.cert || r.key] = true; });
+      var arrive = function (r) { return seenBefore && !seenBefore[r.cert || r.key] && !motionOff() ? ' sc-sg-arrive' : ''; };
       el.slabs.innerHTML = rows.length ? rows.map(function (r) {
-        if (r.pending) return pendingRowHtml(r);
+        // a row sliding out (its x tapped, the page takes it off in a moment) stays out if the list is redrawn meanwhile
+        var gone = slabLeaving[r.key] ? ' sc-sg-leave' : '';
+        if (r.pending) return pendingRowHtml(r, arrive(r) + gone);
         var pill = r.pill ? '<span class="sc-sg-pill ' + (pillCls[r.pill.kind] || '') + '">' + escHtml(r.pill.text) + '</span>' : '';
         var label = [r.grade, r.cert].filter(Boolean).join(' · ');
-        return '<div class="sc-sg-slabrow" data-slab="' + escHtml(r.key) + '">' + (r.thumbHtml || '') +
+        return '<div class="sc-sg-slabrow' + arrive(r) + gone + '" data-slab="' + escHtml(r.key) + '">' + (r.thumbHtml || '') +
           '<div class="sc-sg-words"><div class="sc-sg-t"><div class="sc-sg-name">' + escHtml(r.card) + (r.number ? ' <span class="sc-sg-code">' + escHtml(r.number) + '</span>' : '') + '</div>' +
           (hiddenMode ? '' : '<button type="button" class="sc-sg-x" data-slab-rm="' + escHtml(r.key) + '" aria-label="Remove ' + escHtml(label) + '"></button>') + '</div>' +
           '<div class="sc-sg-sub">' + escHtml(label) + '</div>' +
@@ -20443,21 +20839,53 @@ window.SinglesPrice = {
     }
     /** A slab read and not priced yet (1.14.2): "Pricing…" while its lookup runs or waits its turn, a red Retry (tap: price it again) when
         the lookup failed. Its x takes the row away. No money in it, so it shows the same in Hide mode. */
-    function pendingRowHtml(r) {
+    function pendingRowHtml(r, extraCls) {
       var failedRow = r.pending === 'failed';
       var label = [r.grade, r.cert].filter(Boolean).join(' · ');
       var act = failedRow
         ? '<button type="button" class="sc-sg-retry" data-slab-retry="' + escHtml(r.key) + '" aria-label="Retry ' + escHtml(label) + '">Retry</button>'
         : '<span class="sc-sg-pricing">Pricing…</span>';
-      return '<div class="sc-sg-slabrow sc-sg-pending' + (failedRow ? ' sc-sg-failed' : '') + '" data-slab-pending="' + escHtml(r.key) + '">' +
+      return '<div class="sc-sg-slabrow sc-sg-pending' + (failedRow ? ' sc-sg-failed' : '') + (extraCls || '') + '" data-slab-pending="' + escHtml(r.key) + '">' +
         '<div class="sc-sg-words"><div class="sc-sg-t"><div class="sc-sg-name">' + escHtml(r.card) + '</div>' +
         (failedRow ? '<button type="button" class="sc-sg-x" data-slab-rm="' + escHtml(r.key) + '" aria-label="Remove ' + escHtml(label) + '"></button>' : '') + '</div>' +
         '<div class="sc-sg-sub">' + escHtml(failedRow ? (r.why || "Couldn't price it") : label) + '</div>' +
         '<div class="sc-sg-acts">' + act + '</div></div></div>';
     }
     // ── the tray pulled up (one screen) ──
-    var TRAY_PULL_PX = 24; // a drag this far up on the handle or the header pulls the tray up (down: back down)
+    // Penguin 12/06: "it flips to it instantly and its not like a gradual pull. i want it to feel fluid. i want everything to show why its
+    // going there". So the tray is carried by the finger (window.TrayMotion decides where, scanner/trayMotion.js), and every change in it
+    // is tied to how far up it is: the compact card fades out at the foot while the full list fades in above it, the camera dims behind
+    // it, the Review arrow turns. Letting go settles it up or down along the same path; a tap on Review / Done / the handle takes the same
+    // path on its own. Only the picture moves: up and down (trayUpNow / rawUpNow, the page's sc-one-up) change exactly when they did.
+    var TRAY_PULL_PX = 24; // with no motion helper (an old page): a drag this far up on the handle or the header pulls the tray up (down: back down)
     var trayDrag = null, trayUpNow = false, rawUpNow = false;
+    var listTouch = null; // one finger on the pulled-up list that may become a pull down (it is taken from 6 px): { id, x, y, t, taken, held, target, list }
+    var slabSeen = null, slabLeaving = {}, reviewSeen = null; // the rows drawn last time (a new one slides in), the slab rows sliding out
+    // fly: the tray off its resting place (a finger on it, or settling): { travel (px from down to up), topUp (its top when up), pos (px up
+    // from down, as last drawn), room (px it may show below its rest before the switch), settling (a spring running), raf, backup, to }.
+    // trayRoom: the room measured the last time it left from down. flyVel: the finger's speed handed to the settle that a release starts.
+    var fly = null, trayRoom = 0, flyVel = null;
+    // the look of the flight: how dark the camera gets behind a tray all the way up, by when the compact card's words are gone (they fade
+    // over the first 1 / CARD_FADE of the way), how much more of the way its solid card takes to go after them (CARD_COVER: until then it
+    // hides the list behind it, so the two never show through each other), where the full list starts and how long it takes to come in,
+    // and how far it slides up into place
+    var DIM_UP = 0.45, CARD_FADE = 2.2, CARD_COVER = 0.25, LIST_FROM = 0.1, LIST_OVER = 0.6, LIST_SLIDE_PX = 32;
+    var rawPeek = false; // Raw's list is shown in the tray while a finger lifts it from down (nothing is open until it settles up)
+    /** No animation here: the phone asks for reduced motion, or the page has no animation frames (a test double). End states are the same. */
+    function motionOff() { return reduceMotion() || typeof window.requestAnimationFrame !== 'function'; }
+    function TM() { return window.TrayMotion || null; }
+    /** Style numbers: a tenth of a px (smooth enough under a finger, short strings), and opacity to a thousandth. */
+    function px1(n) { return String(Math.round(n * 10) / 10); }
+    function op3(n) { return String(Math.round(n * 1000) / 1000); }
+    function setStyle(n, props) {
+      if (!n || !n.style) return;
+      for (var k in props) { if (Object.prototype.hasOwnProperty.call(props, k)) { try { n.style[k] = props[k]; } catch (e) { /* an old engine */ } } }
+    }
+    function setVar(n, k, v) { try { if (n && n.style && typeof n.style.setProperty === 'function') n.style.setProperty(k, v); } catch (e) { /* an old engine */ } }
+    function trayFoot() { try { return el.panel && el.panel.querySelector ? el.panel.querySelector('.sc-sg-foot') : null; } catch (e) { return null; } }
+    function trayTalls() { return [el.tall, el['tall-raw']].filter(Boolean); }
+    /** The tray may be lifted: Slab's list always opens; Raw's only when its Review opens (a pile to show). */
+    function trayCanRise() { return !!(on && one() && el.panel && (pileShownNow === 'slabs' || (el['review-open'] && !el['review-open'].disabled))); }
     /** Up: Slab's whole list (the page pulls it up: setOneUp), or Raw's Review sheet, as today. */
     function pullUp() {
       if (!on || !one()) return;
@@ -20472,72 +20900,285 @@ window.SinglesPrice = {
     /** Raw's pull-up: the same tray rising as Slab's (the switch and the tab bar still showing), with the Review list in it. The list's
         nodes are moved into the tray and back, so everything that draws them (renderReview) and every listener is unchanged. */
     var rawHomes = null;
-    function rawTray(up) {
-      up = !!up && on && one();
-      if (up === rawUpNow) return;
+    function rawHomesIn() {
       var box = el['tall-raw'];
       var body = el.tot && el.tot.parentNode;
       var btns = el['pile-btns'];
+      if (!box || !body || !btns || typeof box.appendChild !== 'function') return false;
+      if (rawHomes) return true;
+      rawHomes = [];
+      [body, btns].forEach(function (n) {
+        try {
+          var mark = document.createComment('one screen: the Review list sits in the tray');
+          n.parentNode.insertBefore(mark, n);
+          box.appendChild(n);
+          rawHomes.push({ node: n, mark: mark });
+        } catch (e) { /* stays in the sheet */ }
+      });
+      return true;
+    }
+    function rawHomesOut() {
+      if (!rawHomes) return;
+      rawHomes.forEach(function (h) {
+        try { if (h.mark.parentNode) { h.mark.parentNode.insertBefore(h.node, h.mark); h.mark.parentNode.removeChild(h.mark); } } catch (e) { /* stays */ }
+      });
+      rawHomes = null;
+    }
+    function rawTray(up) {
+      up = !!up && on && one();
+      if (up === rawUpNow) return;
+      var body = el.tot && el.tot.parentNode;
       if (up) {
-        if (!box || !body || !btns || typeof box.appendChild !== 'function') { openReview(); return; } // no tray to rise: the sheet, as before
-        if (!rawHomes) {
-          rawHomes = [];
-          [body, btns].forEach(function (n) {
-            try {
-              var mark = document.createComment('one screen: the Review list sits in the tray');
-              n.parentNode.insertBefore(mark, n);
-              box.appendChild(n);
-              rawHomes.push({ node: n, mark: mark });
-            } catch (e) { /* stays in the sheet */ }
-          });
-        }
+        if (!rawHomesIn()) { openReview(); return; } // no tray to rise: the sheet, as before
         rawUpNow = true;
+        rawPeek = false;
         tick();
         reviewOpen = true;
         verFor = null;
         el.confirm.hidden = true;
         el.panel.classList.add('sc-sg-up-raw');
         trayUp(true);
-        if (body) body.scrollTop = 0;
+        if (body && !fly) body.scrollTop = 0;
       } else {
         rawUpNow = false;
         reviewOpen = false;
         if (el.confirm) el.confirm.hidden = true;
-        if (rawHomes) {
-          rawHomes.forEach(function (h) {
-            try { if (h.mark.parentNode) { h.mark.parentNode.insertBefore(h.node, h.mark); h.mark.parentNode.removeChild(h.mark); } } catch (e) { /* stays */ }
-          });
-          rawHomes = null;
-        }
         trayUp(false);
-        el.panel.classList.remove('sc-sg-up-raw');
+        // the list stays in the tray while it settles down (it fades as it goes); flyEnd puts it back in the sheet
+        if (!fly) { rawHomesOut(); el.panel.classList.remove('sc-sg-up-raw'); }
       }
       render();
     }
-    /** The page says the tray is up or down. Up: the tray's foot stays where it is and its top rises to just under the status bar. */
+    function rectOf(n) { try { return (n && n.getBoundingClientRect && n.getBoundingClientRect()) || null; } catch (e) { return null; } }
+    function hOf(n) { var r = rectOf(n); return r ? r.height || 0 : 0; }
+    /** The page's own say on whether the camera should read (it pauses while the tray is on its way: a finger is over the camera, and a
+        slab read mid-lift would flip what the tray holds under it). */
+    function camWatch() { try { if (host && typeof host.camWatch === 'function') host.camWatch(); } catch (e) { /* read at the next change */ } }
+    /** The tray leaves its resting place (fixed, measured), drawn exactly where it is now, so nothing on screen moves at this moment.
+        A tray already on its way (settling) is caught exactly where it was last drawn. */
+    function flyBegin() {
+      var p = el.panel;
+      if (!p || !p.classList) return null;
+      if (fly) {
+        if (fly.settling) flyHalt();
+        trayTalls().forEach(function (n) { setStyle(n, { pointerEvents: '' }); }); // caught on the way down: the list is the finger's again
+        flyDraw(fly.pos);
+        return fly;
+      }
+      var upNow = p.classList.contains('sc-sg-up');
+      var vh = window.innerHeight || 0;
+      // the resting tray is measured before anything is written, so this costs one layout, not several
+      var r = rectOf(p) || { top: 0, height: 0, width: 0, left: 0, bottom: 0 };
+      var room = trayRoom;
+      if (!upNow && r.width) {
+        // below its rest the tray may show only down to whatever is under it (the switch, else the tab bar): it never covers them
+        room = 1e6;
+        ['sc-scanside', 'sc-tabbar'].some(function (id) {
+          var n = document.getElementById(id), b = n && !n.hidden ? rectOf(n) : null;
+          if (!b || !b.height || b.top < r.bottom - 1) return false;
+          room = Math.max(0, b.top - r.bottom);
+          return true;
+        });
+        setVar(p, '--sc-sg-up-l', Math.round(r.left) + 'px');
+        setVar(p, '--sc-sg-up-w', Math.round(r.width) + 'px');
+        setVar(p, '--sc-sg-up-b', Math.max(0, Math.round(vh - r.bottom)) + 'px');
+      }
+      if (!upNow && !rawUpNow && pileShownNow !== 'slabs' && rawHomesIn()) {
+        // Raw lifted by a finger from down: its list is drawn in the tray now, so it can fade in as the tray rises
+        rawPeek = true;
+        p.classList.add('sc-sg-up-raw');
+        render();
+      }
+      setStyle(p, { transition: 'none', transform: '' });
+      p.classList.add('sc-sg-fly');
+      try { if (host && host.layout && host.layout.classList) host.layout.classList.add('sc-one-fly'); } catch (e) { /* the page's sections show at rest */ }
+      var rUp = rectOf(p) || { top: 0, height: 0 };
+      var topUp = rUp.top || 0;
+      var travel;
+      if (upNow) {
+        // measured now, not remembered from the last lift: after a rotation or a resize while up, the way down is still exact
+        travel = Math.max(0, (rUp.height || 0) - (hOf(el.sum) + hOf(el.card) + hOf(trayFoot())));
+      } else {
+        travel = Math.max(0, Math.round(r.top - topUp));
+        trayRoom = room;
+        // lifted from down: the list comes in from its top, as a tap on Review shows it (and then a pull down at its top closes it)
+        trayTalls().forEach(function (n) { try { n.scrollTop = 0; } catch (e) { /* not scrollable */ } });
+        var rawBody = el.tot && el.tot.parentNode;
+        if (rawPeek && rawBody) { try { rawBody.scrollTop = 0; } catch (e) { /* not scrollable */ } }
+      }
+      fly = { travel: travel, topUp: topUp, pos: upNow ? travel : 0, room: trayRoom, settling: false, raf: 0, backup: null, to: null };
+      flyDraw(fly.pos);
+      camWatch();
+      return fly;
+    }
+    /** Draws the tray `pos` px up from down, right now (under the finger, or one frame of a settle). Everything that changes between down
+        and up follows the same progress, so it all moves together, and reverses exactly on the way down. */
+    function flyDraw(pos) {
+      if (!fly) return;
+      var T = TM();
+      fly.pos = pos;
+      var t = fly.travel, off = t - pos;
+      var pr = T ? T.progressOf(pos, t) : (pos >= t / 2 ? 1 : 0);
+      // where the tray is cut, in px up from its real bottom: at its foot between the ends. Pulled higher than up, the cut goes below its
+      // box (negative), showing its stretch strip, so the foot stays put and the tray grows. Pushed lower than down, it moves down only as
+      // far as the room above the switch, then is cut there: it tucks in at the bottom, never over the switch or the tab bar.
+      var clipB = off > t ? Math.max(t, off - (fly.room || 0)) : off;
+      var pin = Math.min(off, t); // the compact card and its foot ride at the tray's foot
+      var clip = 'inset(0px 0px ' + px1(clipB) + 'px 0px round 20px)';
+      setStyle(el.panel, { transition: 'none', transform: 'translate3d(0,' + px1(off) + 'px,0)', clipPath: clip, webkitClipPath: clip });
+      // the compact card's words are gone by about halfway; its solid card a little after (until then the list behind it stays hidden)
+      var low = op3(Math.max(0, 1 - pr * CARD_FADE));
+      var cover = op3(Math.min(1, Math.max(0, 1 - (pr - 1 / CARD_FADE) / CARD_COVER)));
+      [el.card, trayFoot()].forEach(function (n) {
+        setStyle(n, { transition: 'none', transform: 'translate3d(0,' + px1(-pin) + 'px,0)', opacity: cover });
+        setVar(n, '--sc-sg-low', low);
+      });
+      // the full list comes in as the tray clears the camera, sliding up a little into its place
+      var high = op3(Math.min(1, Math.max(0, (pr - LIST_FROM) / LIST_OVER)));
+      trayTalls().forEach(function (n) { setStyle(n, { transition: 'none', transform: 'translate3d(0,' + px1((1 - pr) * LIST_SLIDE_PX) + 'px,0)', opacity: high }); });
+      setStyle(el.dim, { transition: 'none', opacity: op3(pr * DIM_UP) });
+      [el['review-open'], el.grab].forEach(function (n) { setVar(n, '--sc-sg-p', op3(pr)); });
+    }
+    /** Stops a settle where it is (its last frame stays on screen). */
+    function flyHalt() {
+      if (!fly) return;
+      if (fly.raf && typeof window.cancelAnimationFrame === 'function') { try { window.cancelAnimationFrame(fly.raf); } catch (e) { /* gone */ } }
+      if (fly.backup) clearTimeout(fly.backup);
+      fly.raf = 0; fly.backup = null; fly.settling = false;
+    }
+    function frameNow() { try { if (window.performance && typeof window.performance.now === 'function') return window.performance.now(); } catch (e) { /* none */ } return now(); }
+    /** Lets the tray settle up or down from wherever it is, along the same path, carried on at `velocity` (px per ms, positive is up:
+        the finger's speed when it let go; 0 or none: from a standstill). A spring (TrayMotion.createSettle) drawn frame by frame, so
+        the fades, the dim and the arrow stay tied to where the tray is all the way, and a finger can catch it anywhere. */
+    function flySettle(to, velocity) {
+      if (!fly) return;
+      var T = TM();
+      flyHalt();
+      if (trayDrag && trayDrag.drag) trayDrag = null; // the tray was sent on its way while a finger held it: the finger lets go of it
+      fly.to = to;
+      // a list on its way out takes no taps (a tap meant for the camera or the card would land on a fading row)
+      trayTalls().forEach(function (n) { setStyle(n, { pointerEvents: to === 'down' ? 'none' : '' }); });
+      if (motionOff() || !T) { flyEnd(to); return; }
+      var s = T.createSettle(fly.pos, to === 'up' ? fly.travel : 0, fly.travel, velocity || 0);
+      if (s.at(0).done) { flyEnd(to); return; }
+      var f = fly, start = frameNow();
+      var frame = function (ts) {
+        if (fly !== f || !f.settling) return;
+        var r = s.at(Math.max(0, (typeof ts === 'number' ? ts : frameNow()) - start));
+        if (r.done) { flyEnd(to); return; }
+        flyDraw(r.pos);
+        f.raf = window.requestAnimationFrame(frame);
+      };
+      f.settling = true;
+      f.raf = window.requestAnimationFrame(frame);
+      // no frames while the app is in the background: it still comes to rest
+      f.backup = setTimeout(function () { if (fly === f && f.settling) flyEnd(to); }, T.SETTLE_LIMIT_MS + 200);
+    }
+    /** The tray at rest again: its own classes take over, every inline style the flight set goes. */
+    function flyEnd(to) {
+      var f = fly;
+      if (f) flyHalt();
+      fly = null;
+      var p = el.panel;
+      if (!p) return;
+      var clear = { transition: '', transform: '', opacity: '', pointerEvents: '' };
+      setStyle(p, { transition: '', transform: '', clipPath: '', webkitClipPath: '' });
+      [el.card, trayFoot()].concat(trayTalls()).forEach(function (n) { setStyle(n, clear); setVar(n, '--sc-sg-low', ''); });
+      [el['review-open'], el.grab].forEach(function (n) { setVar(n, '--sc-sg-p', ''); });
+      // the camera stays dimmed behind a tray resting up (the list is in front), and clears when it is down
+      setStyle(el.dim, { transition: '', opacity: to === 'up' ? String(DIM_UP) : '' });
+      p.classList.remove('sc-sg-fly');
+      try { if (host && host.layout && host.layout.classList) host.layout.classList.remove('sc-one-fly'); } catch (e) { /* nothing to undo */ }
+      camWatch();
+      if (to === 'up') {
+        p.classList.add('sc-sg-up');
+        if (rawPeek && !rawUpNow) {
+          // Raw's list was shown while a finger lifted the tray, but it went up as Slab's (in Auto, a slab read mid-lift): Raw's list goes
+          // back to its sheet, so the slab list is what shows
+          rawPeek = false;
+          rawHomesOut();
+          p.classList.remove('sc-sg-up-raw');
+          render();
+        }
+        return;
+      }
+      p.classList.remove('sc-sg-up');
+      if (!rawUpNow) {
+        var peeked = rawPeek;
+        rawPeek = false;
+        if (rawHomes) rawHomesOut();
+        p.classList.remove('sc-sg-up-raw');
+        if (peeked) render();
+      }
+      // a resize while it was on its way (the keyboard, Android's bar, a rotation) was not fitted then: fitted now it rests
+      fitOneIfMoved();
+    }
+    /** Stops any flight at once, at the state the tray is in (the screen going away). */
+    function flyStop() { trayDrag = null; listTouch = null; if (fly) flyEnd(trayUpNow || rawUpNow ? 'up' : 'down'); }
+    /** The page says the tray is up or down. Up: the tray's foot stays where it is and its top rises to just under the status bar, from
+        wherever it is now (resting, under a finger, or on its way). */
     function trayUp(up) {
       up = !!up;
       if (up === trayUpNow || !el.panel) return;
       trayUpNow = up;
       var p = el.panel;
-      if (up) {
-        var r = p.getBoundingClientRect();
-        var vh = window.innerHeight || 0;
-        if (p.style && typeof p.style.setProperty === 'function' && r.width) {
-          p.style.setProperty('--sc-sg-up-l', Math.round(r.left) + 'px');
-          p.style.setProperty('--sc-sg-up-w', Math.round(r.width) + 'px');
-          p.style.setProperty('--sc-sg-up-b', Math.max(0, Math.round(vh - r.bottom)) + 'px');
-          if (!reduceMotion()) p.style.top = Math.round(r.top) + 'px'; // it starts where it is and slides up (the class's top)
-        }
-        p.classList.add('sc-sg-up');
-        if (p.style && p.style.top) { void p.offsetHeight; p.style.top = ''; }
-        if (el.tall) el.tall.scrollTop = 0;
-      } else {
-        p.classList.remove('sc-sg-up');
-        if (p.style) p.style.top = '';
+      var v = flyVel;
+      flyVel = null;
+      var fresh = !fly;
+      if (up || p.classList.contains('sc-sg-up') || fly) {
+        if (flyBegin()) flySettle(up ? 'up' : 'down', v || 0);
+        else if (up) p.classList.add('sc-sg-up');
+        else p.classList.remove('sc-sg-up');
       }
+      if (up && fresh && el.tall) el.tall.scrollTop = 0;
       if (pileShownNow === 'slabs') renderSlabs();
       else render(); // Raw: Review N / Done and its arrow follow at once (Android QA 11/27: a flip left "Review 1" with the down arrow)
+    }
+    // ── a finger on the tray: the handle, the header, or (tray up) the list pulled down from its top ──
+    function trayDragMove(y) {
+      var d = trayDrag;
+      var T = TM();
+      if (!d || !T || !on) return; // the screen went with a finger still down: nothing moves on a hidden pane
+      if (!d.drag) {
+        if (Math.abs(y - d.y) < 2) return; // not moving yet: still a tap
+        if (!trayCanRise() && !(trayUpNow || rawUpNow)) return;
+        var f = flyBegin();
+        if (!f) return;
+        d.drag = T.createDrag(f.pos, f.travel, d.y, d.t);
+      }
+      flyDraw(d.drag.move(y, now()));
+    }
+    function trayDragEnd(y) {
+      var d = trayDrag;
+      trayDrag = null;
+      if (!d || !one() || !on) { if (fly && !fly.settling) flySettle(trayUpNow || rawUpNow ? 'up' : 'down'); return; }
+      var T = TM();
+      var dy = y - d.y;
+      if (!T) { // an old page with no motion helper: the old switch
+        if (dy < -TRAY_PULL_PX) pullUp();
+        else if (dy > TRAY_PULL_PX) pullDown();
+        else if (d.grab && Math.abs(dy) < 10) { if (trayUpNow) pullDown(); else pullUp(); }
+        return;
+      }
+      if (!d.drag && Math.abs(dy) >= T.TAP_PX && (trayCanRise() || trayUpNow || rawUpNow)) {
+        var f = flyBegin(); // a jump with no move seen (one frame): it still travels from where it was
+        if (f) d.drag = T.createDrag(f.pos, f.travel, d.y, d.t);
+      }
+      var res = d.drag ? d.drag.release(y, now()) : { outcome: 'tap' };
+      var upNow = trayUpNow || rawUpNow;
+      var to;
+      if (res.outcome === 'tap') {
+        if (!d.grab) { if (fly && !fly.settling) flySettle(upNow ? 'up' : 'down'); return; } // a tap on the header's words is not a toggle
+        to = upNow ? 'down' : 'up';
+      } else {
+        to = res.to;
+        flyVel = res.velocity; // the settle carries on at the finger's speed
+      }
+      if (to === 'up' && !upNow) pullUp();
+      else if (to === 'down' && upNow) pullDown();
+      flyVel = null;
+      // nothing changed (it springs back where it was), or the pull was refused: it settles to the state the tray is in
+      if (fly && !fly.settling) flySettle(trayUpNow || rawUpNow ? 'up' : 'down', res.outcome === 'tap' ? 0 : res.velocity);
     }
     /** The page's pile changed (a slab added, priced, removed). */
     function slabsChanged() {
@@ -21513,21 +22154,113 @@ window.SinglesPrice = {
     function closeVer(quiet) {
       if (!rawUpNow) { closeSheets(quiet); return; }
       verFor = null;
-      if (el.ver) el.ver.hidden = true;
-      if (el.shade) el.shade.hidden = true;
+      sheetVis(el.ver, false);
+      sheetVis(el.shade, false);
       if (!quiet) render();
     }
     function closeSheets(quiet) {
       closeZoom();
       var was = reviewOpen || !!verFor;
-      if (rawUpNow) { verFor = null; if (el.ver) el.ver.hidden = true; if (el.shade) el.shade.hidden = true; rawTray(false); return; }
+      if (rawUpNow) { verFor = null; sheetVis(el.ver, false); sheetVis(el.shade, false); rawTray(false); return; }
       reviewOpen = false;
       verFor = null;
-      if (el.review) el.review.hidden = true;
-      if (el.ver) el.ver.hidden = true;
-      if (el.shade) el.shade.hidden = true;
+      sheetVis(el.review, false);
+      sheetVis(el.ver, false);
+      sheetVis(el.shade, false);
       if (el.confirm) el.confirm.hidden = true;
       if (was && !quiet) render();
+    }
+    // ── the sheets (Review, Select version): up from the bottom edge, back down to it, and a drag down on the title row follows the
+    // finger (the same feel as the tray: TrayMotion). Only the picture moves; which sheet is open (reviewOpen, verFor) changes as before. ──
+    var sheetLeaveMs = null, sheetDrag = null, SHEET_OVER_PX = 12;
+    function sheetEase() { var T = TM(); return T ? T.EASE : 'ease-out'; }
+    /** Shows or hides a sheet or the shade. Hiding slides the sheet down (the shade fades) from wherever it is, then hides it. */
+    function sheetVis(n, want) {
+      if (!n) return;
+      if (want) {
+        if (n._sgLeave) { clearTimeout(n._sgLeave); n._sgLeave = null; setStyle(n, { transition: '', transform: '', opacity: '', animation: '', pointerEvents: '' }); }
+        if (n.hidden) n.hidden = false; // its CSS entry (up from the bottom / fade in) runs as it appears
+        return;
+      }
+      if (n.hidden || n._sgLeave) return;
+      if (motionOff()) { n.hidden = true; setStyle(n, { transition: '', transform: '', opacity: '', animation: '', pointerEvents: '' }); return; }
+      var shade = n === el.shade;
+      setStyle(n, { pointerEvents: 'none' }); // on its way out it takes no taps: a quick tap on what is behind it lands there
+      var ms = sheetLeaveMs != null && sheetLeaveMs > 0 ? sheetLeaveMs : shade ? 220 : 260;
+      setStyle(n, { animation: 'none' }); // an entry still running lets go, so the way out starts from what is on screen
+      try { void n.offsetHeight; } catch (e) { /* drawn already */ }
+      if (shade) setStyle(n, { transition: 'opacity ' + ms + 'ms ' + sheetEase(), opacity: '0' });
+      else setStyle(n, { transition: 'transform ' + ms + 'ms ' + sheetEase(), transform: 'translateY(calc(100% + 24px))' });
+      n._sgLeave = setTimeout(function () {
+        n._sgLeave = null;
+        n.hidden = true;
+        setStyle(n, { transition: '', transform: '', opacity: '', animation: '', pointerEvents: '' });
+      }, ms + 30);
+    }
+    /** Every sheet that is on its way out is hidden now (the screen is going). */
+    function sheetsStop() {
+      [el.review, el.ver, el.shade].forEach(function (n) {
+        if (!n || !n._sgLeave) return;
+        clearTimeout(n._sgLeave);
+        n._sgLeave = null;
+        n.hidden = true;
+        setStyle(n, { transition: '', transform: '', opacity: '', animation: '', pointerEvents: '' });
+      });
+      sheetDrag = null;
+    }
+    function sheetDragStart(ev, sheet) {
+      var T = TM();
+      if (!T || !sheet || sheet.hidden || sheet._sgLeave || sheetDrag || trayDrag) return;
+      if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button > 0)) return;
+      if (ev.target && ev.target.closest && ev.target.closest('button, input, a')) return; // its close button stays a button
+      var h = 0;
+      try { h = sheet.getBoundingClientRect().height || 0; } catch (e) { h = 0; }
+      if (!h) return;
+      // grabbed while it is still coming up (its entry): the drag starts where it is on screen, so it never jumps open under the finger
+      var off = 0;
+      try {
+        var tf = getComputedStyle(sheet).transform;
+        var M = window.DOMMatrix || window.WebKitCSSMatrix;
+        if (tf && tf !== 'none' && M) off = Math.max(0, Math.min(h, new M(tf).m42 || 0));
+      } catch (e) { off = 0; }
+      // past its top it gives only a little (SHEET_OVER_PX), so its bottom edge never lifts off the bottom of the screen
+      sheetDrag = { sheet: sheet, h: h, id: ev.pointerId, drag: T.createDrag(h - off, h, ev.clientY, now(), { over: SHEET_OVER_PX }) };
+      if (off > 0.5) sheetDrawAt(sheetDrag, h - off, 0);
+    }
+    function sheetDrawAt(d, pos, ms) {
+      var T = TM();
+      var tr = ms > 0 ? 'transform ' + ms + 'ms ' + sheetEase() : 'none';
+      setStyle(d.sheet, { animation: 'none', transition: tr, transform: 'translateY(' + px1(d.h - pos) + 'px)' });
+      if (el.shade && !el.shade.hidden && !el.shade._sgLeave) {
+        setStyle(el.shade, { animation: 'none', transition: ms > 0 ? 'opacity ' + ms + 'ms ' + sheetEase() : 'none', opacity: op3(T ? T.progressOf(pos, d.h) : 1) });
+      }
+    }
+    function sheetDragMove(ev) {
+      var d = sheetDrag;
+      if (!d || (d.id != null && ev.pointerId != null && ev.pointerId !== d.id)) return;
+      sheetDrawAt(d, d.drag.move(ev.clientY, now()), 0);
+    }
+    function sheetDragEnd(ev, cancelled) {
+      var d = sheetDrag;
+      if (!d || (d.id != null && ev && ev.pointerId != null && ev.pointerId !== d.id)) return;
+      sheetDrag = null;
+      var r = cancelled ? { outcome: 'settle', to: 'up', ms: 0, pos: d.drag.pos() } : d.drag.release(ev.clientY, now());
+      if (r.outcome === 'settle' && r.to === 'down') {
+        sheetLeaveMs = r.ms;
+        if (d.sheet === el.ver) closeVer(); else closeSheets();
+        sheetLeaveMs = null;
+        return;
+      }
+      // stays open: back up to its place along the same path, then its own styles again
+      var ms = motionOff() ? 0 : TM().settleMs(d.drag.pos(), d.h, d.h, 0);
+      if (!(ms > 0)) { setStyle(d.sheet, { transition: '', transform: '', animation: '' }); if (el.shade) setStyle(el.shade, { transition: '', opacity: '', animation: '' }); return; }
+      sheetDrawAt(d, d.h, ms);
+      var sheet = d.sheet;
+      setTimeout(function () {
+        if (sheetDrag || sheet._sgLeave) return;
+        setStyle(sheet, { transition: '', transform: '' });
+        if (el.shade && !el.shade._sgLeave) setStyle(el.shade, { transition: '', opacity: '' });
+      }, ms + 30);
     }
     function versionClick(ev) {
       var z = ev.target && ev.target.closest ? ev.target.closest('[data-zoom]') : null;
@@ -21930,7 +22663,8 @@ window.SinglesPrice = {
       fitOne();
     }
     function fitOne() {
-      if (!on || !one() || !el.root || !el.root.style || typeof el.root.style.setProperty !== 'function' || trayUpNow) return;
+      if (!on || !one() || !el.root || !el.root.style || typeof el.root.style.setProperty !== 'function') return;
+      if (trayUpNow || fly) { oneFitKey = ''; return; } // a tray up or on its way is not where it rests: fitted again once it is down (flyEnd)
       var vh = window.innerHeight || 0;
       var doc = document.scrollingElement || document.documentElement;
       if (!vh || !doc || !el.panel || typeof el.panel.getBoundingClientRect !== 'function') return;
@@ -22496,9 +23230,9 @@ window.SinglesPrice = {
 
     /** Review N: the whole list with its totals (market, we pay), every card on it (tap one to open it on the panel). */
     function renderReview(lines, priced, slides) {
-      el.review.hidden = !reviewOpen || rawUpNow; // Raw pulled up: the list is in the tray, the sheet stays shut
-      el.shade.hidden = !((reviewOpen && !rawUpNow) || verFor);
-      if (!reviewOpen) return;
+      sheetVis(el.review, reviewOpen && !rawUpNow); // Raw pulled up: the list is in the tray, the sheet stays shut
+      sheetVis(el.shade, (reviewOpen && !rawUpNow) || !!verFor);
+      if (!reviewOpen && !rawPeek) return; // rawPeek: a finger is lifting Raw's tray, its list shows as it rises
       var byKey = {};
       if (priced) priced.rows.forEach(function (r) { byKey[r.key] = r; });
       var keys = {};
@@ -22515,13 +23249,18 @@ window.SinglesPrice = {
       if (t && t.cards) { var tv = flow.totalsView(t); notes.push('<p>' + escHtml(flow.plural(count, 'card') + ' · ' + tv.rate) + '</p>'); if (tv.bigLot) notes.push('<p class="sc-sg-warn">' + escHtml(tv.bigLot) + '</p>'); }
       if (h.words) notes.push('<p class="sc-sg-warn">' + escHtml(h.words + (h.pick ? '. Copying the list waits until every card has a version.' : '.')) + '</p>');
       el.totals.innerHTML = notes.join('');
+      // a row new to the list slides in (only when the list grew: a photo's loading row turning into its card is the same row)
+      var seenRows = reviewSeen, grew = !!seenRows && slides.length > Object.keys(seenRows).length && !motionOff();
+      reviewSeen = {};
+      slides.forEach(function (s) { reviewSeen[s.id] = true; });
+      var arriveRow = function (s) { return grew && !seenRows[s.id] ? ' sc-sg-arrive' : ''; };
       el.rows.innerHTML = slides.map(function (s) {
         if (s.kind === 'line') {
           var l = pile.get(s.key);
           if (!l) return '';
           var lp = flow.linePay(byKey[l.key]);
           var cls = lp.pick ? ' sc-sg-chk' : lp.buying ? '' : ' sc-sg-no';
-          return '<div class="sc-sg-row' + (s.amber ? ' sc-sg-amber' : '') + '" data-key="' + escHtml(l.key) + '">' +
+          return '<div class="sc-sg-row' + (s.amber ? ' sc-sg-amber' : '') + arriveRow(s) + '" data-key="' + escHtml(l.key) + '">' +
             '<div class="sc-sg-row-del" aria-hidden="true">Remove</div>' +
             '<div class="sc-sg-row-in" data-open="' + escHtml(s.id) + '">' + ownHtml('l:' + l.key) + pic(l.productId, 'sc-sg-thumb', '') +
               '<div class="sc-sg-row-words"><div class="sc-sg-row-name">' + langTagHtml(l) + escHtml(motion.displayName(l.name, l.num)) + '</div>' +
@@ -22535,7 +23274,7 @@ window.SinglesPrice = {
         if (s.kind === 'loading') {
           // a photo still being matched: its thumbnail and a small spinner, nothing else
           var w = loadingOf(s.wid);
-          return !w ? '' : '<div class="sc-sg-row" data-loading="' + escHtml(s.id) + '"><div class="sc-sg-row-in">' +
+          return !w ? '' : '<div class="sc-sg-row' + arriveRow(s) + '" data-loading="' + escHtml(s.id) + '"><div class="sc-sg-row-in">' +
             (w.photo ? '<img class="sc-sg-thumb" src="data:image/jpeg;base64,' + escHtml(w.photo) + '" alt="The photo">' : '<span class="sc-sg-thumb"></span>') +
             '<div class="sc-sg-row-words"></div>' +
             '<div class="sc-sg-row-right sc-sg-row-load" role="status" aria-label="Finding the card"><span class="sc-sg-load-spin" aria-hidden="true"></span></div>' +
@@ -22546,7 +23285,7 @@ window.SinglesPrice = {
         var c = item.kind === 'match' ? (flipOf(item).list[flipOf(item).f.at] || {}) : null;
         var decidedRow = flow.isDecidedOff(item); // "Not buying (Japanese)": no action, no amber
         // swipe left takes a To check card off too (the same as its X on the panel; Undo puts it back)
-        return '<div class="sc-sg-row' + (decidedRow ? '' : ' sc-sg-amber') + '" data-sid="' + escHtml(s.id) + '">' +
+        return '<div class="sc-sg-row' + (decidedRow ? '' : ' sc-sg-amber') + arriveRow(s) + '" data-sid="' + escHtml(s.id) + '">' +
           '<div class="sc-sg-row-del" aria-hidden="true">Remove</div>' +
           '<div class="sc-sg-row-in" data-open="' + escHtml(s.id) + '">' +
             ownHtml('q:' + item.id) + (c && c.productId ? pic(c.productId, 'sc-sg-thumb', '') : '<span class="sc-sg-thumb"></span>') +
@@ -22562,11 +23301,11 @@ window.SinglesPrice = {
 
     /** Select version: each printing (of each look-alike, on an unsure card) with what we pay for it, priced inside the list. */
     function renderVersions(lines) {
-      el.ver.hidden = !verFor;
-      el.shade.hidden = !((reviewOpen && !rawUpNow) || verFor); // Raw pulled up: no shade over the tray and the switch
+      sheetVis(el.ver, !!verFor);
+      sheetVis(el.shade, (reviewOpen && !rawUpNow) || !!verFor); // Raw pulled up: no shade over the tray and the switch
       if (!verFor) return;
       var g = versionGroups(verFor);
-      if (!g) { verFor = null; closeZoom(); el.ver.hidden = true; return; }
+      if (!g) { verFor = null; closeZoom(); sheetVis(el.ver, false); return; }
       var groups = g.groups, o = g.o, current = g.current;
       el.vers.innerHTML = (groups.map(function (card) {
         // an "Assumed no stamp" line: the line's own card says No stamp, its stamped products say It is stamped
@@ -32638,8 +33377,9 @@ var CompsPane = (function () {
     /** Nothing is taken while a sheet is open over the camera (Settings, Rates, Edit card) or the camera view is scrolled off screen. */
     function camPaused() {
       if (!camOnScreen || !!(document.querySelector && document.querySelector('dialog[open]'))) return true;
-      // one screen: nothing is taken while the slab list is pulled up, or a sheet / the type box is open on the screen
-      return oneCamHere() && (dom.layout.classList.contains('sc-one-up') || !!SinglesPane.busy());
+      // one screen: nothing is taken while the slab list is pulled up, or on its way up or down (sc-one-fly: a finger is over the camera,
+      // and a slab read mid-lift would change what the tray holds under it), or a sheet / the type box is open on the screen
+      return oneCamHere() && (dom.layout.classList.contains('sc-one-up') || dom.layout.classList.contains('sc-one-fly') || !!SinglesPane.busy());
     }
     /** Pause (or not) and read slowly (or at the mode's rate) to match where the camera view is. */
     function applyCamWatch() {
@@ -33639,6 +34379,8 @@ var CompsPane = (function () {
       inApp: function () { return bridge.isAvailable(); },
       isSourcer: function () { return isSourcer(); }, // YOUR OFFER for a sourcer, WE PAY for an owner (as on Slabs)
       changed: function () { renderTabs(); },
+      /** The tray started or stopped moving: the camera pauses while it moves (camPaused) and carries on when it rests. */
+      camWatch: function () { applyCamWatch(); },
       slabCamerasOff: function () {
         closeCamera();
         if (nativeScannerOpen) { bridge.closeScanner(); setNativeCamera(false); }
