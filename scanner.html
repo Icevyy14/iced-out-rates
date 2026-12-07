@@ -16301,6 +16301,40 @@ function releaseDate(publishedOn) {
   return m ? m[1] + '-' + m[2] + '-' + m[3] : '';
 }
 
+// A catalog row with a card number and a rarity but no Card Type, HP or Stage (World Championship deck trainers, Prize Pack and
+// League cards, the Aquapolis cubes, most Japanese trainers) is kind 'other' in the price book. Dropping it rejected real Trainer
+// cards the sheet takes. It is a Trainer (or an Energy) the catalog forgot to label.
+const plainName = s => String(s == null ? '' : s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+// The Pokemon a catalog name stands for: "Rapidash - 022/195" -> "rapidash", "Charizard ex" -> "charizard".
+const baseName = n => plainName(String(n == null ? '' : n).replace(/\s*[-(\[].*$/, '')).replace(/ (ex|gx|v|vmax|vstar|vunion|break|lv x|star|prime|legend)$/, '');
+
+/**
+ * Settles every 'other' product that is a numbered, rarity-bearing card, in place: a name the book already knows as a Pokemon
+ * stays a Pokemon (a deck-exclusive reprint that has no HP), a name ending in "Energy" is an Energy, anything else is a Trainer.
+ * Code cards (rarity "Code Card"), tokens and sealed product (no number) stay 'other'. Idempotent; returns how many changed.
+ */
+function reclassifyOther(products) {
+  if (!products || typeof products !== 'object') return 0;
+  const entries = Object.values(products).filter(p => p && typeof p === 'object');
+  let pokemon = null;
+  let changed = 0;
+  for (const p of entries) {
+    if (p.kind !== 'other' || !p.num || !p.rarity) continue;
+    if (/code card/i.test(String(p.rarity)) || /code card|token/i.test(String(p.name || ''))) continue;
+    if (!pokemon) { // a name two or more Pokemon carry is a Pokemon; one lone row is more likely a mislabelled trainer
+      const seen = new Map();
+      for (const q of entries) if (q.kind === 'pokemon') seen.set(baseName(q.name), (seen.get(baseName(q.name)) || 0) + 1);
+      pokemon = new Set([...seen].filter(([, n]) => n >= 2).map(([k]) => k));
+    }
+    if (/\benergy$/.test(plainName(String(p.name || '').replace(/\s*[-(\[].*$/, '')))) p.kind = 'energy'; // "Basic Darkness Energy", not "Energy Retrieval" or "...Energy Capsule"
+    else if (pokemon.has(baseName(p.name))) p.kind = 'pokemon';
+    else p.kind = 'trainer';
+    changed++;
+  }
+  return changed;
+}
+
 /**
  * book = the parsed pricebook.json ({ build, syncedAt, groups, products, prices }).
  * opts.lang = 'en' (default) or 'ja': which language's cards go in.
@@ -16331,7 +16365,13 @@ function buildScanBook(book, opts) {
     return at.get(value);
   };
 
-  const singles = Object.entries(book.products)
+  let products = book.products;
+  if (kinds.includes('trainer')) {
+    products = {};
+    for (const id of Object.keys(book.products)) products[id] = book.products[id] && typeof book.products[id] === 'object' ? { ...book.products[id] } : book.products[id];
+    reclassifyOther(products); // on a copy: the caller's price book is never touched
+  }
+  const singles = Object.entries(products)
     .map(([id, p]) => ({ id: Number(id), p }))
     .filter(({ id, p }) => Number.isInteger(id) && p && kinds.includes(p.kind) && groups[p.g] && langOf(p) === lang);
 
@@ -16386,6 +16426,7 @@ window.SinglesScanBook = {
   SCAN_KINDS: SCAN_KINDS,
   buildScanBook: buildScanBook,
   releaseDate: releaseDate,
+  reclassifyOther: reclassifyOther,
 };
 })();
 
