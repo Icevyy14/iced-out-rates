@@ -6492,7 +6492,12 @@ function isUnofficialPokemon(slab) {
   const names = [slab.title].concat(Array.isArray(slab.titles) ? slab.titles : []);
   return names.some(n => {
     const t = plainWords(n);
-    return !!t && (' ' + t + ' ').includes(' pokemon ') && UNOFFICIAL_BRANDS.some(b => (' ' + t + ' ').includes(' ' + b + ' '));
+    if (!t) return false;
+    const w = ' ' + t + ' ';
+    if (w.includes(' pokemon ') && UNOFFICIAL_BRANDS.some(b => w.includes(' ' + b + ' '))) return true;
+    // Triumph's own title often drops the brand and the game ("1997 Japanese Kingler #99 Blue Back"): the Topsun card backs are the tell, in the 1990s only
+    const yr = /^([0-9]{4}) /.exec(t);
+    return !!yr && Number(yr[1]) <= 1999 && (w.includes(' blue back ') || w.includes(' green back '));
   });
 }
 function isLegendaryTitle(title, year, settings, lenient) {
