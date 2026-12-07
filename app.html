@@ -3975,6 +3975,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   /* "Assumed Reverse Holo, tap to change": a quiet tag, not a button bar (the printing was chosen for you; tap it to change) */
   #tab-scanner .sc-sg-assumed{display:block;max-width:100%;margin:2px 0 0;padding:2px 0;border:0;background:none;font:inherit;font-size:12px;font-weight:600;line-height:1.3;text-align:left;color:var(--c-dim, var(--sc-muted));text-decoration:underline dotted;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;}
   #tab-scanner .sc-sg-meta{margin-top:2px;font-size:12px;font-weight:600;line-height:1.3;color:var(--c-dim, var(--sc-muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  #tab-scanner .sc-sg-v2{display:none;} /* UX v2's one-percent line (scanner/ux2.js shows it and hides the meta line) */
   /* an unsure card's hint: one line on the compact panel so condition / qty / Comps stay in view; a tap shows it whole */
   #tab-scanner .sc-sg-hint-line{margin-top:3px;font-size:12px;font-weight:600;line-height:1.3;color:var(--c-dim, var(--sc-muted));
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;}
@@ -5822,7 +5823,10 @@ const MIN_NAMED_PSA_DIGITS = 4;
 /** The fewest significant digits a short scan not in the printed 8-digit form may have (an old label's 5-digit
     side number is not a cert). */
 const MIN_SCANNED_PSA_DIGITS = 6;
-const PART_READ = 'Only part of that barcode was read. Hold steady and scan it again, or type PSA and the number.';
+/** Barcode types (formatKey spelling) that are box/product codes, never a slab label. */
+const PRODUCT_BARCODE_TYPES = ['ean13', 'ean8', 'upca', 'upce', 'eanupc'];
+const NOT_A_SLAB_BARCODE = 'That is a store barcode, not a slab cert. Scan the barcode on the slab label.';
+const PART_READ ='Only part of that barcode was read. Hold steady and scan it again, or type PSA and the number.';
 const TOO_SHORT_TYPED = 'That number is too short to be a cert. Type an old PSA cert as printed, 8 digits with its zeros, or put PSA in front.';
 const TOO_SHORT_PSA = 'That number is too short to be a PSA cert (is it a grade?). Type an old cert as printed, 8 digits with its zeros.';
 
@@ -5926,6 +5930,13 @@ function parseOneCert(raw, opts) {
 
   const key = certKey(digits);
   if (/^0+$/.test(digits)) return { ok: false, why: 'That number is all zeros, not a cert.' };
+  // A store barcode is never a slab. By the camera only (typed text keeps its old reading): a UPC/EAN read in its own type,
+  // 11 or 12 digits (no PSA cert is that long and no CGC cert is either: 7-9 and 10 or 13), or an ISBN-shaped 13.
+  if (scan && !link) {
+    if (PRODUCT_BARCODE_TYPES.includes(format) || digits.length === 11 || digits.length === 12 || (digits.length === 13 && /^97[89]/.test(digits))) {
+      return { ok: false, why: NOT_A_SLAB_BARCODE };
+    }
+  }
   if (named && !bought.includes(named)) {
     return { ok: false, grader: named, cert: digits, why: named.toUpperCase() + ' is not a grader we buy.' };
   }
@@ -10358,13 +10369,13 @@ function interpretRow(row, t, { staleMs, pendingMs, failedRetryMs } = {}) {
 // ages, for ALL pending cards together: one shared poller (createAvgPoller below) sends one batched
 // GET per tick (cert_key=in.(...), chunked at POLL_BATCH_SIZE), never one timer and one GET per card.
 // The cadence follows the YOUNGEST pending request, so a fresh scan always gets the fast one:
-//   younger than 60 s: every 1.5 s     60 s to 3 min: every 3 s     older than that: every 10 s
+//   younger than 60 s: every 1 s       60 s to 3 min: every 3 s     older than that: every 10 s
 // and it keeps going for as long as the bot itself would still treat the request as live
 // (DEFAULT_PENDING_TIMEOUT_MS, 10 minutes). A failed read (no signal, HTTP error, or no answer within
 // REQUEST_TIMEOUT_MS) waits 5 s before the next tick and goes back to the schedule after the first
 // successful batched read (a card's own ask succeeding does not count). A hidden page does not poll.
 const POLL_TIERS = [
-  { untilMs: 60 * 1000, everyMs: 1500 },
+  { untilMs: 60 * 1000, everyMs: 1000 },
   { untilMs: 3 * 60 * 1000, everyMs: 3000 },
   { untilMs: Infinity, everyMs: 10 * 1000 },
 ];
@@ -10377,6 +10388,8 @@ const POLL_RESUME_GAP_MS = 1000;
 // (a tick keeps its place until its request ends), and every pending card would wait on it forever.
 const REQUEST_TIMEOUT_MS = 15 * 1000;
 const REQUEST_TIMEOUT_REASON = 'request timed out';
+// A prefetch() that found (or made) a card's request pending this recently stands in for the watch's own first ask.
+const PREFETCH_FRESH_MS = 15 * 1000;
 // After a session refresh fails (a dead refresh token, say), do not try another for this long.
 const REFRESH_RETRY_MS = 60 * 1000;
 // A card past its pending window gets one last look. If that look itself FAILS (the phone just woke and its
@@ -10454,6 +10467,8 @@ function createAvgPoller(options) {
   let refreshing = null; // the one session refresh in flight, shared by everyone who needs it
   let refreshFailedAt = -Infinity; // when a refresh last failed: no new one for REFRESH_RETRY_MS
   const inflight = new Set(); // a cancel() for each request in flight, so stopAll() can cut them loose
+  const prefetching = new Map(); // id -> the promise of a prefetch() ask still in flight
+  const queuedAt = new Map(); // id -> when a prefetch() last saw (or made) the card's request pending: the watch's first ask can skip its own read
 
   const isHidden = () => !!(doc && doc.hidden);
 
@@ -10856,6 +10871,57 @@ function createAvgPoller(options) {
     if (!waitingList().length) disarm();
   }
 
+  /**
+   * prefetch({ cert, grader }): starts a card's first ask (GET the row, INSERT it when new, re-ask it when
+   * expired: exactly askFull) WITHOUT a watcher, so the request is queued while the page is still busy with
+   * the Triumph lookup. The later watch() of the same card waits for this ask when it is still in flight (so
+   * the row is never inserted twice) and otherwise finds the row it left and just picks it up. Nothing is
+   * reported and nothing is kept: a failed, cut-off or ignored prefetch changes nothing, the watch asks
+   * again as it always did. One ask at a time per card; a grader with no average and a cert with no digits
+   * ask nothing. Resolves true when the ask itself ended without an error (tests wait on it), never rejects.
+   */
+  function prefetch(card) {
+    const c = card || {};
+    const key = certKeyOf(c.cert);
+    const grader = avgGraderOf(c.grader);
+    if (destroyed || !key || AVG_GRADERS.indexOf(grader) < 0) return Promise.resolve(false);
+    const id = `${grader}|${key}`;
+    const running = prefetching.get(id);
+    if (running) return running;
+    const p = askFull({ cert: String(c.cert), grader, key, refreshed: false })
+      .then(
+        (st) => {
+          if (st.status === 'pending') queuedAt.set(id, getNow());
+          return st.status !== 'error';
+        },
+        () => false
+      )
+      .then((ok) => {
+        if (prefetching.get(id) === p) prefetching.delete(id);
+        return ok;
+      });
+    prefetching.set(id, p);
+    return p;
+  }
+
+  /**
+   * The watch's first ask. When a prefetch left this card's request pending a moment ago (PREFETCH_FRESH_MS),
+   * that read IS the first ask: the card joins the batch as pending at once, and its first tick reads the row
+   * (a row that never landed, or has aged out, is asked for again there, once, as for any card). Otherwise the
+   * ordinary first ask.
+   */
+  function startWatch(entry) {
+    if (entry.stopped) return;
+    const at = queuedAt.get(entry.id);
+    queuedAt.delete(entry.id);
+    if (at !== undefined && getNow() - at >= 0 && getNow() - at < PREFETCH_FRESH_MS) {
+      settle(entry, { status: 'pending' });
+      if (entry.waiting && !entry.stopped) nudge();
+      return;
+    }
+    firstAsk(entry);
+  }
+
   function watch(card, onState) {
     const c = card || {};
     const key = certKeyOf(c.cert);
@@ -10884,7 +10950,9 @@ function createAvgPoller(options) {
       Promise.resolve().then(() => finish(entry, { status: 'error', reason: noAsk }));
       return handle;
     }
-    firstAsk(entry);
+    const early = prefetching.get(entry.id);
+    if (early) early.then(() => startWatch(entry));
+    else startWatch(entry);
     return handle;
   }
 
@@ -10907,7 +10975,7 @@ function createAvgPoller(options) {
     if (doc && typeof doc.removeEventListener === 'function') doc.removeEventListener('visibilitychange', onVisibility);
   }
 
-  return { watch, stopAll, destroy, size: () => waitingList().length };
+  return { watch, prefetch, stopAll, destroy, size: () => waitingList().length };
 }
 
 window.AvgClient = {
@@ -12418,6 +12486,8 @@ var BEFORE_OWNER_RE = /^(?:TEAM|PROFESSOR|CAPTAIN|LIEUTENANT|(?:LT|MR|MRS|MS|DR|
 var LANG_WORD_RE = /^(?:JAPANESE|KOREAN|CHINESE|ENGLISH)$/i;
 // What a mixed-case title can have after its number that is only a level or a print, never the card ("... Lt. Surge's Pikachu #25 LV.10").
 var TAG_ONLY_RE = /^(?:LV\.?\s?\d+|LV\.?\s?X|1st\s+Ed(?:ition|\.)?|Holo|Reverse\s+Holo|Shadowless|Unlimited)$/i;
+// A set that starts with a Pokemon era's name ("Sword & Shield Crown Zenith", "SUN & MOON", "Scarlet & Violet 151"): that text is a set, not a card.
+var ERA_SET_RE = /^(?:Sword\s*(?:&|and)\s*Shield|Sun\s*(?:&|and)\s*Moon|Scarlet\s*(?:&|and)\s*Violet|Black\s*(?:&|and)\s*White)\b/i;
 // What stays in capitals when a shouting title is put in title case.
 var KEEP_CAPS = {};
 ('EX GX V VMAX VSTAR VUNION SIR SAR UR AR SR HR RR CHR CSR SSR TAG DX FA EN ENG JP JPN KOR CHN SVP SWSH SV SM XY BW DP HGSS PCG TCG CCG ' +
@@ -12482,6 +12552,9 @@ function shortCard(title) {
   if (y) { year = y[1]; rest = before.slice(y[0].length); }
   rest = rest.replace(BRAND_FIRST_RE, '').trim();
   var shouting = isShouting(rest + ' ' + after);
+  // An era's own name ("SWORD & SHIELD", "SUN & MOON") before the number is the SET, never the card, even in capitals: the
+  // card follows the number ("2020 POKEMON SWORD & SHIELD #SWSH050 CHARIZARD V"), the order Card Ladder uses.
+  if (shouting && after && ERA_SET_RE.test(rest)) shouting = false;
   var named = !!rest && NAME_RE.test(rest.replace(LEVEL_DOT_RE, 'LV '));
   var words = rest.split(' ');
   var start = named ? nameStart(words) : -1;
@@ -15096,6 +15169,84 @@ function themeCss(T) {
 var TAB_H = 78;
 var CAM_VH = 40;
 
+/**
+ * The raw-card side of the Scan screen. While the Singles pane's tray holds cards (body.ux2-raw) the tray itself IS the bottom sheet: the same rectangle as the slab
+ * sheet (under the camera, above the tab bar), the same radius and tokens, its own pickers (condition, quantity, version, Comps) and its own Review list kept as they are.
+ * One offer (the pill) and one percent (the .sc-sg-v2 line) per card; the meta line with the market beside the offer is hidden. body.ux2-rawk (Raw chosen, or the tray
+ * showing) also shows the camera's hint ("Tap the camera to scan cards"): a raw card is scanned by a tap, so the words have to be there.
+ * Every control is at least 44 px; nothing is cut off (names and lines wrap, the card room scrolls).
+ */
+function rawCss(tabs) {
+  var P = 'body.ux2.ux2-raw #tab-scanner #sc-sg-panel';
+  var UP = P + ':is(.sc-sg-up,.sc-sg-fly)';
+  return [
+    P + '{display:flex!important;flex-direction:column;position:fixed;left:0;right:0;width:auto;margin:0;top:calc(' + CAM_VH + 'vh + 4px);bottom:' + tabs + ';z-index:10;border-radius:24px 24px 0 0;overflow:hidden;background:var(--ux-sheet);box-shadow:var(--ux-sheetGlow),inset 0 1px 0 var(--ux-line);pointer-events:auto}',
+    UP + '{top:calc(env(safe-area-inset-top,0px) + 56px);bottom:' + tabs + ';left:0;width:auto}',
+    P + ' .sc-sg-grab{height:44px;width:96px;margin-left:-48px}',
+    P + ' .sc-sg-grab::before{top:11px;left:30px;background:var(--ux-mut)}',
+    // the drawn corners belong to the camera: not over the list while the tray is pulled up
+    'body.ux2.ux2-rawup .ux2-cam{display:none}',
+    // the list's totals: the one figure we pay (no market tile beside it)
+    'body.ux2 #tab-scanner .sc-sg-tot-box:not(.sc-sg-tot-pay){display:none}',
+    'body.ux2 #tab-scanner .sc-sg-tot{grid-template-columns:1fr}',
+    P + ' .sc-sg-sum{flex:none;height:auto;min-height:72px;padding:20px 12px 8px 16px;box-shadow:inset 0 -1px 0 var(--ux-card2)}',
+    P + ' .sc-sg-sum-key{font-size:12px;font-weight:900;letter-spacing:2px;color:var(--ux-mut)}',
+    P + ' .sc-sg-sum-val{font-size:26px;font-weight:900;letter-spacing:-1px;color:var(--ux-tx)}',
+    P + ' .sc-sg-sum-check{color:var(--ux-warn);min-height:44px;padding:0}',
+    P + ' .sc-sg-review-btn{min-height:44px;padding:0 14px 0 18px;border-radius:22px;background:var(--ux-acc);color:var(--ux-btnTx);font-size:15px;font-weight:900}',
+    P + ' .sc-sg-deck{flex:1 1 auto;height:auto!important;min-height:0!important;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}',
+    P + ' .sc-sg-slide{padding:12px 14px 8px 16px}',
+    P + ' .sc-sg-pic,' + P + ' .sc-sg-failed-pic{width:88px;border-radius:10px;background:var(--ux-card2);box-shadow:inset 0 0 0 1px var(--ux-line)}',
+    P + ' .sc-sg-name{font-size:18px;font-weight:900;line-height:1.2;color:var(--ux-tx);white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}',
+    P + ' .sc-sg-sub{font-size:13px;font-weight:700;color:var(--ux-mut);white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}',
+    P + ' .sc-sg-code{color:var(--ux-tx)}',
+    P + ' .sc-sg-x{width:44px;height:44px;margin:-8px -8px 0 0;background:var(--ux-card2);color:var(--ux-mut)}',
+    // the offer: the one high-contrast object, like the slab sheet's
+    P + ' .sc-sg-pill{min-height:44px;margin-top:8px;padding:0 14px;border-radius:14px;font-size:15px;font-weight:900;background:var(--ux-card2);color:var(--ux-mut);white-space:normal}',
+    P + ' .sc-sg-pill.sc-sg-pay{font-size:22px;letter-spacing:-.5px;background:linear-gradient(135deg,var(--ux-ofa),var(--ux-ofb) 70%);color:var(--ux-ofTx);box-shadow:inset 0 0 0 1px var(--ux-ofl)}',
+    P + ' .sc-sg-pill.sc-sg-no{padding-left:0;background:none;color:var(--ux-stop);font-size:18px}',
+    P + ' .sc-sg-pill.sc-sg-chk{background:none;color:var(--ux-warn)}',
+    P + ' .sc-sg-meta{display:none}',
+    P + ' .sc-sg-v2{display:block;margin-top:6px;font-size:14px;font-weight:900;color:var(--ux-acc2);line-height:1.3;overflow-wrap:anywhere}',
+    P + ' .sc-sg-selver{min-height:44px;margin-top:8px;border-radius:14px;font-size:15px;white-space:normal}',
+    P + ' .sc-sg-selver span{white-space:normal}',
+    P + ' .sc-sg-assumed,' + P + ' .sc-sg-hint-line,' + P + ' .sc-sg-reason{font-size:13px;color:var(--ux-mut);white-space:normal;overflow:visible;text-overflow:clip;min-height:0;padding:6px 0}',
+    P + ' .sc-sg-hint-line{display:block;-webkit-line-clamp:unset}',
+    P + ' .sc-sg-ctl{margin-top:10px;flex-wrap:wrap}',
+    P + ' .sc-sg-cond,' + P + ' .sc-sg-qty,' + P + ' .sc-sg-comps{height:44px;background-color:var(--ux-card2);color:var(--ux-tx);border-radius:22px}',
+    P + ' .sc-sg-cond{min-width:84px;font-size:15px;font-weight:900}',
+    P + ' .sc-sg-step{width:44px;height:44px;color:var(--ux-tx)}',
+    P + ' .sc-sg-qty-n{min-width:2.4ch;font-size:16px;color:var(--ux-tx)}',
+    P + ' .sc-sg-comps{padding:0 16px;font-size:14px;font-weight:800;color:var(--ux-tx)}',
+    P + ' .sc-sg-btns .sc-btn{min-height:44px}',
+    P + ' .sc-sg-flip{min-height:44px;min-width:56px}',
+    P + ' .sc-sg-foot{flex:none;height:44px!important;min-height:44px!important;padding:0 12px}',
+    P + ' .sc-sg-dots i{background:var(--ux-line)}',
+    P + ' .sc-sg-dots i.sc-sg-on{background:var(--ux-tx)}',
+    P + ' #sc-sg-torch{width:44px;height:44px}',
+    P + ' .sc-sg-foot-side{width:44px}',
+    // the camera's hint and the zoom chip, the notices, and the sheets that open over the screen: all above the tab bar, never under it
+    'body.ux2 #tab-scanner #sc-sg-zoom{width:44px;height:44px}',
+    'body.ux2.ux2-rawk #tab-scanner #sc-sg-hint{background:var(--ux-card2);color:var(--ux-tx);font-size:14px;font-weight:800;box-shadow:none}',
+    // (the pane sets the toast's bottom itself, just above where its own tray was: here it sits on the tray's foot row instead, which holds nothing but the dots)
+    'body.ux2 #tab-scanner .sc-sg-toast{bottom:' + tabs + '!important;min-height:44px;padding:0 0 0 14px;border-radius:22px 22px 0 0;background:var(--ux-card2);color:var(--ux-tx);box-shadow:inset 0 0 0 1px var(--ux-line);z-index:28;font-weight:800}',
+    'body.ux2 #tab-scanner .sc-sg-toast .sc-btn{min-height:44px;min-width:64px;border-radius:0 22px 0 0}',
+    'body.ux2 #tab-scanner .sc-sg-sheet{bottom:' + tabs + ';max-height:calc(100vh - ' + tabs + ' - 64px);max-height:calc(100svh - ' + tabs + ' - 64px);background:var(--ux-sheet);color:var(--ux-tx)}',
+    'body.ux2 #tab-scanner .sc-sg-vfull{z-index:9800}',
+    'body.ux2 #tab-scanner .sc-sg-banner{position:fixed;left:12px;right:12px;bottom:calc(' + tabs + ' + 10px);z-index:28;background:var(--ux-card2);color:var(--ux-tx);border-radius:16px;box-shadow:inset 0 0 0 1px var(--ux-line)}',
+    'body.ux2 #tab-scanner .sc-sg-banner[hidden]{display:none}',
+    'body.ux2 #tab-scanner .sc-sg-banner .sc-btn{min-height:44px}',
+    // our own entry to the typing box on the raw screen: the round search button at the camera's top left, and the bar it opens over the camera's top
+    '.ux2-find{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:14px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--ux-card2);color:var(--ux-tx);pointer-events:auto;z-index:31}',
+    '.ux2-findbar{position:fixed;top:calc(6px + env(safe-area-inset-top,0px));left:10px;right:10px;display:flex;align-items:center;gap:8px;padding:6px;border-radius:30px;background:var(--ux-card);box-shadow:inset 0 0 0 1px var(--ux-line);pointer-events:auto;z-index:9100}',
+    '.ux2-findbar .ux2-in{border-radius:24px}',
+    '.ux2-findbar .ux2-go{width:auto;min-width:72px;min-height:48px;padding:0 16px;font-size:15px;border-radius:24px}',
+    '.ux2-findbar .ux2-x{flex:none;width:44px;height:44px;border-radius:50%;background:var(--ux-card2);font-size:18px;font-weight:900}',
+    '.ux2-findbar .ux2-terr{margin:0}',
+    '.ux2-ferr{position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:14px;right:14px;z-index:9100;padding:10px 12px;border-radius:12px;background:var(--ux-card2);font-size:13px;font-weight:700;color:var(--ux-warn);line-height:1.35;pointer-events:auto}'
+  ].join('\n');
+}
+
 function baseCss() {
   var tabs = 'calc(' + TAB_H + 'px + env(safe-area-inset-bottom,0px))';
   return [
@@ -15108,7 +15259,11 @@ function baseCss() {
     // the scanner reads from #sc-sg-cam on the one-screen layout: it takes the SAME top box as the drawn camera area (so the scan zone, the drawn corners and the app's camera surface are one place, above the sheet)
     'body.ux2 #tab-scanner #sc-sg-cam{position:fixed!important;top:0!important;left:0!important;right:0!important;width:auto!important;margin:0!important;height:' + CAM_VH + 'vh!important;z-index:1}',
     // the raw-card camera's own chrome (its tray, hint, scope menu, zoom chip, and the slab camera's hint) is replaced by the one sheet
-    'body.ux2 #sc-sg-panel,body.ux2 #sc-sg-scope,body.ux2 #sc-sg-hint,body.ux2 #sc-sg-bottom,body.ux2 #sc-sg-slab,body.ux2 #sc-vf-hint,body.ux2 #sc-sg-type-open,body.ux2 #sc-sg-find{display:none!important}',
+    // (the raw tray, #sc-sg-panel, is the sheet itself while it holds cards: rawCss below; the scope choice lives in Settings, the typing box is ours)
+    'body.ux2 #sc-sg-scope,body.ux2 #sc-vf-hint,body.ux2 #sc-sg-type-open,body.ux2 #sc-sg-find{display:none!important}',
+    'body.ux2:not(.ux2-raw) #sc-sg-panel{display:none!important}',
+    'body.ux2:not(.ux2-rawk) #sc-sg-bottom,body.ux2:not(.ux2-rawk) #sc-sg-hint{display:none!important}',
+    rawCss(tabs),
     '.ux2-root{position:fixed;inset:0;z-index:9000;pointer-events:none;font-family:inherit;color:var(--ux-tx)}',
     '.ux2-root *{box-sizing:border-box}',
     ':where(.ux2-root) button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}',
@@ -15370,11 +15525,50 @@ function wordColor(status) { return status === 'FULL' ? 'var(--ux-dim)' : status
  *           fit: { label, rows: [{ range, usedPct, status, you }] } | null, sales: [{ price, md }], lock: { html } | null, noPile }
  * }
  */
+/** What the typing box says in each scan mode: the slab box takes a cert, link or list; Raw takes a card's name and number; Auto takes either. */
+function typedWords(kind) {
+  if (kind === 'raw') return { placeholder: 'Card name and number, like Pikachu 25', label: 'Card name and number', go: 'Find card' };
+  if (kind === 'auto') return { placeholder: 'Cert, or card name and number', label: 'Cert or card name and number', go: 'Find' };
+  return { placeholder: 'Cert number, link or list', label: 'Cert number', go: 'Price it' };
+}
+
+/**
+ * Where a typed line goes: 'pane' (the raw card search: the Singles pane's own find) or 'cert' (the page's cert box and Price it, the slab path, unchanged).
+ * Raw always takes a card name; Slab always a cert; Auto sends a line with no run of five or more digits (every cert has one) to the card search.
+ */
+function manualRoute(kind, text) {
+  if (kind === 'raw') return 'pane';
+  if (kind === 'auto' && !/\d{5,}/.test(String(text === null || text === undefined ? '' : text))) return 'pane';
+  return 'cert';
+}
+
+/** The raw screen's own typing entry (the sheet's Enter manually lives in the slab sheet, which the raw tray replaces): the round search button, and the bar it opens over the camera's top. m: { manualOpen, kind, typed }. */
+function rawFindHtml(m) {
+  m = m || {};
+  var w = typedWords(m.kind);
+  var h = '<button type="button" class="ux2-find" data-ux2-act="manual" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '" aria-label="Type a card"' + (m.manualOpen ? ' hidden' : '') + '>' +
+    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>';
+  if (m.manualOpen) {
+    h += '<form class="ux2-findbar" data-ux2-form><input class="ux2-in" name="cert" type="text" inputmode="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="' + esc(w.placeholder) + '" aria-label="' + esc(w.label) + '">' +
+      '<button type="submit" class="ux2-go">' + esc(w.go) + '</button><button type="button" class="ux2-x" data-ux2-act="manual" aria-label="Close typing">&times;</button></form>';
+    var t = m.typed || {};
+    if (t.err) h += '<p class="ux2-ferr" role="alert">' + esc(t.err) + '</p>';
+  }
+  return h;
+}
+
+/** What an empty Scan sheet says: Raw (and Auto, before anything is scanned) point at the camera tap, Slab at the barcode. */
+function idleWords(kind) {
+  if (kind === 'raw') return { title: 'Scan a raw card', text: 'Tap the camera to scan a card, or tap Enter manually to type its name and number.' };
+  return { title: 'Scan a card', text: 'Point the camera at the barcode, or tap Enter manually.' };
+}
+
 /** The typing row (Enter manually): a cert number, link or list, and the page's own words when it was not taken (an error, or "pick the grader"). m.typed: { err, pick: { text } | null }. */
 function typedHtml(m) {
   if (!m.manualOpen || m.sheetUp) return '';
   var t = m.typed || {};
-  var h = '<form class="ux2-type" data-ux2-form><input class="ux2-in" name="cert" type="text" inputmode="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Cert number, link or list" aria-label="Cert number"><button type="submit" class="ux2-go">Price it</button></form>';
+  var w = typedWords(m.kind);
+  var h = '<form class="ux2-type" data-ux2-form><input class="ux2-in" name="cert" type="text" inputmode="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="' + esc(w.placeholder) + '" aria-label="' + esc(w.label) + '"><button type="submit" class="ux2-go">' + esc(w.go) + '</button></form>';
   if (t.err) h += '<p class="ux2-terr" role="alert">' + esc(t.err) + '</p>';
   if (t.pick) {
     h += '<div class="ux2-terr" role="group" aria-label="Grader">' + esc(t.pick.text || 'Pick the grader') + '<div class="ux2-pickg">' + ['psa', 'cgc', 'bgs', 'sgc', 'tag'].map(function (g) { return '<button type="button" data-ux2-act="grader" data-grader="' + g + '">' + g.toUpperCase() + '</button>'; }).join('') + '</div></div>';
@@ -15387,6 +15581,8 @@ function scanHtml(m) {
   var up = !!m.sheetUp;
   var h = '<div class="ux2-cam" aria-hidden="true"><div class="ux2-br" data-ux2-br><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i></div></div>' +
     '';
+  // the raw tray holds cards: it IS the sheet (rawCss), so nothing else is drawn here but the camera's corners and the typing entry
+  if (m.rawPanel) return h + rawFindHtml(m);
   var c = m.card;
   var pileLine = m.pile ? '<button type="button" class="ux2-pile" data-ux2-act="pile" aria-label="Open the pile"><span>Pile: ' + m.pile.count + (m.pile.count === 1 ? ' card' : ' cards') + '</span><span>' + esc(m.pile.total) + ' &rsaquo;</span></button>' : '';
   h += '<section class="ux2-sheet' + (up ? ' ux2-up' : '') + '" aria-label="Scanned card"><div class="ux2-gr"><button type="button" class="ux2-grab" data-ux2-act="sheet" aria-expanded="' + (up ? 'true' : 'false') + '" aria-label="' + (up ? 'Lower the card' : 'Raise the card') + '"></button>' +
@@ -15396,7 +15592,9 @@ function scanHtml(m) {
     return h;
   }
   if (!c) {
-    h += '<div class="ux2-idle"><b>Scan a card</b><p>Point the camera at the barcode, or tap Enter manually.</p></div></div><div class="ux2-foot">' + pileLine + '<button type="button" class="ux2-go" disabled>Scan next</button></div></section>';
+    var iw = idleWords(m.kind);
+    h += '<div class="ux2-idle"><b>' + esc(iw.title) + '</b><p>' + esc(iw.text) + '</p></div></div>' +
+      (m.kind === 'raw' ? '' : '<div class="ux2-foot">' + pileLine + '<button type="button" class="ux2-go" disabled>Scan next</button></div>') + '</section>';
     return h;
   }
   h += '<div class="ux2-top"><div class="ux2-th">' + (c.imageUrl ? '<img src="' + esc(c.imageUrl) + '" alt="" onerror="this.parentNode.removeChild(this)">' : '') + '</div><div><div class="ux2-nm">' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</div>' +
@@ -15548,6 +15746,11 @@ function settingsHtml(m) {
   }
   if (m.sound !== null && m.sound !== undefined) h += '<button type="button" class="ux2-row" role="switch" data-ux2-act="sound" aria-checked="' + (m.sound ? 'true' : 'false') + '"><span>Scan sound<small>' + (m.sound ? 'On' : 'Off') + '</small></span></button>';
   h += '</div>';
+  if (m.rawScope && m.rawScope.length) {
+    h += '<div class="ux2-sec"><h3>Raw cards</h3>' + m.rawScope.map(function (s) {
+      return '<button type="button" class="ux2-row" role="switch" data-ux2-act="rawscope:' + esc(s.id) + '" aria-checked="' + (s.on ? 'true' : 'false') + '"' + (s.locked ? ' aria-disabled="true"' : '') + '><span>' + esc(s.name) + '<small>' + (s.locked ? (s.on ? 'On, the only one you can scan' : 'Not bought right now') : (s.on ? 'On' : 'Off')) + '</small></span></button>';
+    }).join('') + '<p class="ux2-note">Which cards a photo may match. Typing a card name is never limited.</p></div>';
+  }
   h += '<div class="ux2-sec"><h3>Look</h3><div class="ux2-sw" role="radiogroup" aria-label="Theme">' + THEMES.map(function (T) {
     return '<button type="button" role="radio" data-ux2-theme="' + esc(T.id) + '" aria-checked="' + (T.id === m.themeId ? 'true' : 'false') + '"><i style="background:' + esc(T.acc) + ';box-shadow:inset 0 0 0 4px ' + esc(T.bg) + '"></i>' + esc(T.name) + '</button>';
   }).join('') + '</div></div>';
@@ -15604,6 +15807,11 @@ window.Ux2 = {
   settingsHtml: settingsHtml,
   adjustText: adjustText,
   esc: esc,
+  rawCss: rawCss,
+  rawFindHtml: rawFindHtml,
+  manualRoute: manualRoute,
+  typedWords: typedWords,
+  idleWords: idleWords,
 };
 })();
 /* SCANNER-CORE:END */
@@ -19027,6 +19235,26 @@ function createSinglesFlow(deps) {
     return { text: row.outcome === 'staff' ? 'Staff price' : 'Not buying', buying: false };
   }
 
+  /**
+   * The ONE percent of a priced line (UX v2's raw card): the rate band's percent times the condition's, "80%" or "72.5%"; '' for a line that is not priced
+   * (a pick, a rejection, no row) or whose row carries no percent. Never a second number: the card shows this beside its single offer.
+   */
+  function linePct(row) {
+    if (!row || row.outcome !== 'priced') return '';
+    var p = Number(row.pct);
+    if (!isFinite(p) || p <= 0) return '';
+    var c = row.condPct == null ? 100 : Number(row.condPct);
+    if (!isFinite(c) || c <= 0) return '';
+    return String(Math.round(p * c) / 100) + '%';
+  }
+  /** "80% of market": the one percent and what it is a percent of ('' when the line has no percent). */
+  function linePctWords(row) {
+    var t = linePct(row);
+    if (!t) return '';
+    var b = row.basis === 'low' ? 'of the low price' : row.basis === 'lowerOfMarketAndSales' ? 'of the lower price' : 'of market';
+    return t + ' ' + b;
+  }
+
   /** The totals' words. */
   function totalsView(t) {
     if (!t || !t.cards) return { rate: 'Nothing scanned yet', cards: '0 cards', bigLot: null };
@@ -19257,7 +19485,7 @@ function createSinglesFlow(deps) {
     CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, search: search, photoResult: photoResult, assumedNoStamp: assumedNoStamp, stampTwinsOf: stampTwinsOf, swapLineCard: swapLineCard, preferPlainTwin: preferPlainTwin,
     cardById: cardById, imageUrl: imageUrl, printingsOf: printingsOf, defaultPrinting: defaultPrinting, priceFor: priceFor,
     applyLive: applyLive, newPick: newPick, onlyPrinting: onlyPrinting, lowestPrinting: lowestPrinting, reassume: reassume, hasEdition: hasEdition, autoLowestPrinting: autoLowest, variantQuotes: variantQuotes, upTo: upTo, pickQuote: pickQuote, editPick: editPick, setPickQuantity: setPickQuantity,
-    fmt: fmt, excludedBy: excludedBy, whyText: whyText, payView: payView, linePay: linePay, totalsView: totalsView,
+    fmt: fmt, excludedBy: excludedBy, whyText: whyText, payView: payView, linePay: linePay, linePct: linePct, linePctWords: linePctWords, totalsView: totalsView,
     shareText: shareText, photoOutcome: photoOutcome, typedOutcome: typedOutcome, soleMatchAdds: soleMatchAdds, afterRead: afterRead, languageGate: languageGate, textFirst: textFirst,
     loadPile: loadPile, savePile: savePile, loadToCheck: loadToCheck, saveToCheck: saveToCheck,
     // engine-free
@@ -23582,7 +23810,14 @@ window.SinglesPrice = {
       if (one() && !rawAllowed()) trouble = false; // a login that scans slabs only never loads the card list: nothing to say (sourcer QA 11/27)
       el.info.textContent = flow.headerInfo(bookInfo, bookFailed, rs, !!(settings && settings.paused));
       el.info.hidden = !trouble;
+      rawCountNow = slides ? slides.length : 0;
+      try { if (host && typeof host.rawChanged === 'function') host.rawChanged(); } catch (e) { /* the new look follows on its next draw */ }
     }
+    /** UX v2: how many cards the raw tray holds (lines, unsure matches, photos being matched); the new look shows the tray as its sheet when this is more than 0. */
+    var rawCountNow = 0;
+    function rawCount() { return on && one() && pileShownNow === 'raw' ? rawCountNow : 0; }
+    function trayShows() { return on && one() ? pileShownNow : null; }
+    function rawIsUp() { return !!on && (rawUpNow || trayUpNow); }
 
     function renderCam() {
       if (!on || !flow) return;
@@ -23686,6 +23921,16 @@ window.SinglesPrice = {
       return '<button type="button" class="sc-sg-selver iop-press" data-act="ver">Select version' + (choices ? '<span>' + escHtml(choices) + '</span>' : '') + '</button>';
     }
 
+    /** The UX v2 line under a raw card's offer: "80% of market · Holo" for a priced line, the reason for a refused one, '' otherwise. display:none unless body.ux2. */
+    function v2Line(line, row) {
+      var bits = [];
+      var pw = flow.linePctWords ? flow.linePctWords(row) : '';
+      if (pw) bits.push(pw);
+      else if (row && row.outcome === 'rejected' && row.why) bits.push(String(row.why).charAt(0).toUpperCase() + String(row.why).slice(1));
+      if (line.printing) bits.push(flow.printingLabel(line.printing));
+      return bits.length ? '<div class="sc-sg-v2">' + escHtml(bits.join(' · ')) + '</div>' : '';
+    }
+
     /** One pile line on the panel. */
     function lineSlideHtml(line, row, lines) {
       var card = cardOfLine(line);
@@ -23717,6 +23962,8 @@ window.SinglesPrice = {
               ? '<button type="button" class="sc-sg-selver sc-sg-quiet iop-press" data-act="ver">Version<span>' + escHtml(flow.printingLabel(line.printing)) + '</span></button>'
               : selectVersionHtml(printingsWords(card))) : '') + '</div>' +
             (metaBits.length ? '<div class="sc-sg-meta">' + escHtml(metaBits.join(' · ')) + '</div>' : '') +
+            // UX v2 shows this ONE line in place of the meta line (no market beside the offer): the single percent, or why it is not bought. Hidden everywhere else.
+            v2Line(line, row) +
             (flow.assumedWords(line) ? '<button type="button" class="sc-sg-assumed iop-press" data-act="ver">' + escHtml(flow.assumedWords(line)) + '</button>' : '') +
           '</div>' +
         '</div>' +
@@ -24105,6 +24352,8 @@ window.SinglesPrice = {
       shellReady: shellReady, show: show, hide: hide, setKind: setKind, kind: kindNow, rawAllowed: rawAllowed, readsBarcodes: readsBarcodes,
       cameraState: cameraState, say: sayFrom, slabTaken: slabTaken, barcodeSeen: barcodeSeen, slabTick: slabTick, guide: guideRect, busy: busy, slabsChanged: slabsChanged, trayUp: trayUp,
       backWanted: backWanted, back: backStep,
+      // UX v2: what the tray holds and whether it is pulled up (the new look draws the tray as its own sheet)
+      rawCount: rawCount, trayShows: trayShows, isUp: rawIsUp,
     };
   })();
 /* SINGLES-PANE-JS:END */
@@ -28920,6 +29169,8 @@ var CompsPane = (function () {
       rawAllowed: call('rawAllowed', false), readsBarcodes: call('readsBarcodes', true), cameraState: call('cameraState'), say: call('say'),
       slabTaken: call('slabTaken'), barcodeSeen: call('barcodeSeen'), slabTick: call('slabTick'), guide: call('guide', null), busy: call('busy', false), slabsChanged: call('slabsChanged'),
       trayUp: call('trayUp'), backWanted: call('backWanted', false), back: call('back', false),
+      // UX v2: what the raw tray holds, which pile the tray shows, and whether it is pulled up (no pane: nothing)
+      rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false),
     };
   })(window.SinglesPane);
   // The Sheet tab (rates-portal/sheet-pane.html, its own <script> after the Sheet core): reached the same way, through a guard that
@@ -30221,8 +30472,8 @@ var CompsPane = (function () {
     //
     // ONE shared poller for every card waiting on its average (AvgClient.createAvgPoller). A card's
     // first ask is the same GET-then-INSERT as ever; after that ALL pending cards are read with one
-    // batched GET per tick - every 1.5 s while the youngest request is under a minute old, then 3 s,
-    // then 10 s - so a finished average shows within about a second and a half, without a timer and a
+    // batched GET per tick - every 1 s while the youngest request is under a minute old, then 3 s,
+    // then 10 s - so a finished average shows within about a second, without a timer and a
     // request per card. It does not poll while the page is hidden (and polls again as soon as it is
     // visible), and waits 5 s after a failed read before trying again.
     var avgPoller = AvgClient.createAvgPoller({
@@ -30624,6 +30875,21 @@ var CompsPane = (function () {
       takeCard(cert, g, TriumphDown.noValueFacts(facts));
     }
 
+    /** Starts a slab's average request while its Triumph lookup is still out (the two waits used to add up: the average was only asked for
+        once Triumph had answered). Only for a login that asks for averages (avgOn, never a lock-only one), and only for a real slab cert
+        (PSA or CGC, digits only). It changes nothing the card is priced on: no state, no callback, and a failed or cut-off ask is ignored,
+        because startAveragePoll asks again as it always did (and waits for this one while it is still in flight, so the cert is queued once). */
+    function prefetchAverage(cert, grader) {
+      try {
+        if (lkOn() || !avgOn()) return;
+        var g = String(grader || '').toLowerCase();
+        if (g !== 'psa' && g !== 'cgc') return;
+        var text = String(cert == null ? '' : cert).trim();
+        if (!/^\d+$/.test(text) || !Certs.certKey(text)) return;
+        avgPoller.prefetch({ cert: text, grader: g });
+      } catch (e) { /* the ordinary ask follows the lookup */ }
+    }
+
     /** The facts the pile already holds for a cert (null when it is new). */
     function pileFactsFor(cert, g) {
       // certs.js certKey is session.js's own dedupe key, so this finds the same pile slot addCard will
@@ -30679,7 +30945,7 @@ var CompsPane = (function () {
 
     /**
      * Hands one card to the shared poller (avgPoller above), which makes its first ask and then keeps
-     * asking, in one batched read with every other pending card (AvgClient.createAvgPoller: 1.5 s
+     * asking, in one batched read with every other pending card (AvgClient.createAvgPoller: 1 s
      * while young, then 3 s, then 10 s), for as long as the bot itself treats the request as live
      * (10 minutes). An 'error' (no signal, a hiccup) is retried inside that window and shows as still
      * waiting; a 401 refreshes the session once and asks again at once. Only 'done'/'failed', or the
@@ -32101,6 +32367,7 @@ var CompsPane = (function () {
           });
         }
 
+        prefetchAverage(cert, grader); // Card Ladder's average is queued NOW, in step with Triumph's lookup, not after it
         return lookupWithRetry().then(function (r) {
           busy = false;
           if (!r.res.ok) {
@@ -33492,7 +33759,7 @@ var CompsPane = (function () {
     }
     function ux2Disable() {
       ux2.on = false;
-      try { document.body.classList.remove('ux2'); document.body.classList.remove('ux2-manual'); } catch (e) { /* gone */ }
+      try { document.body.classList.remove('ux2'); document.body.classList.remove('ux2-manual'); document.body.classList.remove('ux2-raw'); document.body.classList.remove('ux2-rawk'); document.body.classList.remove('ux2-rawup'); } catch (e) { /* gone */ }
       [ux2.root, ux2.styleEl, ux2.themeEl].forEach(function (el) { try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* gone */ } });
       ux2.root = ux2.styleEl = ux2.themeEl = null; ux2.last = ''; ux2.sheetUp = false; ux2.drag = null;
       try { if (ux2.guideWatch) ux2.guideWatch.disconnect(); } catch (e) { /* gone */ }
@@ -33611,6 +33878,14 @@ var CompsPane = (function () {
       var inp = form.querySelector('.ux2-in');
       var v = inp ? String(inp.value || '').trim() : '';
       if (!v) return;
+      if (Ux2.manualRoute(ux2RawState().kind, v) === 'pane') {
+        // a card name in Raw (or Auto): the Singles pane's own find. Taken (its box emptied): the typing row goes; not taken: the line stays for a fix and the pane's notice (a toast) says why
+        ux2PaneFind(v);
+        var ps = document.getElementById('sc-sg-search');
+        if (ps && !String(ps.value || '').trim()) { inp.value = ''; ux2.manual = false; try { inp.blur(); } catch (e3) { /* no keypad */ } }
+        ux2.last = ''; ux2Touch();
+        return;
+      }
       try {
         dom.certInput.value = v;
         dom.certInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -33619,8 +33894,33 @@ var CompsPane = (function () {
       } catch (e) { /* the page's own box is untouched */ }
       ux2.last = ''; ux2Touch();
     }
+    /** The raw side of Scan: the mode on the Auto / Slab / Raw pill, whether the Singles pane's tray holds cards and is showing (then it is the sheet), and whether it is pulled up. */
+    function ux2RawState() {
+      var s = { kind: 'slab', panel: false, up: false };
+      try {
+        if (singlesOn() && oneScreen()) {
+          s.kind = SinglesPane.kind();
+          s.up = !!SinglesPane.isUp() || !!SinglesPane.busy(); // the list pulled up, or a sheet (versions, review) or the picture over the camera: the drawn corners step aside
+          s.panel = s.kind !== 'slab' && SinglesPane.trayShows() === 'raw' && SinglesPane.rawCount() > 0;
+        }
+      } catch (e) { s = { kind: 'slab', panel: false, up: false }; }
+      return s;
+    }
+    /** The typing box on the raw screen sends a card name through the Singles pane's own find (its search box and Find button): the match, Add and the list are the pane's. */
+    function ux2PaneFind(text) {
+      var s = document.getElementById('sc-sg-search');
+      var f = document.getElementById('sc-sg-find');
+      if (!s || !f) return false;
+      s.value = text;
+      try { s.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* the value is set */ }
+      try { if (f.requestSubmit) f.requestSubmit(); else document.getElementById('sc-sg-go').click(); } catch (e) { return false; }
+      return true;
+    }
     function ux2ScanModel() {
-      var m = { manualOpen: ux2.manual, sheetUp: ux2.sheetUp, phase: 'idle', pile: null, card: null, typed: ux2Typed() };
+      var rs = ux2RawState();
+      var m = { manualOpen: ux2.manual, sheetUp: ux2.sheetUp, phase: 'idle', pile: null, card: null, typed: ux2Typed(), kind: rs.kind, rawPanel: rs.panel };
+      // Raw: the pile on this screen is the raw one. The slab sheet is never drawn over it, and the last slab is not shown (the tray, or the empty sheet, is the screen)
+      if (rs.kind === 'raw') return m;
       var lockOnly = lkOn();
       if (lockOnly) {
         if (lk.mode === 'check') return m;
@@ -33724,8 +34024,22 @@ var CompsPane = (function () {
       try { var sb = document.getElementById('sc-sound'); if (sb) sound = sb.getAttribute('aria-pressed') !== 'false'; } catch (e) { sound = null; }
       var more = [];
       try { tabsPlan().ids.forEach(function (id) { if (id !== 'scan' && id !== 'account') more.push({ id: id, label: id.charAt(0).toUpperCase() + id.slice(1) }); }); } catch (e) { more = []; }
+      // the raw scan scope (which cards a photo may match) used to sit over the camera: it is one list here, read from the pane's own boxes
+      var rawScope = null;
+      try {
+        if (SinglesPane.rawAllowed() && document.getElementById('sc-sg-scope-en')) {
+          rawScope = [];
+          [['en', 'Pokemon English'], ['ja', 'Pokemon Japanese'], ['mtg', 'Magic']].forEach(function (p) {
+            var box = document.getElementById('sc-sg-scope-' + p[0]);
+            var lab = document.getElementById('sc-sg-scope-' + p[0] + '-l');
+            if (!box || (lab && lab.hidden)) return;
+            rawScope.push({ id: p[0], name: p[1], on: !!box.checked, locked: !!box.disabled });
+          });
+          if (!rawScope.some(function (r) { return !r.locked; })) rawScope = null; // nothing to choose between (one language bought, or Magic on): no section
+        }
+      } catch (e) { rawScope = null; }
       return {
-        themeId: ux2Theme().id, scanModes: info && info.supported ? info : null, sound: sound, adjust: lkOn() ? null : (myAdjust() || 0), who: '', more: more
+        themeId: ux2Theme().id, scanModes: info && info.supported ? info : null, rawScope: rawScope, sound: sound, adjust: lkOn() ? null : (myAdjust() || 0), who: '', more: more
       };
     }
     function ux2Render() {
@@ -33742,6 +34056,10 @@ var CompsPane = (function () {
       }
       var html = body + Ux2.tabsHtml(tab === 'pile' ? 'scan' : tab) + (ux2.toast ? '<div class="ux2-toast" role="status">' + Ux2.esc(ux2.toast) + '</div>' : '');
       document.body.classList.toggle('ux2-manual', ux2.manual && tab === 'scan');
+      var rawNow = tab === 'scan' && !portalPane ? ux2RawState() : { kind: 'slab', panel: false, up: false };
+      document.body.classList.toggle('ux2-raw', rawNow.panel); // the raw tray is the sheet
+      document.body.classList.toggle('ux2-rawk', rawNow.kind === 'raw' || rawNow.panel); // its camera hint shows
+      document.body.classList.toggle('ux2-rawup', rawNow.panel && rawNow.up); // the list is pulled up over the camera
       if (html === ux2.last) return;
       ux2.last = html;
       var typed = ux2.root.querySelector ? ux2.root.querySelector('.ux2-in') : null;
@@ -33799,6 +34117,7 @@ var CompsPane = (function () {
       if (act.indexOf('fulls:') === 0) { var fg = act.slice(6); if (ux2.fullsOpen[fg]) delete ux2.fullsOpen[fg]; else ux2.fullsOpen[fg] = true; ux2.last = ''; ux2Touch(); return; }
       if (act === 'copy' || act === 'csv') { lkAct(act, null); return; }
       if (act.indexOf('scanmode:') === 0) { try { window.IOPAccount.setScanMode(act.slice(9)); } catch (e) { /* stays */ } ux2.last = ''; ux2Touch(); return; }
+      if (act.indexOf('rawscope:') === 0) { try { var rcb = document.getElementById('sc-sg-scope-' + act.slice(9)); if (rcb && rcb.click) rcb.click(); } catch (e) { /* stays */ } ux2.last = ''; ux2Touch(); return; } // the pane's own scope box: its change handler does the rest
       if (act === 'sound') { try { var sb = document.getElementById('sc-sound'); if (sb && sb.click) sb.click(); } catch (e) { /* stays */ } ux2.last = ''; ux2Touch(); return; }
       if (act === 'account') { try { window.IOPAccount.open(); } catch (e) { /* the gear is under the new screen */ } return; }
       if (act.indexOf('pane:') === 0) { try { enterPortal(act.slice(5)); } catch (e) { /* stays */ } ux2.tab = 'scan'; ux2.last = ''; ux2Touch(); }
@@ -35345,6 +35664,8 @@ var CompsPane = (function () {
       },
       /** The switch moved (or the pane changed what it does): the reading rate, the pause and the switch follow; nothing else moves. */
       kindChanged: function () { setOneUp(false); applyCamWatch(); renderScanSwitch(); surfacePurpose(false); if (!SinglesPane.readsBarcodes()) seenOff(); },
+      /** UX v2: the raw tray changed (a card, a match, the tray pulled up or down): the new Scan screen follows. Nothing at all with the new look off. */
+      rawChanged: function () { if (ux2.on) ux2Touch(); },
       /** The slab pile for the tray: the header's figures (PileRates.pileTotals, the very numbers the pile shows) and the compact rows. */
       slabTray: function () { return slabTrayData(); },
       /** Review / the grab handle on the tray in Slab: the whole slab screen (every control), pulled up over the camera; and back down. */
