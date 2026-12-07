@@ -15510,7 +15510,7 @@ function openView(a, st, isOpen) {
     });
   }
   return {
-    cats: cats.map(function (c) { return { key: c.key, label: c.label, active: c.key === key }; }), cat: key, groups: groups,
+    cats: cats.map(function (c) { return { key: c.key, label: c.label, active: c.key === key }; }), cat: key, label: cur ? cur.label : '', groups: groups,
     empty: !cats.length ? 'Nothing is open right now.' : (!groups.length ? 'Nothing is open in ' + (cur ? cur.label : 'this category') + ' right now.' : '')
   };
 }
@@ -15678,6 +15678,13 @@ function pileHtml(m) {
   return h + '<div style="margin-top:14px"><button type="button" class="ux2-go" data-ux2-act="scan">Back to scanning</button></div></div>';
 }
 
+/** The rates groups of the category on the picker (matched by name, letters and digits only); all of them when the picker has no name to go by. */
+function ratesFor(rates, label) {
+  var norm = function (x) { return String(x == null ? '' : x).toLowerCase().replace(/[^a-z0-9]/g, ''); };
+  var want = norm(label);
+  return (rates || []).filter(function (g) { return !want || norm(g.label) === want; });
+}
+
 /** The Open screen. v: openView(); mode: 'open' | 'rates'; rates: [{ label, rows: [{ range, youGet }] }] for the Rates side; loading / err: words. */
 function openHtml(v, mode, rates, state) {
   state = state || {};
@@ -15687,12 +15694,12 @@ function openHtml(v, mode, rates, state) {
   if (state.err) h += '<p class="ux2-note" role="alert">' + esc(state.err) + '</p>';
   if (state.loading && !v.cats.length) h += '<p class="ux2-note" aria-busy="true">Loading what is open</p>';
   if (mode === 'rates') {
-    (rates || []).filter(function (g) { return !v.cat || !g.key || g.key === v.cat || true; }).forEach(function (g) {
+    ratesFor(rates, v.label).forEach(function (g) {
       h += '<div class="ux2-g"><div class="ux2-l1"><b>' + esc(g.label) + '</b></div>' + g.rows.map(function (r) {
         return '<div class="ux2-sr" style="grid-template-columns:1fr 60px"><span>' + esc(r.range) + '</span><span class="p">' + esc(r.youGet) + '</span></div>';
       }).join('') + '</div>';
     });
-    if (!(rates || []).length) h += '<p class="ux2-note">No rates to show yet.</p>';
+    if (!ratesFor(rates, v.label).length) h += '<p class="ux2-note">No rates to show yet.</p>';
     return h + '</div>';
   }
   if (v.empty) h += '<p class="ux2-note">' + esc(v.empty) + '</p>';
