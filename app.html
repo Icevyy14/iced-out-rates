@@ -15098,8 +15098,10 @@ function baseCss() {
     'body.ux2 header.nav,body.ux2 .sc-tabbar,body.ux2 .sc-brand,body.ux2 #sc-score,body.ux2 #sc-result,body.ux2 #sc-pl,body.ux2 #sc-seller,body.ux2 #sc-lock,body.ux2 #sc-rule-card,body.ux2 #sc-earlier,body.ux2 .sc-sheet-cue{display:none!important}',
     'body.ux2{background:var(--ux-bg);color:var(--ux-tx)}',
     'body.ux2 #sc-vf-wrap{position:fixed;top:0;left:0;right:0;height:' + CAM_VH + 'vh;z-index:1;margin:0;border-radius:0;overflow:hidden}',
-    'body.ux2 #sc-scanside{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:30;margin:0}',
+    'body.ux2 #tab-scanner #sc-scanside{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:50%;right:auto;bottom:auto;width:auto;height:auto;padding:0;background:none;transform:translateX(-50%);z-index:30;margin:0}',
     'body.ux2 #sc-dock{display:none}',
+    // the raw-card camera's own chrome (its tray, hint, scope menu, zoom chip, and the slab camera's hint) is replaced by the one sheet
+    'body.ux2 #sc-sg-panel,body.ux2 #sc-sg-scope,body.ux2 #sc-sg-hint,body.ux2 #sc-sg-bottom,body.ux2 #sc-sg-slab,body.ux2 #sc-vf-hint,body.ux2 #sc-vf-aim,body.ux2 #sc-sg-guide,body.ux2 #sc-sg-marks,body.ux2 #sc-sg-type-open,body.ux2 #sc-sg-find{display:none!important}',
     'body.ux2.ux2-manual #sc-dock{display:block;position:fixed;left:0;right:0;bottom:' + tabs + ';z-index:9500;background:var(--ux-sheet);padding:12px 16px;border-top:1px solid var(--ux-line)}',
     'body.ux2.ux2-manual #sc-dock .sc-controls{display:none}',
     '.ux2-root{position:fixed;inset:0;z-index:9000;pointer-events:none;font-family:inherit;color:var(--ux-tx)}',
@@ -33311,6 +33313,9 @@ var CompsPane = (function () {
       var oc = renderCurrent; renderCurrent = function () { var r = oc.apply(this, arguments); ux2Touch(); return r; };
       var op = renderPile; renderPile = function () { var r = op.apply(this, arguments); ux2Touch(); return r; };
       var ol = renderLock; renderLock = function () { var r = ol.apply(this, arguments); ux2Touch(); return r; };
+      // going to or coming back from a portal pane (Home, Search, Collections, Account) changes what Scan shows: redraw then too
+      var oe = enterPortal; enterPortal = function () { var r = oe.apply(this, arguments); ux2.last = ''; ux2Touch(); return r; };
+      var olp = leavePortal; leavePortal = function () { var r = olp.apply(this, arguments); ux2.last = ''; ux2Touch(); return r; };
       // the locks answer carries the cap ({ limit, outstanding }); the page's own handling of it is untouched
       var ok = lkCall; lkCall = function (action) {
         var p = ok.apply(this, arguments);
