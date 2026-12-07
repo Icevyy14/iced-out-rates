@@ -15100,10 +15100,10 @@ function baseCss() {
     'body.ux2 #sc-vf-wrap{position:fixed;top:0;left:0;right:0;height:' + CAM_VH + 'vh;z-index:1;margin:0;border-radius:0;overflow:hidden}',
     'body.ux2 #tab-scanner #sc-scanside{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:50%;right:auto;bottom:auto;width:auto;height:auto;padding:0;background:none;transform:translateX(-50%);z-index:30;margin:0}',
     'body.ux2 #sc-dock{display:none}',
+    // the scanner reads from #sc-sg-cam on the one-screen layout: it takes the SAME top box as the drawn camera area (so the scan zone, the drawn corners and the app's camera surface are one place, above the sheet)
+    'body.ux2 #tab-scanner #sc-sg-cam{position:fixed!important;top:0!important;left:0!important;right:0!important;width:auto!important;margin:0!important;height:' + CAM_VH + 'vh!important;z-index:1}',
     // the raw-card camera's own chrome (its tray, hint, scope menu, zoom chip, and the slab camera's hint) is replaced by the one sheet
-    'body.ux2 #sc-sg-panel,body.ux2 #sc-sg-scope,body.ux2 #sc-sg-hint,body.ux2 #sc-sg-bottom,body.ux2 #sc-sg-slab,body.ux2 #sc-vf-hint,body.ux2 #sc-vf-aim,body.ux2 #sc-sg-guide,body.ux2 #sc-sg-marks,body.ux2 #sc-sg-type-open,body.ux2 #sc-sg-find{display:none!important}',
-    'body.ux2.ux2-manual #sc-dock{display:block;position:fixed;left:0;right:0;bottom:' + tabs + ';z-index:9500;background:var(--ux-sheet);padding:12px 16px;border-top:1px solid var(--ux-line)}',
-    'body.ux2.ux2-manual #sc-dock .sc-controls{display:none}',
+    'body.ux2 #sc-sg-panel,body.ux2 #sc-sg-scope,body.ux2 #sc-sg-hint,body.ux2 #sc-sg-bottom,body.ux2 #sc-sg-slab,body.ux2 #sc-vf-hint,body.ux2 #sc-sg-type-open,body.ux2 #sc-sg-find{display:none!important}',
     '.ux2-root{position:fixed;inset:0;z-index:9000;pointer-events:none;font-family:inherit;color:var(--ux-tx)}',
     '.ux2-root *{box-sizing:border-box}',
     ':where(.ux2-root) button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}',
@@ -15113,16 +15113,22 @@ function baseCss() {
     '.ux2-tabs b{display:flex;align-items:center;justify-content:center;width:36px;height:30px;border-radius:12px;margin:0 auto 3px;background:transparent;color:var(--ux-mut)}',
     '.ux2-tabs .on{color:#fff}.ux2-tabs .on b{background:var(--ux-tabOn);color:var(--ux-btnTx)}',
     // camera overlay and scan sheet
-    '.ux2-cam{position:fixed;top:0;left:0;right:0;height:' + CAM_VH + 'vh;pointer-events:none;z-index:20}',
+    '.ux2-cam{position:fixed;top:0;left:0;right:0;height:' + CAM_VH + 'vh;pointer-events:none;z-index:5}',
+    // the corners sit on the scanner's own scan zone (the page sets left/top/width/height from the guide); these percents are only the fallback before it is placed
     '.ux2-br{position:absolute;left:18%;right:18%;top:20%;bottom:22%}',
     '.ux2-br i{position:absolute;width:38px;height:38px;border:4px solid var(--ux-acc2)}',
     '.ux2-br .a{left:0;top:0;border-right:0;border-bottom:0}.ux2-br .b{right:0;top:0;border-left:0;border-bottom:0}.ux2-br .c{left:0;bottom:0;border-right:0;border-top:0}.ux2-br .d{right:0;bottom:0;border-left:0;border-top:0}',
-    '.ux2-man{position:fixed;top:calc(' + CAM_VH + 'vh - 46px);left:50%;transform:translateX(-50%);min-height:44px;padding:0 18px;border-radius:22px;background:var(--ux-card);font-size:12px;font-weight:700;pointer-events:auto;z-index:25}',
-    '.ux2-sheet{position:fixed;left:0;right:0;bottom:' + tabs + ';top:calc(' + CAM_VH + 'vh + 4px);background:var(--ux-sheet);border-radius:24px 24px 0 0;border-top:1px solid var(--ux-line);box-shadow:var(--ux-sheetGlow);pointer-events:auto;display:flex;flex-direction:column;z-index:10}',
-    '.ux2-scroll{flex:1;overflow:auto;padding:12px 16px 8px}',
-    '.ux2-grab{width:42px;height:5px;border-radius:3px;background:var(--ux-line);margin:0 auto 10px}',
+    // Enter manually sits in the sheet's top row (never over the scan zone)
+    '.ux2-gr{position:relative;flex:none;height:44px}',
+    '.ux2-man{position:absolute;right:12px;top:2px;min-height:40px;padding:0 14px;border-radius:20px;background:var(--ux-card2);font-size:12px;font-weight:800;pointer-events:auto;z-index:2}',
+    '.ux2-sheet{position:fixed;left:0;right:0;bottom:' + tabs + ';top:calc(' + CAM_VH + 'vh + 4px);background:var(--ux-sheet);border-radius:24px 24px 0 0;border-top:1px solid var(--ux-line);box-shadow:var(--ux-sheetGlow);pointer-events:auto;display:flex;flex-direction:column;z-index:10;transition:top .22s ease}',
+    '.ux2-sheet.ux2-up{top:calc(env(safe-area-inset-top,0px) + 56px)}',
+    '@media (prefers-reduced-motion:reduce){.ux2-sheet{transition:none}}',
+    '.ux2-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;padding:4px 16px 12px}',
+    '.ux2-grab{display:block;position:absolute;left:0;right:0;top:0;bottom:0;width:100%;touch-action:none;cursor:grab;border-radius:24px 24px 0 0}',
+    '.ux2-grab::before{content:"";position:absolute;left:50%;top:14px;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:var(--ux-mut)}',
     '.ux2-top{display:flex;gap:12px;align-items:center}',
-    '.ux2-th{width:44px;height:62px;border-radius:8px;background:linear-gradient(160deg,#6a2a2a,#2b1019);flex:none;object-fit:cover;overflow:hidden}',
+    '.ux2-th{width:44px;height:62px;border-radius:8px;background:var(--ux-card2);border:1px solid var(--ux-line);flex:none;overflow:hidden}',
     '.ux2-th img{width:100%;height:100%;object-fit:cover;display:block}',
     '.ux2-nm{font-size:17px;font-weight:900;line-height:1.2}',
     '.ux2-mt{font-size:12px;color:var(--ux-mut);font-weight:600;margin-top:2px}',
@@ -15134,7 +15140,9 @@ function baseCss() {
     '.ux2-offer em{font-style:normal;font-size:30px;font-weight:900;color:var(--ux-ofPct);text-align:right}',
     '.ux2-offer em small{display:block;font-size:12px;color:var(--ux-ofSub);font-weight:700}',
     '.ux2-nooffer{margin-top:12px;padding:14px;border-radius:18px;background:var(--ux-card);border:1px solid var(--ux-card2);font-size:15px;font-weight:800}',
-    '.ux2-nooffer small{display:block;font-size:12px;color:var(--ux-mut);font-weight:600;margin-top:4px}',
+    '.ux2-nooffer small{display:block;font-size:13px;color:var(--ux-mut);font-weight:600;margin-top:4px;line-height:1.35}',
+    '.ux2-mkt{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px;padding:10px 14px;border-radius:14px;background:var(--ux-card);border:1px solid var(--ux-card2);font-size:12px;font-weight:800;letter-spacing:1px;color:var(--ux-mut)}',
+    '.ux2-mkt b{font-size:18px;letter-spacing:0;color:var(--ux-tx)}',
     '.ux2-fit{margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--ux-card);border:1px solid var(--ux-card2)}',
     '.ux2-fh{font-size:12px;font-weight:800;color:var(--ux-mut);letter-spacing:1px;margin-bottom:6px}',
     '.ux2-rg{display:flex;align-items:center;gap:8px;min-height:28px;font-size:12px;font-weight:700}',
@@ -15149,9 +15157,25 @@ function baseCss() {
     '.ux2-lock .sc-btn,.ux2-lock button{width:100%;min-height:46px;border-radius:14px;background:var(--ux-card2);color:var(--ux-tx);font-size:15px;font-weight:800;margin-top:6px;padding:0 12px}',
     '.ux2-lock .sc-lk-confirm{padding:8px 0;font-size:13px}.ux2-lock .sc-clear-confirm-btns{display:flex;gap:8px}',
     '.ux2-foot{padding:8px 16px 12px;border-top:1px solid var(--ux-card2)}',
-    '.ux2-pile{display:flex;justify-content:space-between;font-size:12px;color:var(--ux-mut);font-weight:700;margin-bottom:8px}',
+    '.ux2-pile{display:flex;width:100%;min-height:44px;align-items:center;justify-content:space-between;font-size:13px;color:var(--ux-tx);font-weight:800;margin-bottom:6px;padding:0 4px;text-align:left}',
+    '.ux2-pile span:last-child{color:var(--ux-acc2)}',
+    '.ux2-btns{display:flex;gap:8px}.ux2-btns .ux2-go{flex:1}.ux2-btns .ux2-go.sec{flex:0 0 34%}',
+    '.ux2-go.sec{background:var(--ux-card2);color:var(--ux-tx)}',
+    // the Pile screen
+    '.ux2-prow{display:flex;align-items:stretch;gap:6px;margin-top:8px}',
+    '.ux2-pr{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:62px;padding:8px 10px;border-radius:14px;background:var(--ux-card);border:1px solid var(--ux-card2);text-align:left;font-size:14px;font-weight:800}',
+    '.ux2-prow.cur .ux2-pr{border-color:var(--ux-acc)}',
+    '.ux2-pr .th{width:34px;height:48px;border-radius:6px;background:var(--ux-card2);border:1px solid var(--ux-line);flex:none;overflow:hidden}.ux2-pr .th img{width:100%;height:100%;object-fit:cover;display:block}',
+    '.ux2-pr .n{flex:1;min-width:0}.ux2-pr .n small{display:block;font-size:12px;color:var(--ux-mut);font-weight:600;margin-top:2px}',
+    '.ux2-pr .s{font-size:12px;font-weight:900;text-align:right;max-width:38%}.ux2-pr .s.no{color:var(--ux-stop)}.ux2-pr .s.chk{color:var(--ux-warn)}.ux2-pr .s.pay{color:var(--ux-tx)}',
+    '.ux2-rm{flex:none;min-width:64px;min-height:62px;border-radius:14px;background:var(--ux-card2);color:var(--ux-mut);font-size:12px;font-weight:800}',
     '.ux2-go{display:block;width:100%;min-height:54px;border-radius:16px;background:var(--ux-acc);color:var(--ux-btnTx);font-size:17px;font-weight:900;text-align:center}',
     '.ux2-go[disabled]{background:var(--ux-card2);color:var(--ux-mut)}',
+    '.ux2-type{display:flex;gap:8px;padding:0 16px 8px;flex:none}',
+    '.ux2-in{flex:1;min-width:0;min-height:48px;border-radius:14px;border:1px solid var(--ux-line);background:var(--ux-card);color:var(--ux-tx);padding:0 14px;font:inherit;font-size:16px;font-weight:700}',
+    '.ux2-type .ux2-go{width:auto;min-width:96px;min-height:48px;padding:0 16px;font-size:15px}',
+    '.ux2-terr{margin:0 16px 8px;font-size:13px;font-weight:700;color:var(--ux-warn);line-height:1.35}',
+    '.ux2-pickg{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0}.ux2-pickg button{min-height:44px;min-width:56px;padding:0 12px;border-radius:12px;background:var(--ux-card2);font-size:13px;font-weight:800}',
     '.ux2-idle{padding:26px 8px;text-align:center}.ux2-idle b{font-size:17px}.ux2-idle p{font-size:13px;color:var(--ux-mut);margin-top:6px}',
     // pages
     '.ux2-page{position:fixed;left:0;right:0;top:0;bottom:' + tabs + ';overflow:auto;background:var(--ux-bg);padding:calc(14px + env(safe-area-inset-top,0px)) 14px 24px;pointer-events:auto;z-index:8000}',
@@ -15341,22 +15365,36 @@ function wordColor(status) { return status === 'FULL' ? 'var(--ux-dim)' : status
  *           fit: { label, rows: [{ range, usedPct, status, you }] } | null, sales: [{ price, md }], lock: { html } | null, noPile }
  * }
  */
+/** The typing row (Enter manually): a cert number, link or list, and the page's own words when it was not taken (an error, or "pick the grader"). m.typed: { err, pick: { text } | null }. */
+function typedHtml(m) {
+  if (!m.manualOpen || m.sheetUp) return '';
+  var t = m.typed || {};
+  var h = '<form class="ux2-type" data-ux2-form><input class="ux2-in" name="cert" type="text" inputmode="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Cert number, link or list" aria-label="Cert number"><button type="submit" class="ux2-go">Price it</button></form>';
+  if (t.err) h += '<p class="ux2-terr" role="alert">' + esc(t.err) + '</p>';
+  if (t.pick) {
+    h += '<div class="ux2-terr" role="group" aria-label="Grader">' + esc(t.pick.text || 'Pick the grader') + '<div class="ux2-pickg">' + ['psa', 'cgc', 'bgs', 'sgc', 'tag'].map(function (g) { return '<button type="button" data-ux2-act="grader" data-grader="' + g + '">' + g.toUpperCase() + '</button>'; }).join('') + '</div></div>';
+  }
+  return h;
+}
+
 function scanHtml(m) {
   m = m || {};
-  var h = '<div class="ux2-cam" aria-hidden="true"><div class="ux2-br"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i></div></div>' +
-    '<button type="button" class="ux2-man" data-ux2-act="manual" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '">' + (m.manualOpen ? 'Hide typing' : 'Enter manually') + '</button>';
+  var up = !!m.sheetUp;
+  var h = '<div class="ux2-cam" aria-hidden="true"><div class="ux2-br" data-ux2-br><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i></div></div>' +
+    '';
   var c = m.card;
-  var pileLine = m.pile ? '<div class="ux2-pile"><span>Pile: ' + m.pile.count + (m.pile.count === 1 ? ' card' : ' cards') + '</span><span>' + esc(m.pile.total) + '</span></div>' : '';
-  h += '<section class="ux2-sheet" aria-label="Scanned card"><div class="ux2-scroll"><div class="ux2-grab"></div>';
+  var pileLine = m.pile ? '<button type="button" class="ux2-pile" data-ux2-act="pile" aria-label="Open the pile"><span>Pile: ' + m.pile.count + (m.pile.count === 1 ? ' card' : ' cards') + '</span><span>' + esc(m.pile.total) + ' &rsaquo;</span></button>' : '';
+  h += '<section class="ux2-sheet' + (up ? ' ux2-up' : '') + '" aria-label="Scanned card"><div class="ux2-gr"><button type="button" class="ux2-grab" data-ux2-act="sheet" aria-expanded="' + (up ? 'true' : 'false') + '" aria-label="' + (up ? 'Lower the card' : 'Raise the card') + '"></button>' +
+    (up ? '' : '<button type="button" class="ux2-man" data-ux2-act="manual" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '">' + (m.manualOpen ? 'Hide typing' : 'Enter manually') + '</button>') + '</div>' + typedHtml(m) + '<div class="ux2-scroll">';
   if (m.phase === 'checking') {
-    h += '<div class="ux2-idle" aria-busy="true"><b>Checking ' + esc(m.checking || 'this card') + '</b><p>One moment</p></div></div><div class="ux2-foot">' + pileLine + '<button type="button" class="ux2-go" disabled>Add to pile</button></div></section>';
+    h += '<div class="ux2-idle" aria-busy="true"><b>Checking ' + esc(m.checking || 'this card') + '</b><p>One moment</p></div></div><div class="ux2-foot">' + pileLine + '<button type="button" class="ux2-go" disabled>Scan next</button></div></section>';
     return h;
   }
   if (!c) {
-    h += '<div class="ux2-idle"><b>Scan a card</b><p>Point the camera at the barcode, or tap Enter manually.</p></div></div><div class="ux2-foot">' + pileLine + '<button type="button" class="ux2-go" disabled>Add to pile</button></div></section>';
+    h += '<div class="ux2-idle"><b>Scan a card</b><p>Point the camera at the barcode, or tap Enter manually.</p></div></div><div class="ux2-foot">' + pileLine + '<button type="button" class="ux2-go" disabled>Scan next</button></div></section>';
     return h;
   }
-  h += '<div class="ux2-top"><div class="ux2-th">' + (c.imageUrl ? '<img src="' + esc(c.imageUrl) + '" alt="">' : '') + '</div><div><div class="ux2-nm">' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</div>' +
+  h += '<div class="ux2-top"><div class="ux2-th">' + (c.imageUrl ? '<img src="' + esc(c.imageUrl) + '" alt="" onerror="this.parentNode.removeChild(this)">' : '') + '</div><div><div class="ux2-nm">' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</div>' +
     (c.set ? '<div class="ux2-mt">' + esc(c.set) + '</div>' : '') +
     '<div class="ux2-chips">' + (c.gradeChip ? '<span>' + esc(c.gradeChip) + '</span>' : '') + (c.cf ? '<span>' + esc(c.cf) + '</span>' : '') + '</div></div></div>';
   if (c.taken) h += '<div class="ux2-taken" role="alert">Already taken by another vendor. It cannot be locked.</div>';
@@ -15365,6 +15403,7 @@ function scanHtml(m) {
   } else if (c.why) {
     h += '<div class="ux2-nooffer">' + esc(c.why) + (c.whyNote ? '<small>' + esc(c.whyNote) + '</small>' : '') + '</div>';
   }
+  if (c.market) h += '<div class="ux2-mkt"><span>MARKET</span><b>' + esc(c.market) + '</b></div>';
   if (c.fit && c.fit.rows && c.fit.rows.length) {
     h += '<div class="ux2-fit"><div class="ux2-fh">FITS ' + esc(c.fit.label) + '</div>' + c.fit.rows.map(function (r) {
       return '<div class="ux2-rg' + (r.you ? ' you' : '') + '"><span>' + esc(r.range) + (r.you ? ' &lt; YOU' : '') + '</span><div class="bb"><i style="width:' + Math.max(2, Math.min(100, r.usedPct || 0)) + '%;background:' + barColor(r.status) + '"></i></div><span class="t" style="color:' + wordColor(r.status) + '">' + esc(r.status === 'FULL' ? 'Full' : r.status === 'TIGHT' ? 'Tight' : 'Room') + '</span></div>';
@@ -15375,8 +15414,53 @@ function scanHtml(m) {
   }
   if (c.lock && c.lock.html) h += '<div class="ux2-lock">' + c.lock.html + '</div>';
   h += '</div><div class="ux2-foot">' + pileLine;
-  h += c.noPile ? '' : '<button type="button" class="ux2-go" data-ux2-act="add"' + (c.taken ? ' disabled' : '') + '>Add to pile</button>';
+  if (!c.noPile) {
+    h += c.canRemove
+      ? '<div class="ux2-btns"><button type="button" class="ux2-go sec" data-ux2-act="remove">Remove</button><button type="button" class="ux2-go" data-ux2-act="add">Scan next</button></div>'
+      : '<button type="button" class="ux2-go" data-ux2-act="add">Scan next</button>';
+  }
   return h + '</div></section>';
+}
+
+/**
+ * The grade chip of a scanned card: "PSA 9" when a grade is known (the lookup's, else `alt`, e.g. the lock lookup's), and never a bare grader: with none known it
+ * reads "PSA, cert 123456" (the cert tells the slab apart), or "Grade unknown" when there is no grader and no cert either. '' only for nothing at all.
+ */
+function gradeChip(grader, grade, cert, alt) {
+  var who = String(grader || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  function what(g) {
+    var t = String(g === null || g === undefined ? '' : g).replace(/\s+/g, ' ').trim();
+    var n = /\d+(?:\.\d+)?/.exec(t);
+    return n ? n[0] : (/^[A-Za-z]{1,3}$/.test(t) ? t.toUpperCase() : '');
+  }
+  var g = what(grade) || what(alt);
+  if (g) return (who ? who + ' ' : '') + g;
+  var c = String(cert === null || cert === undefined ? '' : cert).trim();
+  if (who && c) return who + ', cert ' + c;
+  if (c) return 'Cert ' + c;
+  return who ? who + ', grade unknown' : 'Grade unknown';
+}
+
+/**
+ * The Pile screen: every card on the pile, newest first, each with its photo, grade and state, a tap to open it again and a Remove.
+ * m: { count, total (text, '' when hidden), payKey, hidden, rows: [{ key, name, number, set, grade, cert, grader, imageUrl, state: { kind, text } | null, current, pending }] }
+ */
+function pileHtml(m) {
+  m = m || {};
+  var rows = Array.isArray(m.rows) ? m.rows : [];
+  var n = rows.length;
+  var h = '<div class="ux2-page" data-ux2-page="pile"><h2>Pile</h2>' +
+    '<div class="ux2-cap"><div data-ux2-pilecount>' + n + (n === 1 ? ' card' : ' cards') + (m.total ? ' | ' + esc(m.payKey || 'Total') + ' ' + esc(m.total) : '') + '</div></div>';
+  if (!n) h += '<p class="ux2-note">Nothing on the pile yet. Scan a card and it lands here.</p>';
+  h += rows.map(function (r) {
+    var th = '<span class="th">' + (r.imageUrl ? '<img src="' + esc(r.imageUrl) + '" alt="" onerror="this.parentNode.removeChild(this)">' : '') + '</span>';
+    var st = r.state && r.state.text ? '<span class="s ' + esc(r.state.kind || '') + '">' + esc(r.state.text) + '</span>' : '';
+    var body = th + '<span class="n">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '<small>' + esc([r.grade, r.set].filter(Boolean).join(' | ')) + '</small></span>' + st;
+    return '<div class="ux2-prow' + (r.current ? ' cur' : '') + '" data-ux2-row="' + esc(r.key) + '">' +
+      (r.pending ? '<div class="ux2-pr">' + body + '</div>' : '<button type="button" class="ux2-pr" data-ux2-act="pick" data-key="' + esc(r.key) + '">' + body + '</button>') +
+      '<button type="button" class="ux2-rm" data-ux2-act="rm" data-key="' + esc(r.key) + '" data-cert="' + esc(r.cert) + '" data-grader="' + esc(r.grader) + '" aria-label="Remove ' + esc(r.name) + ' from the pile">Remove</button></div>';
+  }).join('');
+  return h + '<div style="margin-top:14px"><button type="button" class="ux2-go" data-ux2-act="scan">Back to scanning</button></div></div>';
 }
 
 /** The Open screen. v: openView(); mode: 'open' | 'rates'; rates: [{ label, rows: [{ range, youGet }] }] for the Rates side; loading / err: words. */
@@ -15506,6 +15590,9 @@ window.Ux2 = {
   openView: openView,
   tabsHtml: tabsHtml,
   scanHtml: scanHtml,
+  typedHtml: typedHtml,
+  gradeChip: gradeChip,
+  pileHtml: pileHtml,
   openHtml: openHtml,
   capLine: capLine,
   locksHtml: locksHtml,
@@ -30649,49 +30736,54 @@ var CompsPane = (function () {
 
     /** The small explanation under the squares (staff only). The squares themselves stay uncluttered. */
     function renderNote(f, priced) {
+      var n = currentNote(f, priced);
+      showNote(n.text, n.warn, n.kind);
+    }
+    /** WHY the card on screen prices (or does not) the way it does, as words: { text, warn, kind } ('' text = nothing to say). One chain, read by the
+        squares' note (renderNote) and by the UX v2 Scan sheet, so the two never disagree. kind 'down' = the Triumph-down line (a status, not a warning). */
+    function currentNote(f, priced) {
       // Triumph is down (or the connection was too slow to ask it) and this card is still waiting for the CL
       // value that comes with its average: say which (TriumphDown.noteFor; staff only: hide mode hides this
       // whole card). A missing rate sheet or percent is the more actionable problem, so those notes still win.
-      if (TriumphDown.waitingForValue(f) && !(priced && (priced.noSheet || priced.noPct))) { showNote(TriumphDown.noteFor(f), false, 'down'); return; }
-      if (!priced) { showNote(''); return; }
+      if (TriumphDown.waitingForValue(f) && !(priced && (priced.noSheet || priced.noPct))) return { text: TriumphDown.noteFor(f), warn: false, kind: 'down' };
+      if (!priced) return { text: '', warn: false, kind: '' };
+      var w = function (text) { return { text: text, warn: true, kind: '' }; };
       if (priced.noSheet) {
-        if (ratesLoading()) showNote(''); // still being asked for: "could not be loaded" is said once it has not been
-        else showNote(priced.rule === 'consignor'
+        if (ratesLoading()) return { text: '', warn: false, kind: '' }; // still being asked for: "could not be loaded" is said once it has not been
+        return w(priced.rule === 'consignor'
           ? 'The consignor rates (the live sheet) could not be loaded, so nothing was matched against a band.'
-          : 'The live rate sheet could not be loaded, so nothing was matched against a band.', true);
+          : 'The live rate sheet could not be loaded, so nothing was matched against a band.');
       } else if (priced.noPct) {
-        showNote('Flat % prices every card at the percent you type below.', true);
+        return w('Flat % prices every card at the percent you type below.');
       } else if (priced.awaitingAverage) {
         if (f.avgStatus === 'pending') {
-          showNote(priced.clvCapHold
+          return w(priced.clvCapHold
             ? 'A CL value far above recent sales is paid on them instead, so this waits for the average.'
             : choice.mode === 'lower'
             ? 'Lower uses the lower of CL value and avg of 3, so this waits for the average.'
-            : 'Does not fit a band on CL value alone, but an avg-of-3 band might still take it - not a pass yet.', true);
+            : 'Does not fit a band on CL value alone, but an avg-of-3 band might still take it - not a pass yet.');
         } else if (f.avgStatus === 'off') {
-          showNote('This card is priced on the average of 3 sales, which is not part of this account.', true);
+          return w('This card is priced on the average of 3 sales, which is not part of this account.');
         } else if (f.avgStatus === 'timeout') {
-          showNote('No answer from the PC bot after ' + Math.round(AVG_POLL_TIMEOUT_MS / 60000) + ' minutes. Not confirmed as a pass - rescan this cert to check again.', true);
+          return w('No answer from the PC bot after ' + Math.round(AVG_POLL_TIMEOUT_MS / 60000) + ' minutes. Not confirmed as a pass - rescan this cert to check again.');
         } else if (f.avgStatus === 'failed') {
-          showNote('Card Ladder could not answer (' + (f.avgReason || 'no reason given') + '). Not confirmed as a pass.', true);
-        } else {
-          var info = describeFailure(f.avgReason || 'Could not reach the averages service.', 0);
-          showNote(info.message + ' Not confirmed as a pass.', true);
+          return w('Card Ladder could not answer (' + (f.avgReason || 'no reason given') + '). Not confirmed as a pass.');
         }
+        var info = describeFailure(f.avgReason || 'Could not reach the averages service.', 0);
+        return w(info.message + ' Not confirmed as a pass.');
       } else if (priced.rejected && f.noValue) {
         // Triumph gave no value and none is waited for: the plain reason, at once.
-        showNote('Not buying: no Card Ladder value.', true);
+        return w('Not buying: no Card Ladder value.');
       } else if (priced.rejected) {
         // A card no band takes, or one a rule turns down with its own plain reason (language, no value, not enough sales...): say which.
-        showNote(!priced.why || priced.why === PriceCore.REJECT_WHY
+        return w(!priced.why || priced.why === PriceCore.REJECT_WHY
           ? 'No band on the sheet takes this card (' + PriceCore.REJECT_WHY + ').'
-          : 'Not buying: ' + priced.why + '.', true);
+          : 'Not buying: ' + priced.why + '.');
       } else if (priced.staffPrice) {
         // Only a price saved on this phone before nothing was left for staff to price still carries this flag.
-        showNote('Staff will price this one: ' + (priced.why || 'flagged') + '.', true);
-      } else {
-        showNote((priced.rateName || '') + (f.sport ? ' · ' + f.sport : ''));
+        return w('Staff will price this one: ' + (priced.why || 'flagged') + '.');
       }
+      return { text: (priced.rateName || '') + (f.sport ? ' · ' + f.sport : ''), warn: false, kind: '' };
     }
 
     // ── hide mode: the seller card is the ONLY thing on screen with a number, and that number is the
@@ -33284,7 +33376,7 @@ var CompsPane = (function () {
     // own (#ux2-root). With the gate off the only thing here that runs is ux2Want(), which reads the viewer's id and two switches: no element is made,
     // no class is set, no function is wrapped. The old screens are untouched underneath; the new one only covers them.
     /* UX2:START */
-    var ux2 = { on: false, tab: 'scan', mode: 'open', cat: null, expanded: {}, fullsOpen: {}, manual: false, dismissed: null, cap: null, adjusting: false, last: '', toast: '', toastTimer: null, root: null, styleEl: null, themeEl: null, wrapped: false, pane: null };
+    var ux2 = { on: false, tab: 'scan', mode: 'open', cat: null, expanded: {}, fullsOpen: {}, manual: false, sheetUp: false, dragged: 0, drag: null, seenKey: null, rs: 0, guideWatch: null, dismissed: null, cap: null, adjusting: false, last: '', toast: '', toastTimer: null, root: null, styleEl: null, themeEl: null, wrapped: false, pane: null };
     function ux2Flag() { try { return localStorage.getItem(Ux2.FLAG_KEY); } catch (e) { return null; } }
     function ux2Uid() {
       var id = '';
@@ -33341,8 +33433,14 @@ var CompsPane = (function () {
       document.body.classList.add('ux2');
       ux2.root.addEventListener('click', ux2Click);
       ux2.root.addEventListener('change', ux2Change);
+      ux2.root.addEventListener('submit', ux2Submit);
       ux2.root.addEventListener('input', ux2Input);
+      ux2.root.addEventListener('pointerdown', ux2PDown);
+      ux2.root.addEventListener('pointerup', ux2PEnd);
+      ux2.root.addEventListener('pointercancel', ux2PEnd);
       ux2Wrap();
+      ux2WatchGuide();
+      ux2Resize();
       try { if (portalPane) leavePortal(); } catch (e) { /* the scanner is what shows */ }
       if (lkLocks(lk.mode)) { lkLoadAlloc(false); lkLoadLocks(false); }
     }
@@ -33350,7 +33448,56 @@ var CompsPane = (function () {
       ux2.on = false;
       try { document.body.classList.remove('ux2'); document.body.classList.remove('ux2-manual'); } catch (e) { /* gone */ }
       [ux2.root, ux2.styleEl, ux2.themeEl].forEach(function (el) { try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* gone */ } });
-      ux2.root = ux2.styleEl = ux2.themeEl = null; ux2.last = '';
+      ux2.root = ux2.styleEl = ux2.themeEl = null; ux2.last = ''; ux2.sheetUp = false; ux2.drag = null;
+      try { if (ux2.guideWatch) ux2.guideWatch.disconnect(); } catch (e) { /* gone */ }
+      ux2.guideWatch = null;
+      ux2Resize();
+    }
+    /** The scanner reads from #sc-sg-cam (pinned to the camera area by the stylesheet): ask it to place its scan zone again by sending the resize every layout change sends
+        (placeGuide, the app's camera surface and the corners all follow it), once per frame. */
+    function ux2Resize() {
+      if (ux2.rs) return;
+      var run = function () { ux2.rs = 0; try { window.dispatchEvent(new Event('resize')); } catch (e) { /* no event */ } ux2Align(); };
+      try { ux2.rs = window.requestAnimationFrame(run); } catch (e) { ux2.rs = 0; run(); }
+    }
+    /** The drawn corners sit on the scanner's own scan zone (SinglesPane.guide(), in #sc-sg-cam's box), not on guessed percents. */
+    function ux2Align() {
+      try {
+        var br = ux2.root && ux2.root.querySelector ? ux2.root.querySelector('[data-ux2-br]') : null;
+        var cam = document.getElementById('sc-sg-cam');
+        if (!br || !cam) return;
+        var g = SinglesPane.guide();
+        var r = cam.getBoundingClientRect();
+        var pr = br.parentNode.getBoundingClientRect();
+        if (!g || !r.width || !g.width) return;
+        br.style.left = Math.round(r.left - pr.left + g.x) + 'px'; br.style.top = Math.round(r.top - pr.top + g.y) + 'px';
+        br.style.width = Math.round(g.width) + 'px'; br.style.height = Math.round(g.height) + 'px';
+        br.style.right = 'auto'; br.style.bottom = 'auto';
+      } catch (e) { /* the percent fallback stays */ }
+    }
+    function ux2WatchGuide() {
+      try {
+        var gel = document.getElementById('sc-sg-guide');
+        if (!gel || typeof MutationObserver === 'undefined' || ux2.guideWatch) return;
+        ux2.guideWatch = new MutationObserver(function () { ux2Align(); });
+        ux2.guideWatch.observe(gel, { attributes: true, attributeFilter: ['style', 'class'] });
+      } catch (e) { /* aligned on every redraw anyway */ }
+    }
+    function ux2SetSheet(up) { ux2.sheetUp = !!up; ux2.last = ''; ux2Touch(); }
+    function ux2PDown(ev) {
+      var g = ux2Closest(ev, '.ux2-grab');
+      if (!g) return;
+      ux2.drag = { y: ev.clientY, id: ev.pointerId };
+      try { if (g.setPointerCapture) g.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the root */ }
+    }
+    /** The grab bar: a drag of more than 40 px up raises the sheet, down lowers it (the click that follows a drag is ignored); a plain tap is the 'sheet' action. */
+    function ux2PEnd(ev) {
+      var d = ux2.drag;
+      if (!d || (ev.pointerId !== undefined && d.id !== undefined && ev.pointerId !== d.id)) return;
+      ux2.drag = null;
+      if (ev.type === 'pointercancel') return;
+      var dy = ev.clientY - d.y;
+      if (Math.abs(dy) > 40) { ux2.dragged = Date.now(); ux2SetSheet(dy < 0); }
     }
     /** Called after every redraw the page makes (and by applyLockMode / renderAuthState): turns the screen on or off with the gate, then redraws it. */
     function ux2Touch() {
@@ -33395,8 +33542,39 @@ var CompsPane = (function () {
     }
     function ux2Cf(conf) { var c = CardView.confView(conf); return c.known ? 'CF ' + c.n : ''; }
     function ux2Taken(item) { return !!(item && item.reasonCode === 'already_locked' && item.mine !== 'locked' && item.mine !== 'queued'); }
+    /** What the market line says: the card's value, else its average, else the plain words. */
+    function ux2MarketText(f) {
+      var tv = triumphValue(f);
+      if (tv != null) return money(tv);
+      if (f && typeof f.avg3Cents === 'number' && f.avg3Cents > 0) return money(f.avg3Cents);
+      return TriumphDown.waitingForValue(f) ? 'Getting value…' : 'No value';
+    }
+    /** What the page's own cert box says about the last thing typed (an error, or the grader to pick): shown under the typing row. */
+    function ux2Typed() {
+      if (!ux2.manual) return null;
+      var err = '', pick = null;
+      try { err = dom.boxErr && !dom.boxErr.hidden ? String(dom.boxErr.textContent || '') : ''; } catch (e) { err = ''; }
+      try { pick = dom.graderPick && !dom.graderPick.hidden ? { text: String(dom.graderPickText.textContent || '') } : null; } catch (e) { pick = null; }
+      return { err: err, pick: pick };
+    }
+    /** The typing row sends what was typed through the page's own cert box and Price it button (the same path as a scan or a paste): taken, or kept for a fix. */
+    function ux2Submit(ev) {
+      var form = ev && ev.target && ev.target.closest ? ev.target.closest('[data-ux2-form]') : null;
+      if (!form) return;
+      ev.preventDefault();
+      var inp = form.querySelector('.ux2-in');
+      var v = inp ? String(inp.value || '').trim() : '';
+      if (!v) return;
+      try {
+        dom.certInput.value = v;
+        dom.certInput.dispatchEvent(new Event('input', { bubbles: true }));
+        dom.certGo.click();
+        if (inp && !String(dom.certInput.value || '').trim()) { inp.value = ''; ux2.manual = false; try { inp.blur(); } catch (e2) { /* no keypad */ } } // taken: the box is empty again, the keypad goes so the result and the tab bar show
+      } catch (e) { /* the page's own box is untouched */ }
+      ux2.last = ''; ux2Touch();
+    }
     function ux2ScanModel() {
-      var m = { manualOpen: ux2.manual, phase: 'idle', pile: null, card: null };
+      var m = { manualOpen: ux2.manual, sheetUp: ux2.sheetUp, phase: 'idle', pile: null, card: null, typed: ux2Typed() };
       var lockOnly = lkOn();
       if (lockOnly) {
         if (lk.mode === 'check') return m;
@@ -33405,13 +33583,15 @@ var CompsPane = (function () {
         if (!item || lk.phase === 'idle' || lk.phase === 'list' || lk.phase === 'failed') return m;
         var st = lkCardState(item, true);
         var parts = CardView.shortCard(item.card || '');
-        var hasRate = !st.noRate && hasNumber(item.youGetDollars);
+        var hasRate = !st.noRate && hasNumber(item.youGetDollars) && Number(item.youGetDollars) > 0; // a $0.00 offer is no offer
         m.phase = 'card';
         m.card = {
-          name: parts.card || ('Cert ' + item.cert), number: parts.number || '', set: parts.set || '', imageUrl: CardView.photoSrc(item.imageUrl) || '',
-          gradeChip: CardView.gradeLabel(item.grader, item.grade), cf: '',
+          name: parts.card || ('Cert ' + item.cert), number: parts.number || '', set: parts.set || '', imageUrl: CardView.photoSrc(item.imageUrl) || lkPhotoOf(item.cert) || '',
+          gradeChip: Ux2.gradeChip(item.grader, item.grade, item.cert), cf: '',
           offer: hasRate ? Ux2.offerView({ cents: Math.round(Number(item.youGetDollars) * 100), pct: item.youGetPct, basis: 'lock' }) : null,
-          why: hasRate ? '' : st.status, whyNote: hasRate ? '' : st.note, taken: ux2Taken(item), fit: ux2Fit(item), sales: [], noPile: true,
+          why: hasRate ? '' : st.status, whyNote: hasRate ? '' : st.note,
+          market: hasNumber(item.marketValue) && Number(item.marketValue) > 0 ? LockMode.moneyText(item.marketValue) : 'No value',
+          taken: ux2Taken(item), fit: ux2Fit(item), sales: [], noPile: true, canRemove: false,
           lock: st.actions ? { html: st.actions } : null
         };
         return m;
@@ -33434,15 +33614,43 @@ var CompsPane = (function () {
       var pv = li ? LockMode.priceLockView(li, lk.ctx, plBuyState(lk.plKey)) : null;
       var lockHtml = null;
       if (li && (pv || lk.phase === 'working' || lk.phase === 'confirm' || lk.phase === 'done')) { var ls = lkCardState(li, false); lockHtml = ls.actions || null; }
+      // WHY there is no offer: the headline (Not buying right now, Needs average ...) and the reason under it, from the SAME chain the squares' note reads
+      var head = has ? '' : OfferRules.payText(shown, f.avgStatus, money);
+      var why = has ? '' : (ratesLoading() && price && price.noSheet ? LOOKING_UP : head);
+      var note = has ? '' : currentNote(f, price).text;
+      if (note && /^Not buying/.test(head)) note = note.replace(/^Not buying:\s*/, '');
+      if (note) note = note.charAt(0).toUpperCase() + note.slice(1);
+      if (note === head) note = '';
+      var taken = ux2Taken(li);
       m.phase = 'card';
       m.card = {
-        name: tp.card || f.title || ('Cert ' + f.cert), number: tp.number || '', set: tp.set || '', imageUrl: CardView.photoSrc(f.imageUrl) || '',
-        gradeChip: CardView.gradeLabel(f.grader, f.gradeText || f.grade), cf: triumphValue(f) != null ? ux2Cf(f.confidence) : '',
+        name: tp.card || f.title || ('Cert ' + f.cert), number: tp.number || '', set: tp.set || '',
+        imageUrl: CardView.photoSrc(f.imageUrl) || (li ? CardView.photoSrc(li.imageUrl) : '') || lkPhotoOf(f.cert) || '',
+        gradeChip: Ux2.gradeChip(f.grader, f.gradeText || f.grade, f.cert, li && li.grade), cf: triumphValue(f) != null ? ux2Cf(f.confidence) : '',
         offer: has ? Ux2.offerView({ cents: shown.payoutCents, pct: shown.pct, basis: shown.basis, clCents: triumphValue(f), avg3Cents: f.avg3Cents }) : null,
-        why: has ? '' : OfferRules.payText(shown, f.avgStatus, money), whyNote: '', taken: ux2Taken(li),
-        fit: li ? ux2Fit(li) : null, sales: ux2Sales(f), lock: lockHtml ? { html: lockHtml } : null, noPile: false
+        why: why, whyNote: note, market: ux2MarketText(f), taken: taken,
+        fit: li ? ux2Fit(li) : null, sales: ux2Sales(f), lock: lockHtml ? { html: lockHtml } : null, noPile: false, canRemove: !!(price && price.rejected) || taken
       };
       return m;
+    }
+    /** The Pile screen's rows: slabTrayData (the tray's own row model: card, grade, state, total) joined with each card's photo and the cert/grader its Remove needs. */
+    function ux2PileModel() {
+      var d = slabTrayData();
+      var byKey = {};
+      pile.list().forEach(function (c) { byKey[pileMetaKey(c.grader, c.certKey)] = c; });
+      return {
+        count: d.rows.length, total: d.payText || '', payKey: d.payKey, hidden: d.hidden,
+        rows: d.rows.map(function (r) {
+          var c = byKey[r.key] || null;
+          var meta = pileMeta[r.key];
+          var pend = r.pending ? { kind: 'chk', text: r.pending === 'pricing' ? 'Pricing' : 'Not priced' } : null;
+          return {
+            key: r.key, name: r.card, number: r.number, set: r.set, grade: r.grade, cert: r.cert, grader: c ? c.grader : '',
+            imageUrl: CardView.photoSrc(meta && meta.facts && meta.facts.imageUrl) || lkPhotoOf(r.cert) || '',
+            state: pend || r.pill, current: r.key === currentKey, pending: !!r.pending || !c
+          };
+        })
+      };
     }
     function ux2OpenModel() {
       var v = Ux2.openView(lk.alloc, { cat: ux2.cat, expanded: ux2.expanded, fullsOpen: ux2.fullsOpen });
@@ -33480,18 +33688,26 @@ var CompsPane = (function () {
       var body = '';
       if (tab === 'open') body = Ux2.openHtml(ux2OpenModel().v, ux2.mode, ux2OpenModel().rates, { loading: lk.allocBusy, err: lk.allocErr });
       else if (tab === 'locks') body = Ux2.locksHtml(ux2LocksModel());
+      else if (tab === 'pile') body = Ux2.pileHtml(ux2PileModel());
       else if (tab === 'settings') { if (ux2.adjusting) return; body = Ux2.settingsHtml(ux2SettingsModel()); }
-      else body = portalPane ? '' : Ux2.scanHtml(ux2ScanModel());
-      var html = body + Ux2.tabsHtml(tab) + (ux2.toast ? '<div class="ux2-toast" role="status">' + Ux2.esc(ux2.toast) + '</div>' : '');
+      else {
+        if (currentKey !== ux2.seenKey) { ux2.seenKey = currentKey; ux2.sheetUp = false; } // a new card shows over the camera again
+        body = portalPane ? '' : Ux2.scanHtml(ux2ScanModel());
+      }
+      var html = body + Ux2.tabsHtml(tab === 'pile' ? 'scan' : tab) + (ux2.toast ? '<div class="ux2-toast" role="status">' + Ux2.esc(ux2.toast) + '</div>' : '');
       document.body.classList.toggle('ux2-manual', ux2.manual && tab === 'scan');
       if (html === ux2.last) return;
       ux2.last = html;
+      var typed = ux2.root.querySelector ? ux2.root.querySelector('.ux2-in') : null;
+      var keep = typed ? { v: typed.value, f: document.activeElement === typed } : null;
       ux2.root.innerHTML = html;
+      if (keep) { var again = ux2.root.querySelector('.ux2-in'); if (again) { again.value = keep.v; if (keep.f) { try { again.focus(); } catch (e) { /* no keypad */ } } } }
+      ux2Align();
     }
     function ux2SetTab(tab) {
       ux2.tab = tab;
       ux2.adjusting = false;
-      if (tab === 'scan') { try { if (portalPane) leavePortal(); } catch (e) { /* stays */ } }
+      if (tab === 'scan') { try { if (portalPane) leavePortal(); } catch (e) { /* stays */ } ux2Resize(); }
       if (tab === 'open' && lkLocks(lk.mode)) lkLoadAlloc(false);
       if (tab === 'locks' && lkLocks(lk.mode)) lkLoadLocks(false);
       ux2.last = '';
@@ -33512,8 +33728,26 @@ var CompsPane = (function () {
       var a = ux2Closest(ev, '[data-ux2-act]');
       if (!a) return;
       var act = String(a.getAttribute('data-ux2-act'));
-      if (act === 'manual') { ux2.manual = !ux2.manual; ux2.last = ''; ux2Touch(); if (ux2.manual) { try { dom.certInput.focus(); } catch (e) { /* no keypad */ } } return; }
-      if (act === 'add') { ux2.dismissed = currentKey; ux2Toast('Added to pile'); ux2.last = ''; ux2Touch(); return; }
+      if (act === 'manual') { ux2.manual = !ux2.manual; ux2.last = ''; ux2Touch(); if (ux2.manual) { try { var ti = ux2.root.querySelector('.ux2-in'); if (ti) ti.focus(); } catch (e) { /* no keypad */ } } return; }
+      if (act === 'add') { ux2.dismissed = currentKey; ux2.sheetUp = false; ux2.last = ''; ux2Touch(); return; } // every scan is already on the pile: this only clears the card for the next one
+      if (act === 'grader') { try { var gb = dom.graderPick.querySelector('[data-grader="' + a.getAttribute('data-grader') + '"]'); if (gb) gb.click(); } catch (e) { /* stays */ } ux2.last = ''; ux2Touch(); return; }
+      if (act === 'sheet') { if (Date.now() - ux2.dragged < 450) return; ux2SetSheet(!ux2.sheetUp); return; }
+      if (act === 'pile') { ux2.tab = 'pile'; ux2.last = ''; ux2Touch(); return; }
+      if (act === 'scan') { ux2SetTab('scan'); return; }
+      if (act === 'pick') {
+        var pk = a.getAttribute('data-key');
+        if (pk && pileMeta[pk] && pileMeta[pk].facts) { currentKey = pk; ux2.dismissed = null; ux2.sheetUp = false; ux2.seenKey = pk; try { renderCurrent(); } catch (e) { /* redrawn below */ } }
+        ux2SetTab('scan');
+        return;
+      }
+      if (act === 'rm') { try { removePileRow(a); } catch (e) { /* stays on the pile */ } ux2.last = ''; ux2Touch(); return; }
+      if (act === 'remove') {
+        var re = null;
+        pile.list().forEach(function (c) { if (pileMetaKey(c.grader, c.certKey) === currentKey) re = c; });
+        if (re) { var rk = currentKey, attrs = { 'data-key': rk, 'data-cert': re.cert, 'data-grader': re.grader }; try { removePileRow({ getAttribute: function (n) { return attrs[n]; } }); } catch (e) { /* stays */ } }
+        ux2.dismissed = null; ux2.last = ''; ux2Touch();
+        return;
+      }
       if (act.indexOf('mode:') === 0) { ux2.mode = act.slice(5); ux2.last = ''; ux2Touch(); return; }
       if (act.indexOf('grp:') === 0) { var g = act.slice(4); if (ux2.expanded[g]) delete ux2.expanded[g]; else ux2.expanded[g] = true; ux2.last = ''; ux2Touch(); return; }
       if (act.indexOf('fulls:') === 0) { var fg = act.slice(6); if (ux2.fullsOpen[fg]) delete ux2.fullsOpen[fg]; else ux2.fullsOpen[fg] = true; ux2.last = ''; ux2Touch(); return; }
