@@ -15221,6 +15221,18 @@ function rawCss(tabs) {
     P + ' .sc-sg-btns .sc-btn{min-height:44px}',
     P + ' .sc-sg-flip{min-height:44px;min-width:56px}',
     P + ' .sc-sg-foot{flex:none;height:44px!important;min-height:44px!important;padding:0 12px}',
+    // a card taller than the room left on a short phone (under 820 px high, 390x844 fits as it is): the card goes compact so the condition / how
+    // many row comes up into view, and what still does not fit scrolls INSIDE the deck (the page marks it sc-sg-capped) with room under the last
+    // control and a soft fade at the foot, so the row never ends hard at the edge. The dots and the flashlight have their own row under the deck.
+    '@media (max-height:820px){' + [
+      P + ' .sc-sg-slide{padding-top:6px;padding-bottom:12px}',
+      P + ' .sc-sg-pic,' + P + ' .sc-sg-failed-pic{width:64px}',
+      P + ' .sc-sg-name{font-size:17px}',
+      P + ' .sc-sg-pill,' + P + ' .sc-sg-selver{margin-top:4px}',
+      P + ' .sc-sg-ctl{margin-top:6px}'
+    ].join('') + '}',
+    P + ' .sc-sg-deck{scroll-padding-bottom:12px}',
+    P + ' .sc-sg-deck.sc-sg-capped{padding-bottom:0;-webkit-mask-image:linear-gradient(#000 calc(100% - 14px),transparent);mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}',
     P + ' .sc-sg-dots i{background:var(--ux-line)}',
     P + ' .sc-sg-dots i.sc-sg-on{background:var(--ux-tx)}',
     P + ' #sc-sg-torch{width:44px;height:44px}',
@@ -18731,6 +18743,14 @@ function matchItem(id, result, hint) {
 }
 
 var NO_SIGNAL = "No signal. It's kept here: tap Retry when you have signal.";
+var NO_CARD = 'No card found. Try again or type it.';
+/**
+ * The photo matcher's top confidence (0 to 1, singlesLive readCandidate) under which the picture is NOT a card we can name: a
+ * keyboard answered 'Tsareena V 246/264' as an unsure match. A JUDGEMENT, not a measurement: real unsure cards in the tests sit at
+ * 0.4 to 0.6, so this floor is well under them. Raise it to turn away more junk, lower it if a real blurry card ever shows 'No card
+ * found'. A missing confidence never trips it (an older matcher keeps today's behaviour). The ONE place to tune it.
+ */
+var PHOTO_NO_MATCH_FLOOR = 0.25;
 var NOT_TOLD = "Couldn't tell which card this is. Try again with the card filling the frame, or type it.";
 var PAUSED = 'Photo matching is paused for a few minutes. Type the card or try again soon.';
 var BUSY = 'Busy, try again in a moment';
@@ -18824,6 +18844,19 @@ var NO_PHOTO_HINT = 'No photo match: check it';
  * The photo match's answer as singlesText.shutterOutcome takes it ({ candidates, confident }), or null when it didn't
  * answer: no signal, a pause or a limit (stoppedUntil), or any trouble (error). An answer with no cards is an answer.
  */
+/**
+ * True when the photo match answered, was not confident, and its best card scored under PHOTO_NO_MATCH_FLOOR. Three states by the
+ * top confidence: under the floor = no match, from the floor up to sure = 'Not sure' (a card to check), sure = as before.
+ * `textAgrees` (the text reading already sure or pinned on a card) always wins: then the photo's low score is not the whole story.
+ */
+function photoBelowFloor(found, textAgrees) {
+  if (!found || textAgrees || found.confident === true) return false;
+  var answer = photoAnswer(found);
+  if (!answer || !Array.isArray(answer.candidates) || !answer.candidates.length) return false;
+  var c = answer.candidates[0] && answer.candidates[0].confidence;
+  return typeof c === 'number' && isFinite(c) && c < PHOTO_NO_MATCH_FLOOR;
+}
+
 function photoAnswer(found) {
   if (found.offline || found.stoppedUntil != null || String(orElse(found.error, '')).trim()) return null;
   var out = { candidates: found.candidates, confident: found.confident };
@@ -19366,6 +19399,7 @@ function createSinglesFlow(deps) {
    * ("step" is the app's "action", renamed for scanner/noLock.test.js; see singlesText.js shutterOutcome.)
    */
   function afterRead(out, found, pinned, opts) {
+    if (out.step !== 'add' && photoBelowFloor(found, !!pinned || !!(out.result && out.result.sure))) return { step: 'failed', reason: NO_CARD, retryable: true };
     return languageGate(decideRead(out, found, pinned), found, opts);
   }
 
@@ -19508,7 +19542,7 @@ function createSinglesFlow(deps) {
     TAP_GUARD_MS: TAP_GUARD_MS, AUTO_GUARD_MS: AUTO_GUARD_MS, NEXT_CARD_MS: NEXT_CARD_MS, tapGuardMs: tapGuardMs,
     tapCounts: tapCounts, addTap: addTap, movedOn: movedOn, cardHeld: cardHeld, matchCardFree: matchCardFree,
     nextCardMayOpen: nextCardMayOpen, fromLastSeller: fromLastSeller, photoMatchHas: photoMatchHas, tookOffNote: tookOffNote,
-    parkOpen: parkOpen, rowsMoved: rowsMoved, pileStep: pileStep, matchItem: matchItem, failedReason: failedReason, shortReason: shortReason,
+    parkOpen: parkOpen, rowsMoved: rowsMoved, pileStep: pileStep, matchItem: matchItem, failedReason: failedReason, photoBelowFloor: photoBelowFloor, NO_CARD: NO_CARD, PHOTO_NO_MATCH_FLOOR: PHOTO_NO_MATCH_FLOOR, shortReason: shortReason,
     queueTake: queueTake, NO_PHOTO_HINT: NO_PHOTO_HINT, photoAnswer: photoAnswer, KEEP_PHOTO_CHARS: KEEP_PHOTO_CHARS,
     PHOTO_NOT_KEPT: PHOTO_NOT_KEPT, queueToKeep: queueToKeep, savedToCheck: savedToCheck, restoreToCheck: restoreToCheck,
     PILE_KEY: PILE_KEY, TO_CHECK_KEY: TO_CHECK_KEY, PHOTO_KEY: PHOTO_KEY,
@@ -19574,6 +19608,9 @@ window.SinglesFlow = {
   matchItem: matchItem,
   failedReason: failedReason,
   shortReason: shortReason,
+  photoBelowFloor: photoBelowFloor,
+  NO_CARD: NO_CARD,
+  PHOTO_NO_MATCH_FLOOR: PHOTO_NO_MATCH_FLOOR,
   queueTake: queueTake,
   NO_PHOTO_HINT: NO_PHOTO_HINT,
   photoAnswer: photoAnswer,
@@ -22740,7 +22777,10 @@ window.SinglesPrice = {
         if (ticket && ticket.slab) { say(SLAB_NOT_RAW); render(); return; }
         var had = {};
         pile.lines().forEach(function (l) { had[l.key] = true; });
-        if (res && flow.photoOutcome(res) !== 'none') {
+        if (res && flow.photoBelowFloor(found)) {
+          keepFailed({ id: lid, kind: 'failed', photo: photo, reason: flow.NO_CARD, retryable: true });
+          if (ticket) ticket.queueId = lid;
+        } else if (res && flow.photoOutcome(res) !== 'none') {
           var added = photoBack(res, lid, null);
           if (added && added.lineKey && !had[added.lineKey]) placed[added.lineKey] = lid; // the line keeps the loading card's place
           keepOwn(added, lid, photo);
