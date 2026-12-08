@@ -1720,6 +1720,10 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-signin-link:focus-visible{outline:none;box-shadow:0 0 0 3px var(--sc-focus-soft);}
   #tab-scanner .sc-setup-user{color:var(--sc-ink);font-weight:800;}
   #tab-scanner .sc-box-err,#tab-scanner .sc-signin-err,#tab-scanner .sc-flat-err{font-size:var(--sc-fs-label);font-weight:700;line-height:1.45;color:var(--sc-err-ink);}
+  /* a number read off the slab's label (scanner/labelOcr.js): says what was read, and one tap to correct it (a pill over the top of the screen, whatever the layout) */
+  #tab-scanner .sc-ocr-note{position:fixed;z-index:60;left:12px;right:12px;top:calc(env(safe-area-inset-top, 0px) + 10px);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 6px 14px;border-radius:16px;background:var(--sc-fill-focus);color:var(--sc-ink);box-shadow:0 2px 10px rgba(0,0,0,.18), var(--sc-ring);font-size:var(--sc-fs-label);font-weight:700;line-height:1.3;}
+  #tab-scanner .sc-ocr-note[hidden]{display:none;}
+  #tab-scanner .sc-ocr-note .sc-btn{flex:none;}
 
   /* ── the card on screen: the ringed grade, its name and cert, then Avg of 3 and CL value ── */
   #tab-scanner .sc-result{
@@ -3231,6 +3235,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-lk-grp-line{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;margin:0;font-size:var(--sc-fs-label);line-height:1.4;color:var(--sc-muted);}
   #tab-scanner .sc-lk-grp-range{font-size:var(--sc-fs-row);font-weight:700;color:var(--sc-ink);font-variant-numeric:tabular-nums;}
   #tab-scanner .sc-lk-grp-rules{font-size:var(--sc-fs-label);font-weight:600;color:var(--sc-muted);}
+  #tab-scanner .sc-lk-grp-cond{margin:4px 0 0;font-size:var(--sc-fs-label);line-height:1.4;color:var(--sc-muted);text-align:right;}
   #tab-scanner .sc-lk-names{margin:0;font-size:var(--sc-fs-label);line-height:1.5;color:var(--sc-muted);overflow-wrap:anywhere;}
   #tab-scanner .sc-lk-toggle{
     --sc-i:var(--i-chevron-down);display:flex;align-items:center;justify-content:space-between;gap:10px;width:calc(100% + 32px);min-height:48px;margin:0 -16px;padding:0 16px;border:0;border-top:1px solid var(--sc-line);
@@ -3276,6 +3281,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-lk-row-you{grid-column:3;grid-row:1;justify-self:end;font-size:var(--sc-fs-body);font-weight:800;line-height:1.2;color:var(--sc-ink);font-variant-numeric:tabular-nums;white-space:nowrap;}
   #tab-scanner .sc-lk-row-rate{grid-column:3;grid-row:2;justify-self:end;font-size:var(--sc-fs-label);line-height:1.3;color:var(--sc-muted);font-variant-numeric:tabular-nums;}
   #tab-scanner .sc-lk-row-why{grid-column:2 / -1;font-size:var(--sc-fs-label);font-weight:700;line-height:1.4;color:var(--sc-err-ink);}
+  #tab-scanner .sc-lk-row-note{grid-column:2 / -1;font-size:var(--sc-fs-label);line-height:1.4;color:var(--sc-muted);}
   /* a queued card's way off the list: a plain words button, 44px to tap, under the card's own lines */
   #tab-scanner .sc-lk-rm{
     grid-column:2 / -1;justify-self:start;min-height:44px;margin:0 0 -8px;padding:0 14px 0 0;border:0;border-radius:12px;cursor:pointer;background:none;
@@ -3583,6 +3589,11 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
       </div>
       <button type="button" class="sc-hide-btn" id="sc-hide-btn" aria-pressed="false"><span id="sc-hide-label">Hide</span></button>
       <button type="button" class="sc-type-btn" id="sc-type-btn" aria-label="Type a cert number" aria-expanded="false"></button>
+    </div>
+
+    <div class="sc-ocr-note" id="sc-ocr-note" role="status" aria-live="polite" hidden>
+      <span id="sc-ocr-note-text"></span>
+      <button type="button" class="sc-btn sc-btn-quiet" id="sc-ocr-wrong">Wrong number?</button>
     </div>
 
     <section class="sc-entry" id="sc-box-card">
@@ -8977,6 +8988,391 @@ window.AutoScan = {
 
 (function () {
 'use strict';
+// Reading a slab's cert number from the PRINTED digits on its label, for the day a barcode will not read (glare on the case, a scuffed
+// sleeve, a damaged label): the decisions only (pure, dependency-free, no DOM, no timers of its own, so node tests them and
+// build-portal.js's embedWholeFile drops it into the page as window.LabelOcr).
+//
+// STATE (2026-12-08): the feature is OFF (LABEL_OCR_ENABLED = false) because no text recognizer is available to this page today:
+//   - the phone apps (phone-app/android, phone-app/ios) expose NO text recognition on the bridge: only barcodes (ML Kit barcode-scanning,
+//     Apple Vision barcodes) and a photo for the card matcher. The page's text reader for cards (CARD_FROM_VERSION 5) needs a bridge
+//     function (cardSupported) that no shipped build has either;
+//   - TextDetector (the browser's Shape Detection API) is not in Safari at all, and in Chrome only on a few platforms behind a flag.
+// So this file is the whole pure side (the label band to crop, digit-run extraction with the O/0 and l/1 mix-ups handled, cert-shape
+// validation, the two-frame confirmation, the 5 s same-cert block, the miss timer, the tap path) and ONE plug-in point: a recognizer is any
+// function (frame) -> Promise of lines [{ text, box?: {x,y,w,h}, confidence?: 0..1 }] (or one string, or an array of strings), handed to
+// createLabelOcr({ recognizer }) / setRecognizer. Nothing here sends a frame anywhere; a recognizer must run on the device.
+//
+// To turn it on, a recognizer has to exist, then flip LABEL_OCR_ENABLED (or set window.IOP_LABEL_OCR = true to try it on one device):
+//   - Android: add com.google.mlkit:text-recognition (bundled model, on-device, no network, no key) to phone-app/android and a bridge
+//     message that takes a JPEG of the label band and answers its lines; the page wraps that in a recognizer;
+//   - iOS: VNRecognizeTextRequest (Apple Vision, built in, no dependency, recognitionLevel .accurate) answering the same lines;
+//   - a browser: textDetectorRecognizer(window) below plugs in TextDetector wherever it exists, with nothing to install.
+//
+// What it will and will not do (Josh, 12/08: "a covered or damaged barcode still works", and never a price from a guess):
+//   - a number is only a candidate when it is cert-shaped by the page's own rules (the page's validate = certs.js parseOneCert, scan on):
+//     PSA 7 to 9 digits, CGC 10 (or 13), nothing 11 or 12 long, no ISBN-looking 13, no "00" + 8 BGS-style serial, no zeros;
+//   - a digit run after a $, a POP / price / SKU / UPC word, with a decimal point or a thousands comma, is never a candidate;
+//   - the same number must be read in CONFIRM_FRAMES consecutive tries (or carry a recognizer confidence of HIGH_CONFIDENCE or more);
+//   - two different cert-shaped numbers in one try with no cert word to tell them apart read as nothing, never a guess;
+//   - the page then runs the SAME path a barcode takes (priceCert: dedupe, look-ahead, the pile, the 5 s same-cert block), so Triumph's
+//     lookup is what proves the cert exists; the person is told "Read 12345678 from the label" with a Wrong number? control;
+//   - it only tries after TRIGGER_MS with no cert-shaped barcode in view, at most every TRY_GAP_MS, and a recognizer that fails
+//     MAX_ERRORS times in a row is switched off for the visit. A tap on the camera that finds no barcode tries a few frames at once.
+'use strict';
+
+/** The master switch. OFF until a text recognizer ships (see the header). window.IOP_LABEL_OCR === true turns it on for one device. */
+var LABEL_OCR_ENABLED = false;
+
+/** With no cert-shaped barcode in view this long, the label's digits are tried. */
+var TRIGGER_MS = 1200;
+/** The fewest ms between two tries (a recognizer pass costs battery). */
+var TRY_GAP_MS = 700;
+/** The same number in this many consecutive tries is accepted. */
+var CONFIRM_FRAMES = 2;
+/** Tries further apart than this are not consecutive. */
+var CONFIRM_GAP_MS = 2500;
+/** A recognizer confidence at or above this is accepted from one try. */
+var HIGH_CONFIDENCE = 0.97;
+/** A number taken (by barcode or by its digits) is not taken again while tries keep seeing it, nor until this long after the last try that did. */
+var SAME_CERT_BLOCK_MS = 5000;
+/** A tap that found no barcode tries this many frames, this far apart. */
+var TAP_TRIES = 4;
+var TAP_GAP_MS = 350;
+/** After this many tries in a row that found no cert-shaped number at all (an empty table), tries come IDLE_SLOWDOWN times less often until one does. */
+var IDLE_TRIES = 4;
+var IDLE_SLOWDOWN = 3;
+/** A recognizer that throws or rejects this many times in a row is dropped for the visit. */
+var MAX_ERRORS = 3;
+/** The fewest and most digits a cert-shaped run can have (7 to 9 PSA, 10 CGC, 13 CGC: certs.js decides which). */
+var MIN_DIGITS = 7;
+var MAX_DIGITS = 13;
+/** The widest side of the picture a recognizer is given. */
+var MAX_SIDE = 1280;
+
+/** Whether the feature is on here: the constant, or window.IOP_LABEL_OCR === true. */
+function enabled(win) {
+  return LABEL_OCR_ENABLED === true || !!(win && win.IOP_LABEL_OCR === true);
+}
+
+// ── where to look ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The part of a video frame (w x h, video px) to read: the label is the top of a slab, so the top of what is held up. With a `guide` (the
+ * card frame, { x, y, w, h } in video px) its upper 45 %; without, the top 62 % of the frame's middle 90 %. Always inside the frame.
+ */
+function labelBand(w, h, guide) {
+  var fw = Number(w) || 0, fh = Number(h) || 0;
+  var r;
+  if (guide && guide.w > 0 && guide.h > 0) r = { x: guide.x, y: guide.y, w: guide.w, h: guide.h * 0.45 };
+  else r = { x: fw * 0.05, y: 0, w: fw * 0.9, h: fh * 0.62 };
+  var x0 = Math.max(0, Math.min(fw, r.x)), y0 = Math.max(0, Math.min(fh, r.y));
+  var x1 = Math.max(x0, Math.min(fw, r.x + r.w)), y1 = Math.max(y0, Math.min(fh, r.y + r.h));
+  return { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
+}
+
+/** The size to draw a band at so its longer side is at most MAX_SIDE. */
+function bandSize(band) {
+  var k = Math.min(1, MAX_SIDE / Math.max(1, band.w, band.h));
+  return { w: Math.max(1, Math.round(band.w * k)), h: Math.max(1, Math.round(band.h * k)) };
+}
+
+// ── digits out of text ─────────────────────────────────────────────────────────────────────────────
+
+var CONFUSED = { O: '0', o: '0', I: '1', l: '1', '|': '1' };
+/** A word before a number that says it is NOT a cert. */
+var NOT_CERT_BEFORE = /^(pop|pops|population|price|value|sku|upc|ean|isbn|item|order|invoice|tel|phone|tracking|qty|lot|total|usd|eur|gbp|cad|\$|£|€|©|\(c\))$/i;
+var CERT_WORD = /^cert(?:ificat(?:e|ion))?[#:.]*$/i;
+var NO_WORD = /^(?:no|num|number|nr)[.:#]*$/i;
+
+function wordOf(tok) {
+  return String(tok == null ? '' : tok).replace(/[:;,]+$/, '');
+}
+
+/** One token's digits, or null: a digit run, with at most one O / o / I / l / | read for a 0 or 1 (only in a run of 8 or more), or CGC's 1234567-001. */
+function fixToken(tok) {
+  var t = String(tok).replace(/^[#:;,()\[\]"'*]+|[#:;,()\[\]"'*.]+$/g, '');
+  if (/^\d{7}-\d{3}$/.test(t)) return { digits: t.replace('-', ''), subs: 0 };
+  if (!/^[0-9OoIl|]+$/.test(t)) return null;
+  var subs = 0, out = '';
+  for (var i = 0; i < t.length; i++) {
+    var ch = t.charAt(i);
+    if (CONFUSED[ch]) { out += CONFUSED[ch]; subs++; } else out += ch;
+  }
+  if (subs > 1 || (subs > 0 && t.length < 8) || t.length - subs < 6) return null;
+  return { digits: out, subs: subs };
+}
+
+/** Anything a recognizer may answer, as [{ text, box, confidence }], one per line of text. */
+function normalizeLines(input) {
+  var out = [];
+  function add(text, box, conf) {
+    String(text == null ? '' : text).split(/\r?\n/).forEach(function (line) {
+      line = line.replace(/\s+/g, ' ').trim();
+      if (!line) return;
+      var b = box && isFinite(box.x) && isFinite(box.y) && box.w > 0 && box.h > 0 ? { x: box.x, y: box.y, w: box.w, h: box.h } : null;
+      out.push({ text: line, box: b, confidence: typeof conf === 'number' && isFinite(conf) ? conf : null });
+    });
+  }
+  if (typeof input === 'string') add(input, null, null);
+  else if (Array.isArray(input)) {
+    input.forEach(function (it) {
+      if (typeof it === 'string') add(it, null, null);
+      else if (it && typeof it === 'object') add(it.text != null ? it.text : it.rawValue, it.box || it.boundingBox || null, it.confidence);
+    });
+  }
+  return out;
+}
+
+/** The last word of the line just left of `line` on the same row (when boxes are known), else ''. */
+function leftNeighbourWord(line, lines) {
+  if (!line.box) return '';
+  var b = line.box, best = null;
+  lines.forEach(function (m) {
+    if (m === line || !m.box) return;
+    var top = Math.max(b.y, m.box.y), bot = Math.min(b.y + b.h, m.box.y + m.box.h);
+    if (bot - top < Math.min(b.h, m.box.h) * 0.5) return;
+    var gap = b.x - (m.box.x + m.box.w);
+    if (gap < -2 || gap > Math.max(b.w, m.box.w, 40)) return;
+    if (!best || gap < best.gap) best = { gap: gap, line: m };
+  });
+  if (!best) return '';
+  var toks = best.line.text.split(' ');
+  return wordOf(toks[toks.length - 1]);
+}
+
+/** Every digit run in `lines` that might be a cert, with what the line around it says: [{ digits, subs, labelled, hint, confidence, line }]. */
+function candidates(lines) {
+  var found = [];
+  lines.forEach(function (line) {
+    var text = line.text;
+    var graders = [];
+    if (/\bpsa\b/i.test(text)) graders.push('psa');
+    if (/\bcgc\b/i.test(text)) graders.push('cgc');
+    var hint = graders.length === 1 ? graders[0] : null;
+    var seen = {};
+    function push(digits, subs, labelled) {
+      if (digits.length < MIN_DIGITS || digits.length > MAX_DIGITS) return;
+      var key = digits;
+      if (seen[key]) { if (labelled) seen[key].labelled = true; return; }
+      seen[key] = { digits: digits, subs: subs, labelled: !!labelled, hint: hint, confidence: line.confidence, line: line };
+      found.push(seen[key]);
+    }
+    // "CERT # 1234 5678", "Cert No. 1234-5678": a cert word, then digit groups that make one number
+    var labelled = /cert(?:ificat\w*)?\.?\s*(?:no\.?|num\w*|nr\.?)?\s*[#:]?\s*((?:\d{3,5}[ -]?){2,4})/i.exec(text);
+    if (labelled) {
+      var joined = labelled[1].replace(/\D/g, '');
+      if (joined.length >= MIN_DIGITS && joined.length <= MAX_DIGITS && !/[$,]/.test(text.slice(Math.max(0, labelled.index - 1), labelled.index))) push(joined, 0, true);
+    }
+    var toks = text.split(' ');
+    var prev = leftNeighbourWord(line, lines);
+    for (var i = 0; i < toks.length; i++) {
+      var tok = toks[i];
+      var before = i === 0 ? prev : wordOf(toks[i - 1]);
+      var before2 = i >= 2 ? wordOf(toks[i - 2]) : '';
+      var fixed = fixToken(tok);
+      if (fixed && !/^\$|%$/.test(tok) && !NOT_CERT_BEFORE.test(before) && !(NO_WORD.test(before) && NOT_CERT_BEFORE.test(before2))) {
+        var isLabelled = CERT_WORD.test(before) || ((before === '#' || NO_WORD.test(before)) && CERT_WORD.test(before2));
+        push(fixed.digits, fixed.subs, isLabelled);
+      }
+    }
+  });
+  return found;
+}
+
+/** The page's own cert rule when none is handed in: PSA 7 to 9 digits, CGC 10 (not "00..."), CGC 13 (not an ISBN), nothing else. */
+function shapeOf(digits) {
+  if (!/^\d+$/.test(digits) || /^0+$/.test(digits)) return null;
+  var key = digits.replace(/^0+/, '');
+  if (digits.length === 13) return /^97[89]/.test(digits) ? null : { cert: digits, grader: 'cgc' };
+  if (digits.length === 10) return digits.indexOf('00') === 0 ? null : { cert: digits, grader: 'cgc' };
+  if (key.length >= 7 && key.length <= 9 && digits.length <= 9) return { cert: digits, grader: 'psa' };
+  if (digits.length === 8 && key.length >= 6) return { cert: digits, grader: 'psa' };
+  return null;
+}
+
+/**
+ * Every cert-shaped number in a recognizer's answer, best first: [{ digits, cert, grader, score, confidence }]. `opts.validate(digits)`
+ * is the cert rule (the page hands certs.js parseOneCert in; it answers { cert, grader } or null); without it, shapeOf. A grader word on
+ * the line that disagrees with the number's own grader drops the number (a misread).
+ */
+function extractCerts(input, opts) {
+  var validate = opts && typeof opts.validate === 'function' ? opts.validate : shapeOf;
+  var lines = normalizeLines(input);
+  var best = {};
+  candidates(lines).forEach(function (c) {
+    var v = null;
+    try { v = validate(c.digits); } catch (e) { v = null; }
+    if (!v || !v.cert || !v.grader) return;
+    var g = String(v.grader).toLowerCase();
+    if (c.hint && c.hint !== g) return;
+    var score = 1 + (c.labelled ? 3 : 0) + (c.hint ? 2 : 0) - (c.subs ? 1 : 0);
+    var cur = best[v.cert];
+    if (!cur || score > cur.score) best[v.cert] = { digits: c.digits, cert: v.cert, grader: g, score: score, confidence: c.confidence };
+  });
+  return Object.keys(best).map(function (k) { return best[k]; }).sort(function (a, b) { return b.score - a.score; });
+}
+
+/** The ONE number a try read, or null: nothing cert-shaped, or two different numbers that nothing separates. */
+function bestRead(input, opts) {
+  var list = extractCerts(input, opts);
+  if (!list.length) return null;
+  if (list.length > 1 && list[0].score <= list[1].score) return null;
+  return list[0];
+}
+
+// ── the same number twice ──────────────────────────────────────────────────────────────────────────
+
+/** frame(read, at) -> the read once it has been seen CONFIRM_FRAMES times in a row (or is high confidence), else null. */
+function createConfirmer(opts) {
+  opts = opts || {};
+  var need = typeof opts.frames === 'number' && opts.frames >= 1 ? Math.floor(opts.frames) : CONFIRM_FRAMES;
+  var gapMs = typeof opts.gapMs === 'number' ? opts.gapMs : CONFIRM_GAP_MS;
+  var high = typeof opts.highConfidence === 'number' ? opts.highConfidence : HIGH_CONFIDENCE;
+  var last = null;
+  function reset() { last = null; }
+  function frame(read, at) {
+    if (!read || !read.cert) { last = null; return null; }
+    if (typeof read.confidence === 'number' && read.confidence >= high) { last = null; return read; }
+    if (last && last.cert === read.cert && at - last.at <= gapMs) last = { cert: read.cert, at: at, n: last.n + 1 };
+    else last = { cert: read.cert, at: at, n: 1 };
+    if (last.n >= need) { last = null; return read; }
+    return null;
+  }
+  return { frame: frame, reset: reset };
+}
+
+// ── the reader: the miss timer, the tries, the block, the tap ──────────────────────────────────────
+
+/**
+ * `o.recognizer(frame)` -> Promise of lines; `o.validate(digits)` the cert rule; `o.enabled()` whether the feature is on (default: the constant);
+ * `o.now()` a clock (ms); `o.sleep(ms)` a pause (the tap path). Never throws, never sends a frame anywhere itself.
+ *   noBarcode(): a cert-shaped barcode is in view or was just taken: the miss timer starts over
+ *   noteTaken(cert): a cert was taken by any road: it is blocked for SAME_CERT_BLOCK_MS from its last sighting (tries go on, so a held slab stays blocked)
+ *   step(grab): once per read frame with no cert-shaped barcode in view; resolves a read when one is confirmed (a try is only made after
+ *     TRIGGER_MS of misses and at most every TRY_GAP_MS), else null
+ *   readNow(grab): a tap that found no barcode: up to TAP_TRIES tries now, a taken number is read again at once; resolves a read or null
+ */
+function createLabelOcr(o) {
+  o = o || {};
+  var now = typeof o.now === 'function' ? o.now : function () { return Date.now(); };
+  var sleep = typeof o.sleep === 'function' ? o.sleep : function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var recognizer = typeof o.recognizer === 'function' ? o.recognizer : null;
+  var validate = typeof o.validate === 'function' ? o.validate : null;
+  var isOn = typeof o.enabled === 'function' ? o.enabled : function () { return LABEL_OCR_ENABLED === true; };
+  var confirmer = createConfirmer({ frames: o.frames, gapMs: o.gapMs, highConfidence: o.highConfidence });
+  var blockMs = typeof o.blockMs === 'number' ? o.blockMs : SAME_CERT_BLOCK_MS;
+  var triggerMs = typeof o.triggerMs === 'number' ? o.triggerMs : TRIGGER_MS;
+  var tryGapMs = typeof o.tryGapMs === 'number' ? o.tryGapMs : TRY_GAP_MS;
+  var blocked = {};
+  var missSince = null;
+  var lastTryAt = -Infinity;
+  var busy = false;
+  var errors = 0;
+  var broken = false;
+  var idle = 0;
+
+  function available() { return !broken && !!recognizer && !!isOn(); }
+  function setRecognizer(fn) { recognizer = typeof fn === 'function' ? fn : null; errors = 0; broken = false; confirmer.reset(); }
+  function noBarcode() { missSince = null; idle = 0; confirmer.reset(); }
+  function keyOf(cert) { return String(cert == null ? '' : cert).replace(/^0+/, ''); }
+  function noteTaken(cert) { blocked[keyOf(cert)] = now(); confirmer.reset(); }
+  function isBlocked(cert, t) { var at = blocked[keyOf(cert)]; return typeof at === 'number' && t - at < blockMs; }
+
+  /** One try: grab a picture, ask the recognizer, take the one number it read. Resolves the read after it is confirmed, else null. */
+  function once(grab, force) {
+    return Promise.resolve().then(function () { return grab(); }).then(function (frame) {
+      if (frame == null) return null;
+      return recognizer(frame);
+    }).then(function (answer) {
+      errors = 0;
+      var read = answer == null ? null : bestRead(answer, { validate: validate });
+      var t = now();
+      idle = read ? 0 : idle + 1;
+      if (read && !force && isBlocked(read.cert, t)) { blocked[keyOf(read.cert)] = t; confirmer.reset(); return null; }
+      var ok = confirmer.frame(read, t);
+      if (ok) { blocked[keyOf(ok.cert)] = t; return ok; }
+      return null;
+    }, function () {
+      if (++errors >= MAX_ERRORS) broken = true;
+      confirmer.reset();
+      return null;
+    });
+  }
+
+  function step(grab) {
+    if (!available() || busy || typeof grab !== 'function') return Promise.resolve(null);
+    var t = now();
+    if (missSince == null) { missSince = t; return Promise.resolve(null); }
+    if (t - missSince < triggerMs || t - lastTryAt < (idle >= IDLE_TRIES ? tryGapMs * IDLE_SLOWDOWN : tryGapMs)) return Promise.resolve(null);
+    busy = true;
+    lastTryAt = t;
+    return once(grab, false).then(function (r) { busy = false; return r; }, function () { busy = false; return null; });
+  }
+
+  function readNow(grab) {
+    if (!available() || typeof grab !== 'function') return Promise.resolve(null);
+    confirmer.reset();
+    var left = TAP_TRIES;
+    function next() {
+      if (left-- <= 0 || !available()) return Promise.resolve(null);
+      if (busy) return sleep(TAP_GAP_MS).then(next);
+      busy = true;
+      lastTryAt = now();
+      return once(grab, true).then(function (r) {
+        busy = false;
+        if (r) return r;
+        return left > 0 ? sleep(TAP_GAP_MS).then(next) : null;
+      }, function () { busy = false; return null; });
+    }
+    return next();
+  }
+
+  return { available: available, setRecognizer: setRecognizer, noBarcode: noBarcode, noteTaken: noteTaken, step: step, readNow: readNow };
+}
+
+// ── a browser's own recognizer ─────────────────────────────────────────────────────────────────────
+
+/** TextDetector (the Shape Detection API) as a recognizer, or null where the browser has none (Safari, most Chrome builds). On-device. */
+function textDetectorRecognizer(win) {
+  if (!win || typeof win.TextDetector !== 'function') return null;
+  var det;
+  try { det = new win.TextDetector(); } catch (e) { return null; }
+  return function (frame) {
+    return Promise.resolve(det.detect(frame)).then(function (found) {
+      return (found || []).map(function (f) {
+        var b = f && f.boundingBox ? f.boundingBox : null;
+        return { text: String(f && f.rawValue != null ? f.rawValue : ''), box: b ? { x: b.x, y: b.y, w: b.width, h: b.height } : null };
+      });
+    });
+  };
+}
+
+window.LabelOcr = {
+  LABEL_OCR_ENABLED: LABEL_OCR_ENABLED,
+  TRIGGER_MS: TRIGGER_MS,
+  TRY_GAP_MS: TRY_GAP_MS,
+  CONFIRM_FRAMES: CONFIRM_FRAMES,
+  CONFIRM_GAP_MS: CONFIRM_GAP_MS,
+  HIGH_CONFIDENCE: HIGH_CONFIDENCE,
+  SAME_CERT_BLOCK_MS: SAME_CERT_BLOCK_MS,
+  TAP_TRIES: TAP_TRIES,
+  TAP_GAP_MS: TAP_GAP_MS,
+  MAX_ERRORS: MAX_ERRORS,
+  enabled: enabled,
+  labelBand: labelBand,
+  bandSize: bandSize,
+  normalizeLines: normalizeLines,
+  shapeOf: shapeOf,
+  extractCerts: extractCerts,
+  bestRead: bestRead,
+  createConfirmer: createConfirmer,
+  createLabelOcr: createLabelOcr,
+  textDetectorRecognizer: textDetectorRecognizer,
+};
+})();
+
+(function () {
+'use strict';
 // One scanner, one screen (Penguin, 11/26: "like DeckTradr ... one scanner one screen, but it just knows what to identify and what
 // task it needs to perform"): the decisions only. Pure, dependency-free, no DOM, no timers, so node tests them and build-portal.js's
 // embedWholeFile drops it into the page as window.OneScan.
@@ -14300,6 +14696,9 @@ function lockConfirmText(youText) {
   return 'Lock this card' + (youText && youText !== 'No rate for this card' ? ' for ' + youText : '') + '? It locks on our account and cannot be undone.';
 }
 
+/** A queued card's percent is not final: Triumph sets it when the card locks, so a number shown before then is only about. */
+var QUEUE_PCT_NOTE = 'The final percent is set when it locks.';
+
 /**
  * What the card on screen is and offers. `item` is one lookup result as the function answers it; `ctx` is
  * { open: true | false | null, paused, opensAt }. Returns { kind, tone, status, note, youLabel, youText, act,
@@ -14348,6 +14747,7 @@ function cardPhase(item, ctx) {
     phase.kind = 'queued'; phase.tone = 'info';
     if (open === true) phase.note = 'Locking is open. This card cannot lock right now, so it stays on your list.';
     else phase.note = ctx.opensAt && etText(ctx.opensAt) ? 'It locks the moment the window opens, ' + etText(ctx.opensAt) + ', if there is still room.' : 'It locks the moment the window opens, if there is still room.';
+    phase.note += ' ' + QUEUE_PCT_NOTE;
     phase.act = 'unqueue'; phase.actLabel = 'Take it off my list';
     return phase;
   }
@@ -14365,6 +14765,8 @@ function cardPhase(item, ctx) {
   if (take) {
     if (open === false) {
       phase.kind = 'queueable'; phase.tone = 'info'; phase.status = opensWords;
+      phase.youLabel = 'About';
+      phase.note = QUEUE_PCT_NOTE;
       phase.act = 'queue'; phase.actLabel = 'Queue for 3 AM';
       return phase;
     }
@@ -14376,7 +14778,7 @@ function cardPhase(item, ctx) {
   if (soft) {
     if (open === false) {
       phase.kind = 'queueable'; phase.tone = 'info'; phase.status = opensWords;
-      phase.note = 'It shows no room today. It can still lock when the window opens.';
+      phase.note = 'It shows no room today. It can still lock when the window opens. ' + QUEUE_PCT_NOTE;
       phase.act = 'queue'; phase.actLabel = 'Queue for 3 AM';
       return phase;
     }
@@ -14497,8 +14899,9 @@ function bandGroups(bands, nowMs) {
 /** The two small notes shown once at the top of the tab (Triumph's own screen says both). No "team", no "sheet": nothing of Triumph's own wording. */
 var ALLOC_NOTES = {
   shared: 'Shared with everyone locking through us. First come, first served.',
-  // the percents on this tab are the rate table's, so they read "About"; a card's own percent (the one you are paid on) is on the card when you scan it
-  aboutRate: 'Percents here are about. The exact percent you are paid on is on the card when you scan it.',
+  // the percents on this tab hold while a range has room: past its cap a range pays less, and every row says what. A card's own percent (the one you are
+  // paid on) is on the card when you scan it
+  aboutRate: 'Percents here are about, and hold while a range has room. A range that fills pays less, and each row says how much. The exact percent you are paid on is on the card when you scan it.',
   psa: 'Only PSA slabs are accepted (no CGC or BGS).',
   // shown only when they apply
   ratesDown: 'Your rates could not be read just now, so they are hidden. Tap Refresh.',
@@ -14631,12 +15034,31 @@ function cardRangeLine(item) {
   return { text: parts.join(' · '), tone: 'plain' };
 }
 
-/** One open range as a row: "$25.01 to $100 · $500 left" (`text`), its two halves, and "You get 91%" only when the card's ranges pay different rates. */
+/**
+ * One open range as a row: "$25.01 to $100 · $500 left" (`text`), its two halves, and what it pays, always with when that holds: the function's own words
+ * (pctNote: "About 91%. 75% once this range is full"), else "About 91% while this range has room". A percent is never drawn without its condition.
+ */
 function allocRow(r, straddles) {
   var range = spanText(r.min, r.max);
   var leftText = r.unlimited === true ? 'Unlimited room' : dollarsPlain(r.left) + ' left';
-  var you = straddles ? youGetSpan(r.youGetPct, r.youGetPctHigh) : '';
-  return { range: range, leftText: leftText, text: range + ' · ' + leftText, you: you ? 'About ' + you : '' };
+  var you = '';
+  if (typeof r.pctNote === 'string' && r.pctNote) you = r.pctNote;
+  else if (hasNum(r.youGetPct)) you = 'About ' + youGetSpan(r.youGetPct, r.youGetPctHigh) + ' while this range has room';
+  return { range: range, leftText: leftText, text: range + ' · ' + leftText, you: you };
+}
+
+/** The one line under a group's percent: when it holds. "Holds while a range has room. 75% once a range is full." / "Nearly full: this is the rate once a range fills." */
+function pctCondition(open) {
+  var ov = [];
+  var roomy = false;
+  open.forEach(function (r) {
+    if (r.fill !== 'nearly' && r.fill !== 'full') roomy = true;
+    if (hasNum(r.overflowPct) && ov.indexOf(Number(r.overflowPct)) < 0) ov.push(Number(r.overflowPct));
+  });
+  ov.sort(function (a, b) { return a - b; });
+  var full = ov.length ? pctText(ov[0]) + (ov.length > 1 ? ' to ' + pctText(ov[ov.length - 1]) : '') : '';
+  if (!roomy) return 'Nearly full: this is the rate once a range fills.';
+  return 'Holds while a range has room.' + (full ? ' ' + full + ' once a range is full.' : '');
 }
 
 /** The sum of what is left in these ranges, in dollars (summed in cents). */
@@ -14735,6 +15157,7 @@ function allocView(a, st) {
       var rules = rulesText(g);
       groups.push({
         id: g.id, left: left, leftText: unl ? 'Unlimited' : dollarsPlain(left), leftWord: unl ? 'room' : 'left', unlimited: unl, youGet: rate.lo === null ? '' : youGetSpan(rate.lo, straddles ? rate.hi : null), youGetNone: noRate,
+        youCondition: rate.lo === null ? '' : pctCondition(open),
         range: range, rules: rules, line: rules ? range + ' · ' + rules : range,
         count: open.length, toggle: plural(open.length, 'open range', 'open ranges'), expanded: !!expanded[g.id],
         rows: open.map(function (r) { return allocRow(r, straddles); }),
@@ -14772,6 +15195,7 @@ function allocView(a, st) {
         pots.push({
           id: id, label: label, left: left, leftText: unl ? 'Unlimited' : dollarsPlain(left), leftWord: unl ? 'room' : 'left', unlimited: unl,
           youGet: rateOnScan || rate.lo === null ? '' : youGetSpan(rate.lo, straddles ? rate.hi : null), youGetNone: rateOnScan ? 'Scan a card to see' : noRate,
+          youCondition: rateOnScan || rate.lo === null ? '' : pctCondition(open),
           rateOnScan: rateOnScan, range: range, rules: rules, line: rules ? range + ' · ' + rules : range,
           names: p.names.map(nameCase), expanded: !!expanded[id], count: open.length, toggle: plural(open.length, 'open range', 'open ranges'),
           rows: open.map(function (r) { return allocRow(r, straddles && !rateOnScan); }),
@@ -14860,12 +15284,15 @@ function lockRow(l, nowMs) {
   var stamp = l.lockedAt || l.queuedAt || l.attemptedAt || l.at;
   var pct = l.yourPct !== null && l.yourPct !== undefined ? pctText(l.yourPct) : '';
   var hasMarket = l.marketValue !== null && l.marketValue !== undefined && isNum(Number(l.marketValue));
+  // a card still in the 3 AM list has no final percent: "About 89%" when one was shown, and the line that says it is set when it locks
+  var queued = !l.lockedAt && !!l.queuedAt;
   return {
     name: l.card || ('Cert ' + l.cert),
     cert: certText,
     when: etStamp(stamp),
     youGet: l.yourDollars !== null && l.yourDollars !== undefined && isNum(Number(l.yourDollars)) ? moneyText(l.yourDollars) : '',
-    rate: pct,
+    rate: queued && pct ? 'About ' + pct : pct,
+    note: queued ? (pct ? 'Final percent set when it locks' : 'Percent set when it locks') : '',
     market: hasMarket ? moneyText(l.marketValue) : '',
   };
 }
@@ -15406,6 +15833,7 @@ function baseCss() {
     '.ux2-sr{display:grid;grid-template-columns:96px 1fr 52px;gap:8px;align-items:center;padding:6px 0;min-height:46px;font-size:12px;font-weight:700;color:#fff}',
     '.ux2-sr .bb{height:12px;border-radius:4px;background:var(--ux-card2);overflow:hidden}.ux2-sr .bb i{display:block;height:12px;background:var(--ux-bar)}',
     '.ux2-sr .p{text-align:right;font-weight:900;font-size:14px}.ux2-sr small{grid-column:2/4;font-size:12px;color:var(--ux-barTx);font-weight:800;margin-top:-3px}',
+    '.ux2-sr small.pn{grid-column:1/4;margin-top:-2px;color:var(--ux-mut);font-weight:600}.ux2-pn{margin-top:3px;font-size:12px;color:var(--ux-mut);font-weight:600}',
     '.ux2-fulls{display:block;width:100%;text-align:left;min-height:44px;font-size:12px;color:var(--ux-mut);font-weight:800;padding:8px 0}',
     '.ux2-note{font-size:12px;color:var(--ux-mut);margin-top:10px;line-height:1.4}.ux2-note.t0{margin-top:0}',
     '.ux2-sec{margin-top:16px}.ux2-sec h3{font-size:12px;font-weight:900;letter-spacing:1.5px;color:var(--ux-mut);text-transform:uppercase;margin:0 0 6px}',
@@ -15584,7 +16012,8 @@ function offerView(o) {
 /** FULL / TIGHT / ROOM for a range with `usedPct` taken (full: nothing left). Always a word, never only a color. */
 function statusOf(range) {
   if (!range) return 'ROOM';
-  if (range.full === true) return 'FULL';
+  if (range.full === true || range.fill === 'full') return 'FULL';
+  if (range.fill === 'nearly') return 'TIGHT'; // the function's own count of "nearly full": the same one that picks the percent
   var u = Number(range.usedPct);
   if (isNum(u) && u >= 100) return 'FULL';
   if (isNum(u) && u >= 80) return 'TIGHT';
@@ -15616,6 +16045,27 @@ function sameNum(a, b) { return Math.round(Number(a) * 100) === Math.round(Numbe
 
 /** A range's one percent: the seller's percent the function sent, or '' when none (or when the range straddles two rates: no 'a to b' in v2, the lower one). */
 function rangePct(r) { return hasNum(r && r.youGetPct) ? pctText(r.youGetPct) : ''; }
+/** When a range's percent holds, in the function's words ("75% once this range is full"), else the plain condition. '' when the range has no percent. */
+function rangeNote(r) {
+  if (!hasNum(r && r.youGetPct)) return '';
+  if (r.pctNote) return String(r.pctNote);
+  return 'About ' + pctText(r.youGetPct) + ' while this range has room';
+}
+/** The one line under a group's percent: when it holds (the overflow rate once a range fills, or that these ranges are nearly full). '' when no open range has a percent. */
+function groupNote(open) {
+  var ov = [];
+  var roomy = false;
+  var any = false;
+  open.forEach(function (r) {
+    if (hasNum(r.youGetPct)) any = true;
+    if (r.fill !== 'nearly' && r.fill !== 'full') roomy = true;
+    if (hasNum(r.overflowPct) && ov.indexOf(Number(r.overflowPct)) < 0) ov.push(Number(r.overflowPct));
+  });
+  if (!any) return '';
+  ov.sort(function (a, b) { return a - b; });
+  if (!roomy) return 'Nearly full: this is the rate once a range fills';
+  return 'Holds while a range has room' + (ov.length ? '. ' + pctText(ov[0]) + (ov.length > 1 ? ' to ' + pctText(ov[ov.length - 1]) : '') + ' once a range is full' : '');
+}
 
 /**
  * The Open tab's model from the Allocation answer (a.categories[].groups[].ranges[]).
@@ -15651,9 +16101,9 @@ function openView(a, st, isOpen) {
       groups.push({
         id: id, name: rangeText(g.min, g.max), rules: hasNum(g.minGrade) && Number(g.minGrade) > 0 ? 'Grade ' + g.minGrade + '+' : '',
         usedPct: usedPct, usedText: unl ? 'No limit' : usedPct + '% used', leftText: unl ? 'Unlimited' : (isFull ? 'Full' : dollarsShort(g.left) + ' left'),
-        pct: pct, status: isFull ? 'FULL' : statusOf(g), full: isFull, expandable: expandable, expanded: expandable && !!(st.expanded || {})[id],
+        pct: pct, note: open.length ? groupNote(open) : '', status: isFull ? 'FULL' : statusOf(g), full: isFull, expandable: expandable, expanded: expandable && !!(st.expanded || {})[id],
         openCount: open.length,
-        subs: open.map(function (r) { return { range: rangeText(r.min, r.max), pct: rangePct(r), usedPct: isNum(Number(r.usedPct)) ? Math.max(0, Math.min(100, Math.round(Number(r.usedPct)))) : 0, room: roomText(r), status: statusOf(r) }; }),
+        subs: open.map(function (r) { return { range: rangeText(r.min, r.max), pct: rangePct(r), note: rangeNote(r), usedPct: isNum(Number(r.usedPct)) ? Math.max(0, Math.min(100, Math.round(Number(r.usedPct)))) : 0, room: roomText(r), status: statusOf(r) }; }),
         fullCount: full.length, fullList: full.map(function (r) { return rangeText(r.min, r.max); }), fullsOpen: !!(st.fullsOpen || {})[id]
       });
     });
@@ -15940,7 +16390,7 @@ function openHtml(v, mode, rates, state) {
   if (state.err) h += '<p class="ux2-note" role="alert">' + esc(state.err) + '</p>';
   if (state.loading && !v.cats.length) h += '<p class="ux2-note" aria-busy="true">Loading what is open</p>';
   if (mode === 'rates') {
-    h += '<h3 class="ux2-sec3">Rates</h3><p class="ux2-note t0">What you are paid in each price range.</p>';
+    h += '<h3 class="ux2-sec3">Rates</h3><p class="ux2-note t0">What you are paid in each price range while it has room. A range that fills pays less.</p>';
     ratesFor(rates, v.label).forEach(function (g) {
       h += '<div class="ux2-g"><div class="ux2-l1"><b>' + esc(g.label) + '</b></div>' + g.rows.map(function (r) {
         return '<div class="ux2-sr" style="grid-template-columns:1fr 60px"><span>' + esc(r.range) + '</span><span class="p">' + esc(r.youGet) + '</span></div>';
@@ -15957,12 +16407,13 @@ function openHtml(v, mode, rates, state) {
   openList.forEach(function (g) {
     var head = '<div class="ux2-l1"><div><b>' + esc(g.name) + '</b>' + (g.rules ? '<span>' + esc(g.rules) + '</span>' : '') + '</div>' + (g.pct && !g.expanded ? '<em>' + esc(g.pct) + '</em>' : '') + '</div>' +
       '<div class="ux2-bar"><i style="width:' + Math.max(g.usedPct, g.full ? 100 : 2) + '%;background:' + barColor(g.status) + '"></i></div>' +
-      '<div class="ux2-l2"><span>' + esc(g.usedText) + (g.expandable ? ' | ' + g.openCount + ' open' : '') + '</span><span class="' + (g.full ? 'ux2-full' : '') + '">' + esc(g.full ? 'FULL' : g.leftText) + '</span></div>';
+      '<div class="ux2-l2"><span>' + esc(g.usedText) + (g.expandable ? ' | ' + g.openCount + ' open' : '') + '</span><span class="' + (g.full ? 'ux2-full' : '') + '">' + esc(g.full ? 'FULL' : g.leftText) + '</span></div>' +
+      (g.note && !g.expanded ? '<div class="ux2-pn">' + esc(g.note) + '</div>' : '');
     h += '<div class="ux2-g' + (g.expanded ? ' openg' : '') + (g.full ? ' fullg' : '') + '" data-ux2-grp="' + esc(g.id) + '">' +
       (g.expandable ? '<button type="button" class="hit" data-ux2-act="grp:' + esc(g.id) + '" aria-expanded="' + (g.expanded ? 'true' : 'false') + '">' + head + '</button>' : '<div class="hit" style="padding-top:8px">' + head + '</div>');
     if (g.expanded) {
       h += '<div class="ux2-ld">' + g.subs.map(function (s) {
-        return '<div class="ux2-sr"><span>' + esc(s.range) + '</span><div class="bb"><i style="width:' + Math.max(2, s.usedPct) + '%"></i></div><span class="p">' + esc(s.pct) + '</span>' + (s.room ? '<small>' + esc(s.room) + '</small>' : '') + '</div>';
+        return '<div class="ux2-sr"><span>' + esc(s.range) + '</span><div class="bb"><i style="width:' + Math.max(2, s.usedPct) + '%"></i></div><span class="p">' + esc(s.pct) + '</span>' + (s.room ? '<small>' + esc(s.room) + '</small>' : '') + (s.note ? '<small class="pn">' + esc(s.note) + '</small>' : '') + '</div>';
       }).join('');
       if (g.fullCount) {
         var shown = g.fullsOpen ? g.fullList : g.fullList.slice(0, 2);
@@ -24715,7 +25166,7 @@ window.SinglesPrice = {
       openList: openList, currentList: currentList, addSingle: addSingle, price: priceLines,
       // one scanner, one screen
       shellReady: shellReady, show: show, hide: hide, setKind: setKind, kind: kindNow, rawAllowed: rawAllowed, readsBarcodes: readsBarcodes,
-      cameraState: cameraState, say: sayFrom, slabTaken: slabTaken, barcodeSeen: barcodeSeen, slabTick: slabTick, guide: guideRect, busy: busy, slabsChanged: slabsChanged, trayUp: trayUp,
+      cameraState: cameraState, say: sayFrom, openType: openType, slabTaken: slabTaken, barcodeSeen: barcodeSeen, slabTick: slabTick, guide: guideRect, busy: busy, slabsChanged: slabsChanged, trayUp: trayUp,
       backWanted: backWanted, back: backStep,
       // UX v2: what the tray holds and whether it is pulled up (the new look draws the tray as its own sheet)
       rawCount: rawCount, trayShows: trayShows, isUp: rawIsUp,
@@ -29724,6 +30175,9 @@ var CompsPane = (function () {
       certInput: document.getElementById('sc-cert-input'),
       certGo: document.getElementById('sc-cert-go'),
       boxErr: document.getElementById('sc-box-err'),
+      ocrNote: document.getElementById('sc-ocr-note'),
+      ocrText: document.getElementById('sc-ocr-note-text'),
+      ocrWrong: document.getElementById('sc-ocr-wrong'),
       batch: document.getElementById('sc-batch'),
       signin: document.getElementById('sc-signin'),
       email: document.getElementById('sc-email'),
@@ -33754,7 +34208,8 @@ var CompsPane = (function () {
       var you = g.youGet ? '<span class="sc-lk-grp-you-v">' + esc(g.youGet) + '</span>'
         : '<span class="sc-lk-grp-you-v" data-quiet>' + esc(g.youGetNone || (g.rateOnScan ? 'Scan a card to see' : 'No rate')) + '</span>';
       h += '<div class="sc-lk-grp-head"><div class="sc-lk-grp-left"><span class="sc-lk-left-n">' + esc(g.leftText) + '</span><span class="sc-lk-left-w">' + esc(g.leftWord || 'left') + '</span></div>' +
-        '<div class="sc-lk-grp-you"><span class="sc-lk-grp-you-k">About</span>' + you + '</div></div>';
+        '<div class="sc-lk-grp-you"><span class="sc-lk-grp-you-k">About</span>' + you + '</div></div>' +
+        (g.youCondition ? '<p class="sc-lk-grp-cond">' + esc(g.youCondition) + '</p>' : '');
       if (pot && g.names && g.names.length) {
         var open = !!lk.allocOpen[g.id + ':names'];
         h += '<p class="sc-lk-names">' + esc(open ? g.names.join(', ') : g.names.slice(0, 4).join(', ') + (g.names.length > 4 ? ', and more' : '')) + '</p>';
@@ -33888,6 +34343,7 @@ var CompsPane = (function () {
         h += '<span class="sc-lk-row-why">' + esc(l.reason || '') + '</span>';
       } else {
         h += '<span class="sc-lk-row-you">' + esc(r.youGet) + '</span><span class="sc-lk-row-rate">' + esc(r.rate) + '</span>';
+        if (kind === 'queued' && r.note) h += '<span class="sc-lk-row-note">' + esc(r.note) + '</span>';
         if (kind === 'queued') h += '<button type="button" class="sc-lk-rm" data-lk-act="unqueue" data-cert="' + esc(l.cert) + '" aria-label="Take ' + esc(l.cert) + ' off my list">Take it off my list</button>';
       }
       return h + '</li>';
@@ -35378,6 +35834,8 @@ var CompsPane = (function () {
       // one screen: a cert anywhere in the camera's view is taken (several: the one nearest the card frame's centre), not only one in the frame
       var pick = auto.onFrame(onScreen, camBox, one ? OneScan.seekAim(SinglesPane.guide()) : null);
       if (pick) autoTake(pick);
+      // the label's printed number (scanner/labelOcr.js), only by itself (Scan automatically) and only for a slab: Auto's frame may be a raw card
+      if (autoOn() && !camPaused() && (!one || SinglesPane.kind() === 'slab')) labelOcrFrame(items, null);
     }
     var lastAutoTake = null; // { text, at } of the code taken by itself last, so a tap's hard look that finds the same slab does not take it again
     function autoTake(pick) {
@@ -35388,6 +35846,129 @@ var CompsPane = (function () {
       if (cam && FeedbackAudio.suspended() && !oneCamHere()) dom.vfStatus.textContent += ' (tap once for sound)'; // a browser keeps sound shut until the first tap
       scheduleIdle();
     }
+
+    // ── the cert read from the PRINTED number on the slab's label (scanner/labelOcr.js), for a barcode that will not read (glare on the case, a scuffed
+    // sleeve). OFF (LabelOcr.LABEL_OCR_ENABLED) until a text recognizer exists: the phone apps have none on the bridge and Safari has no TextDetector.
+    // When one is plugged in (window.IOPLabelOcr.setRecognizer, or the browser's own TextDetector) a slab held up with no cert-shaped barcode for about
+    // 1.2 s has its label band read, and a tap that finds no barcode reads it at once. The same number must read twice in a row; it is then taken
+    // through handleScanned EXACTLY as a barcode is (the page's cert rule, the queue, the look-ahead, the pile, the same-cert block), so Triumph's
+    // lookup is what proves it. The person sees "Read 12345678 from the label" and a Wrong number? button. The frame never leaves the phone. ──
+    var labelOcr = LabelOcr.createLabelOcr({
+      enabled: function () { return LabelOcr.enabled(window); },
+      validate: function (digits) {
+        var p = Certs.parseOneCert(digits, { scan: true, format: 'ocr', buyGraders: scanBuyGraders() });
+        return p.ok ? { cert: p.cert, grader: p.grader } : null;
+      }
+    });
+    var labelOcrAsked = false; // the browser's own recognizer is looked for once
+    var LABEL_NOTE_MS = 9000;
+    var labelNoteTimer = null;
+    var labelShown = null; // { cert, grader } of the number last read off a label: what Wrong number? takes back
+    /** Whether a recognizer is plugged in and the feature is on. */
+    function labelOcrReady() {
+      if (!labelOcrAsked && LabelOcr.enabled(window) && !labelOcr.available()) {
+        labelOcrAsked = true;
+        var rec = LabelOcr.textDetectorRecognizer(window);
+        if (rec) labelOcr.setRecognizer(rec);
+      }
+      return labelOcr.available();
+    }
+    /** The label band of the camera's picture, drawn small, or null while there is no picture. */
+    function labelOcrGrab() {
+      var v = camVideo();
+      if (!v || !v.videoWidth || !v.videoHeight) return Promise.resolve(null);
+      var band = LabelOcr.labelBand(v.videoWidth, v.videoHeight, null);
+      if (band.w < 2 || band.h < 2) return Promise.resolve(null);
+      var size = LabelOcr.bandSize(band);
+      var c = document.createElement('canvas');
+      c.width = size.w;
+      c.height = size.h;
+      var ctx = c.getContext('2d');
+      if (!ctx) return Promise.resolve(null);
+      ctx.drawImage(v, band.x, band.y, band.w, band.h, 0, 0, size.w, size.h);
+      return Promise.resolve(c);
+    }
+    /** One read frame: a cert-shaped barcode in view puts the label reader's clock back; with none for a while the label's number is tried. `grab` (tests, a native recognizer) replaces the camera's picture. */
+    function labelOcrFrame(items, grab) {
+      var barcode = (items || []).some(function (it) { return it && AutoScan.sendsItself(it.text, it.format); });
+      if (barcode) { labelOcr.noBarcode(); return Promise.resolve(null); }
+      if (!labelOcrReady()) return Promise.resolve(null);
+      return labelOcr.step(grab || labelOcrGrab).then(function (read) { if (read) takeFromLabel(read); return read; });
+    }
+    /** A number read off a label, confirmed: the same beep, flash and parse-and-price path a barcode takes, then the note. */
+    function takeFromLabel(read) {
+      lastAutoTake = { text: read.cert, at: Date.now() };
+      auto.noteSent(read.cert);
+      labelOcr.noteTaken(read.cert);
+      feedback.unlock();
+      flashRead();
+      handleScanned(read.cert, false, 'ocr');
+      showLabelNote(read);
+      scheduleIdle();
+    }
+    function showLabelNote(read) {
+      labelShown = { cert: read.cert, grader: read.grader };
+      var words = 'Read ' + read.cert + ' from the label';
+      if (dom.ocrText) dom.ocrText.textContent = words;
+      if (dom.ocrNote) dom.ocrNote.hidden = false;
+      camSay(words);
+      clearTimeout(labelNoteTimer);
+      labelNoteTimer = setTimeout(hideLabelNote, LABEL_NOTE_MS);
+    }
+    function hideLabelNote() {
+      clearTimeout(labelNoteTimer);
+      if (dom.ocrNote) dom.ocrNote.hidden = true;
+    }
+    /** Takes a card read off a label back out of the queue, the "Pricing" row and the pile (a lookup already out still lands in the pile: its row's remove button takes it out). */
+    function labelOcrUndo(cert, grader) {
+      var g = String(grader || '').toLowerCase();
+      var key = Certs.certKey(String(cert));
+      for (var i = scanQueue.length - 1; i >= 0; i--) if (Certs.certKey(String(scanQueue[i].cert)) === key && scanQueue[i].grader === g) scanQueue.splice(i, 1);
+      pendDone(cert, g);
+      if (pileFactsFor(cert, g)) {
+        var mk = pileMetaKey(g, key);
+        removePileRow({ getAttribute: function (a) { return a === 'data-key' ? mk : a === 'data-cert' ? String(cert) : a === 'data-grader' ? g : null; } });
+      }
+    }
+    /** Wrong number?: the card read off the label comes back out, and the typing row opens with the number in it to correct. */
+    function wrongLabelNumber() {
+      var n = labelShown;
+      hideLabelNote();
+      if (!n) return;
+      labelShown = null;
+      labelOcrUndo(n.cert, n.grader);
+      if (oneScreen() && singlesOn() && typeof SinglesPane.openType === 'function') SinglesPane.openType(n.cert);
+      else {
+        setTypeOpen(true);
+        dom.certInput.value = n.cert;
+        sizeCertBox();
+        try { dom.certInput.focus(); } catch (e) { /* no keyboard */ }
+      }
+    }
+    if (dom.ocrWrong) dom.ocrWrong.addEventListener('click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); wrongLabelNumber(); });
+    /** A tap that found no barcode (Slab, or the old camera): read the label's number now. Resolves 'slab' when a cert was taken, else 'photo' after saying nothing was found. */
+    function readLabelOnTap(one) {
+      dom.vfStatus.textContent = 'Reading the number…';
+      if (one) SinglesPane.say('Reading the number on the label…');
+      return labelOcr.readNow(labelOcrGrab).then(function (read) {
+        if (read) { takeFromLabel(read); return 'slab'; }
+        noBarcodeFound(one);
+        return 'photo';
+      });
+    }
+    function noBarcodeFound(one) {
+      feedback.play('nothing');
+      dom.vfStatus.textContent = 'Nothing found - try again or type it below';
+      if (one) SinglesPane.say('No barcode found. Hold the slab label in the frame, or tap search to type the cert');
+    }
+    /** The hook a text recognizer plugs into (a native bridge's, a browser's): setRecognizer(function (canvas) -> Promise of [{ text, box?, confidence? }]). frame / tap take a picture source of their own for tests. */
+    window.IOPLabelOcr = {
+      setRecognizer: function (fn) { labelOcr.setRecognizer(fn); },
+      available: labelOcrReady,
+      frame: labelOcrFrame,
+      tap: function (grab) { return labelOcr.readNow(grab || labelOcrGrab).then(function (read) { if (read) takeFromLabel(read); return read; }); },
+      wrong: wrongLabelNumber
+    };
 
     // ── starting the camera, step by step: what the pill says, and what shows when a step is slow or refused ──
     function clearCamWatch() { if (camWatch) { clearInterval(camWatch); camWatch = null; } }
@@ -35758,9 +36339,8 @@ var CompsPane = (function () {
           return 'photo';
         }
         if (!found) {
-          feedback.play('nothing');
-          dom.vfStatus.textContent = 'Nothing found - try again or type it below';
-          if (one) SinglesPane.say('No barcode found. Hold the slab label in the frame, or tap search to type the cert');
+          if (!seek && labelOcrReady()) return readLabelOnTap(one); // no barcode under the tap: the printed number, if a text reader is on
+          noBarcodeFound(one);
           return 'photo';
         }
         auto.noteSent(found.text); // what a tap sends is done for Scan automatically too: it never adds the same slab a second time
