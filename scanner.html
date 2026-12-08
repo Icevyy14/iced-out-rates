@@ -15465,7 +15465,7 @@ function passCss(tabs) {
     '.ux2-nm{font-size:15px;font-weight:800;line-height:1.3}',
     '.ux2-mt{font-size:12px;font-weight:600;margin-top:2px}',
     '.ux2-chips{gap:8px;margin-top:8px}.ux2-chips span{padding:4px 8px;border-radius:8px;font-size:12px;font-weight:700;color:var(--ux-tx);background:var(--ux-card2)}',
-    '.ux2-chips .st{color:var(--ux-warn);letter-spacing:1px;font-size:12px}',
+    '.ux2-cf{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:800;white-space:nowrap}.ux2-cf .bar{display:inline-flex;gap:2px}.ux2-cf i{display:block;width:12px;height:5px;border-radius:2px;border:1px solid currentColor;box-sizing:border-box}.ux2-cf i.on{background:currentColor}.ux2-cf.cf-strong{color:var(--ux-barTx)}.ux2-cf.cf-ok{color:var(--ux-warn)}.ux2-cf.cf-thin{color:var(--ux-stop)}',
     '.ux2-taken{margin-top:12px;padding:12px;border-radius:12px;font-size:15px;font-weight:800}',
     // the cards under the offer: how it was priced, recent sales, ranges on demand
     '.ux2-bk,.ux2-sales,.ux2-fit,.ux2-mkt,.ux2-g,.ux2-cap,.ux2-adj,.ux2-lkl{' + CARD + '}',
@@ -15473,6 +15473,7 @@ function passCss(tabs) {
     '.ux2-fh{margin-bottom:4px;font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:var(--ux-mut)}',
     '.ux2-bkr{min-height:36px;font-size:15px;font-weight:800}.ux2-bkr span{font-weight:600;color:var(--ux-mut)}',
     '.ux2-bkr.rule b{color:var(--ux-acc2)}',
+    '.ux2-bks{margin:-2px 0 4px;font-size:13px;font-weight:700;color:var(--ux-mut)}',
     '.ux2-bkn{font-size:12px;margin-top:4px}',
     '.ux2-fitq{margin-top:4px;min-height:44px;font-size:15px;font-weight:700;color:var(--ux-acc2)}.ux2-fitq::after{content:" \\203A"}',
     '.ux2-rg{min-height:36px;font-size:12px}.ux2-rg>span:first-child{width:96px}',
@@ -15788,7 +15789,7 @@ function scanHtml(m) {
   } else {
     var rule = c.status && c.status.text ? String(c.status.text) : '';
     var ruleRow = rule ? (/^Paid on /.test(rule) ? '<div class="ux2-bkr rule"><span>Paid on</span><b>' + esc(rule.replace(/^Paid on /, '')) + '</b></div>' : '<p class="ux2-bkn">' + esc(rule) + '</p>') : '';
-    h += '<div class="ux2-bk"><div class="ux2-fh">HOW IT WAS PRICED</div>' + c.breakdown.rows.filter(function (r) { return !(r.k === 'Last sold' && c.sales && c.sales.length); }).map(function (r) { return '<div class="ux2-bkr"><span>' + esc(r.k) + '</span><b>' + (r.pending ? '<span class="ux2-spin sm" aria-hidden="true"></span> ' : '') + esc(r.v) + '</b></div>'; }).join('') + ruleRow +
+    h += '<div class="ux2-bk"><div class="ux2-fh">HOW IT WAS PRICED</div>' + c.breakdown.rows.filter(function (r) { return !(r.k === 'Last sold' && c.sales && c.sales.length); }).map(function (r) { return '<div class="ux2-bkr"><span>' + esc(r.k) + '</span><b>' + (r.pending ? '<span class="ux2-spin sm" aria-hidden="true"></span> ' : '') + esc(r.v) + '</b></div>' + (r.sub ? '<div class="ux2-bks">' + esc(r.sub) + '</div>' : ''); }).join('') + ruleRow +
       (c.breakdown.notes || []).map(function (n) { return '<p class="ux2-bkn">' + esc(n) + '</p>'; }).join('') + '</div>';
   }
   if (c.fit && c.fit.rows && c.fit.rows.length && !fitNeeded(c.fit) && !c.fitOpen) {
@@ -15865,10 +15866,18 @@ function fitNeeded(fit) {
   return !!yr && (yr.status === 'FULL' || yr.status === 'TIGHT');
 }
 
-/** The confidence stars as a small chip beside the grade; '' when there is no confidence to say. */
-function starsChip(st) {
-  var n = st && hasNum(st.stars) ? Math.max(0, Math.min(5, Math.round(Number(st.stars)))) : null;
-  return n === null ? '' : '<span class="st" role="img" aria-label="Confidence ' + n + ' out of 5">' + '\u2605'.repeat(n) + '\u2606'.repeat(5 - n) + '</span>';
+/** The confidence as plain text, a whole number out of 5 (Triumph's Card Ladder confidence: the signal the stars read, rounded half up and held to 1 to 5). null when there is no confidence. */
+function confNumber(n) {
+  if (!hasNum(n)) return null;
+  return Math.max(1, Math.min(5, Math.floor(Number(n) + 0.5)));
+}
+function confText(n) {
+  var v = confNumber(n);
+  return v === null ? '' : 'Confidence: ' + v + '/5';
+}
+/** Kept so the header chip call is one place: no chip any more, the confidence is a plain line under the market number. */
+function starsChip() {
+  return '';
 }
 
 /** A small trend line from CardView.salesView's spark (oldest on the left, y from 0 at the top); '' with fewer than two sales that count. */
@@ -15898,17 +15907,15 @@ function homeHtml(m) {
 
 /** The line under the market number: the confidence stars (n of 5) and what the card is paid on. { stars: n|null, text } */
 function statusHtml(st) {
-  var n = st && hasNum(st.stars) ? Math.max(0, Math.min(5, Math.round(Number(st.stars)))) : null;
-  var stars = n === null ? '' : '<span class="ux2-stars" role="img" aria-label="Confidence ' + n + ' out of 5">' + '★'.repeat(n) + '☆'.repeat(5 - n) + '</span>';
   var text = st && st.text ? '<span class="ux2-stt">' + esc(st.text) + '</span>' : '';
-  return stars || text ? '<div class="ux2-st">' + stars + text + '</div>' : '';
+  return text ? '<div class="ux2-st">' + text + '</div>' : '';
 }
 
 function breakdownRows(d) {
   d = d || {};
   var m = typeof d.money === 'function' ? d.money : function (c) { return '$' + (c / 100).toFixed(2); };
   var rows = [];
-  rows.push({ k: 'Card Ladder value', v: hasNum(d.clv) ? m(d.clv) : 'No value' });
+  rows.push({ k: 'Card Ladder value', v: hasNum(d.clv) ? m(d.clv) : 'No value', sub: hasNum(d.clv) ? confText(d.conf) : '' });
   var avg = hasNum(d.avg3) ? m(d.avg3) : d.avgStatus === 'pending' ? 'Getting average' : d.avgStatus === 'done' ? 'Not enough sales' : 'Not available';
   var avgRow = { k: 'Average of three', v: avg };
   if (!hasNum(d.avg3) && d.avgStatus === 'pending') avgRow.pending = true;
@@ -16095,6 +16102,8 @@ window.Ux2 = {
   breakdownRows: breakdownRows,
   fitNeeded: fitNeeded,
   statusHtml: statusHtml,
+  confNumber: confNumber,
+  confText: confText,
   verdictOf: verdictOf,
   verdictHtml: verdictHtml,
   shortReason: shortReason,
@@ -34475,7 +34484,7 @@ var CompsPane = (function () {
     function ux2Breakdown(f, price, shown, fig) {
       try {
         var sales = ux2Sales(f);
-        return Ux2.breakdownRows({ clv: triumphValue(f), avg3: f.avg3Cents, avgStatus: f.avgStatus, last: sales.length ? sales[0] : null, rule: shown && typeof shown.payoutCents === 'number' ? pileMath(price, fig) : '', notes: f && price ? OfferRules.avgNotes(f, price, money) : [], money: money });
+        return Ux2.breakdownRows({ conf: f.confidence, clv: triumphValue(f), avg3: f.avg3Cents, avgStatus: f.avgStatus, last: sales.length ? sales[0] : null, rule: shown && typeof shown.payoutCents === 'number' ? pileMath(price, fig) : '', notes: f && price ? OfferRules.avgNotes(f, price, money) : [], money: money });
       } catch (e) { return null; }
     }
     /** The line under the market number: the confidence stars and what the card is paid on (the engine's own rule line, e.g. 'Paid on Avg of 3 at 90%'). */
