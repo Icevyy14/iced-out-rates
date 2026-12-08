@@ -15327,6 +15327,9 @@ function baseCss() {
     '.ux2-nooffer small{display:block;font-size:13px;color:var(--ux-mut);font-weight:600;margin-top:4px;line-height:1.35}',
     '.ux2-mkt{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px;padding:10px 14px;border-radius:14px;background:var(--ux-card);border:1px solid var(--ux-card2);font-size:12px;font-weight:800;letter-spacing:1px;color:var(--ux-mut)}',
     '.ux2-mkt b{font-size:18px;letter-spacing:0;color:var(--ux-tx)}',
+    '.ux2-bk{margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--ux-card);border:1px solid var(--ux-card2)}',
+    '.ux2-bkr{display:flex;justify-content:space-between;align-items:baseline;gap:12px;min-height:30px;font-size:14px;font-weight:700}.ux2-bkr span{color:var(--ux-mut);font-weight:600}.ux2-bkr b{font-weight:800;text-align:right}',
+    '.ux2-bkn{margin:6px 0 0;font-size:13px;line-height:1.35;color:var(--ux-mut)}',
     '.ux2-fit{margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--ux-card);border:1px solid var(--ux-card2)}',
     '.ux2-fh{font-size:12px;font-weight:800;color:var(--ux-mut);letter-spacing:1px;margin-bottom:6px}',
     '.ux2-rg{display:flex;align-items:center;gap:8px;min-height:28px;font-size:12px;font-weight:700}',
@@ -15631,6 +15634,10 @@ function scanHtml(m) {
     h += '<div class="ux2-nooffer">' + esc(c.why) + (c.whyNote ? '<small>' + esc(c.whyNote) + '</small>' : '') + '</div>';
   }
   if (c.market) h += '<div class="ux2-mkt"><span>MARKET</span><b>' + esc(c.market) + '</b></div>';
+  if (c.breakdown && c.breakdown.rows && c.breakdown.rows.length) {
+    h += '<div class="ux2-bk"><div class="ux2-fh">HOW IT WAS PRICED</div>' + c.breakdown.rows.map(function (r) { return '<div class="ux2-bkr"><span>' + esc(r.k) + '</span><b>' + esc(r.v) + '</b></div>'; }).join('') +
+      (c.breakdown.notes || []).map(function (n) { return '<p class="ux2-bkn">' + esc(n) + '</p>'; }).join('') + '</div>';
+  }
   if (c.fit && c.fit.rows && c.fit.rows.length) {
     h += '<div class="ux2-fit"><div class="ux2-fh">FITS ' + esc(c.fit.label) + '</div>' + c.fit.rows.map(function (r) {
       return '<div class="ux2-rg' + (r.you ? ' you' : '') + '"><span>' + esc(r.range) + (r.you ? ' &lt; YOU' : '') + '</span><div class="bb"><i style="width:' + Math.max(2, Math.min(100, r.usedPct || 0)) + '%;background:' + barColor(r.status) + '"></i></div><span class="t" style="color:' + wordColor(r.status) + '">' + esc(r.status === 'FULL' ? 'Full' : r.status === 'TIGHT' ? 'Tight' : 'Room') + '</span></div>';
@@ -15691,6 +15698,18 @@ function pileHtml(m) {
 }
 
 /** The rates groups of the category on the picker (matched by name, letters and digits only); all of them when the picker has no name to go by. */
+function breakdownRows(d) {
+  d = d || {};
+  var m = typeof d.money === 'function' ? d.money : function (c) { return '$' + (c / 100).toFixed(2); };
+  var rows = [];
+  rows.push({ k: 'Card Ladder value', v: hasNum(d.clv) ? m(d.clv) : 'No value' });
+  var avg = hasNum(d.avg3) ? m(d.avg3) : d.avgStatus === 'pending' ? 'Getting average' : d.avgStatus === 'done' ? 'Not enough sales' : 'Not available';
+  rows.push({ k: 'Average of 3 sales', v: avg });
+  if (d.last && d.last.price) rows.push({ k: 'Last sold', v: d.last.price + (d.last.md ? '  ' + d.last.md : '') });
+  if (d.rule) rows.push({ k: 'Paid on', v: String(d.rule).split(' × ').join(' at ') });
+  return { rows: rows, notes: Array.isArray(d.notes) ? d.notes.filter(Boolean) : [] };
+}
+
 function ratesFor(rates, label) {
   var norm = function (x) { return String(x == null ? '' : x).toLowerCase().replace(/[^a-z0-9]/g, ''); };
   var want = norm(label);
@@ -15806,6 +15825,7 @@ function adjustText(p) {
 }
 
 window.Ux2 = {
+  breakdownRows: breakdownRows,
   UID: UID,
   THEME_KEY: THEME_KEY,
   FLAG_KEY: FLAG_KEY,
@@ -17689,7 +17709,7 @@ const HINT = Object.freeze({
   number: 'Check the number',
   lookAlike: 'Check for a stamp or Poke Ball pattern',
   noSignal: 'No signal: check it',
-  notEnglishNothing: 'Not English? Type it to look it up.',
+  notEnglishNothing: 'Not English? Search by name to look it up.',
   unread: "Couldn't read this card. Scan it again or type it.",
   notFound: "Couldn't find one card. Scan it again or type it.",
 });
@@ -18825,16 +18845,16 @@ function failedReason(info) {
  */
 var SHORT_REASON = {};
 SHORT_REASON[NO_SIGNAL] = 'No signal. Kept to retry.';
-SHORT_REASON[NOT_TOLD] = "Couldn't tell. Type it.";
-SHORT_REASON[PAUSED] = 'Matching paused. Type it.';
+SHORT_REASON[NOT_TOLD] = "Couldn't tell. Use search.";
+SHORT_REASON[PAUSED] = 'Matching paused. Use search.';
 SHORT_REASON[BUSY] = 'Busy. Try again.';
 SHORT_REASON[NO_ANSWER] = 'No answer. Try again.';
 SHORT_REASON[NOT_SENT] = "Couldn't send. Scan again.";
-SHORT_REASON[OFF] = 'Matching off. Type it.';
-SHORT_REASON[REFUSED] = 'Matching off. Type it.';
-SHORT_REASON[JAPANESE_OFF] = 'Japanese scanning off. Type it.';
+SHORT_REASON[OFF] = 'Matching off. Use search.';
+SHORT_REASON[REFUSED] = 'Matching off. Use search.';
+SHORT_REASON[JAPANESE_OFF] = 'Japanese scanning off. Use search.';
 SHORT_REASON['Photo matching is busy. Try again in a minute, or type the card.'] = 'Matching busy. Try again.';
-SHORT_REASON["That's all the photo matches for this month. Type the card's name or number instead."] = 'Month used up. Type it.';
+SHORT_REASON["That's all the photo matches for this month. Type the card's name or number instead."] = 'Month used up. Use search.';
 function shortReason(reason) {
   var r = String(orElse(reason, ''));
   return hasOwn(SHORT_REASON, r) ? SHORT_REASON[r] : r;
@@ -24062,7 +24082,7 @@ window.SinglesPrice = {
             '<button type="button" class="sc-sg-x iop-press" data-act="remove" aria-label="Remove this scan"></button></div>' +
             setLinesHtml(card) +
             '<div class="sc-sg-acts">' + pill + (decided
-              ? '<button type="button" class="sc-sg-selver sc-sg-quiet iop-press" data-act="' + (fo.list.length > 1 ? 'ver' : 'type') + '">' + (fo.list.length > 1 ? 'It is ' + escHtml(flow.langWord(card.lang === 'ja' ? 'en' : 'ja')) : 'Type it') + '</button>'
+              ? '<button type="button" class="sc-sg-selver sc-sg-quiet iop-press" data-act="' + (fo.list.length > 1 ? 'ver' : 'type') + '">' + (fo.list.length > 1 ? 'It is ' + escHtml(flow.langWord(card.lang === 'ja' ? 'en' : 'ja')) : 'Search by name') + '</button>'
               : oneVersion ? addItHtml(flow.printingLabel(flow.printingsOf(card)[0])) : selectVersionHtml(off ? flow.offAltsLabel(card.lang) : printingsWords(card))) + '</div>' + meta +
             '<div class="sc-sg-hint-line" data-act="hint" role="button" tabindex="0" aria-label="' + escHtml(hintWords) + '">' + escHtml(hintWords) + '</div>' +
           '</div>' +
@@ -24081,7 +24101,7 @@ window.SinglesPrice = {
         '</div>' +
         '<div class="sc-sg-btns">' +
           (item.retryable && item.photo ? '<button type="button" class="sc-btn sc-btn-primary iop-press" data-act="retry">Retry</button>' : '') +
-          '<button type="button" class="sc-btn sc-btn-quiet iop-press" data-act="type">Type it</button>' +
+          '<button type="button" class="sc-btn sc-btn-quiet iop-press" data-act="type">Search by name</button>' +
         '</div>';
     }
 
@@ -34052,6 +34072,13 @@ var CompsPane = (function () {
       return { label: label, rows: rows };
     }
     function hasNumber(n) { return n !== null && n !== undefined && n !== '' && isFinite(Number(n)); }
+    /** The card's 'How it was priced' rows: every number the pricing engine holds for this cert (the old screen's squares, rule line and notes), nothing recomputed. */
+    function ux2Breakdown(f, price, shown, fig) {
+      try {
+        var sales = ux2Sales(f);
+        return Ux2.breakdownRows({ clv: triumphValue(f), avg3: f.avg3Cents, avgStatus: f.avgStatus, last: sales.length ? sales[0] : null, rule: shown && typeof shown.payoutCents === 'number' ? pileMath(price, fig) : '', notes: f && price ? OfferRules.avgNotes(f, price, money) : [], money: money });
+      } catch (e) { return null; }
+    }
     function ux2Sales(f) {
       var v = f && f.avgStatus === 'done' ? CardView.salesView(f.sales, { clvCents: f.clvCents, hasAvg: f.avg3Cents != null, nowMs: Date.now(), fmt: money }) : null;
       return v ? v.rows.slice(0, 3).map(function (r) { return { price: r.chip, md: r.md || r.age || '' }; }) : [];
@@ -34178,6 +34205,7 @@ var CompsPane = (function () {
         gradeChip: Ux2.gradeChip(f.grader, f.gradeText || f.grade, f.cert, li && li.grade), cf: triumphValue(f) != null ? ux2Cf(f.confidence) : '',
         offer: has ? Ux2.offerView({ cents: shown.payoutCents, pct: shown.pct, basis: shown.basis, clCents: triumphValue(f), avg3Cents: f.avg3Cents }) : null,
         why: why, whyNote: note, market: ux2MarketText(f), taken: taken,
+        breakdown: ux2Breakdown(f, price, shown, fig),
         fit: li ? ux2Fit(li) : null, sales: ux2Sales(f), lock: lockHtml ? { html: lockHtml } : null, noPile: false, canRemove: !!(price && price.rejected) || taken
       };
       return m;
