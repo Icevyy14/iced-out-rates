@@ -8414,8 +8414,10 @@ var SPACING_MS = 500;
 var PAUSE_MS = 2000;
 /** The aim zone is the middle of the view, this fraction of its width and of its height (AimZone.FRACTION). */
 var AIM_FRACTION = 0.5;
-/** While scanning by itself the watch loop starts a read at most this often: 130 ms is about 7.7 reads a second. */
-var WATCH_GAP_MS = 130;
+/** While scanning by itself the watch loop starts a read at most this often: 100 ms is 10 reads a second (was 130, 2026-12-08, "scan, scan, scan": the next slab is
+    seen about 15 ms sooner on average). A phone whose decode takes longer than this simply reads as fast as it can (minGapDelay waits 0), and the adaptive
+    frame size (nextTrackSide) still shrinks the picture when a read is slow, so a slow phone is no worse off. */
+var WATCH_GAP_MS = 100;
 /** With the camera view scrolled off screen the watch loop starts a read only this often (a slow look, to spare the battery; nothing is taken). */
 var OFFSCREEN_GAP_MS = 1000;
 /** The camera view counts as on screen when at least this fraction of it shows (the app's cameraWatched: the camera is what is being looked at). */
@@ -32432,11 +32434,171 @@ var CompsPane = (function () {
         return { key: p.key, pending: p.state, card: label, number: '', set: '', grade: p.grader.toUpperCase(), cert: p.cert, why: p.why, thumbHtml: '', pill: null, lockHtml: '' };
       });
     }
+    // ── the Triumph lookup of one slab, as a function of its own so a scan that must wait its turn can START its request at once ──
+    // (Josh, 2026-12-08: "scan, scan, scan through a stack"). The lookups used to run strictly one after another behind `busy`: N slabs read in a
+    // row took N full round trips. Now a slab waiting in scanQueue starts its own request early (at most LOOKUP_AHEAD at a time, so at most
+    // 1 + LOOKUP_AHEAD in flight) and priceCert, when its turn comes, takes that answer instead of asking again. Only the REQUEST overlaps: pricing,
+    // the pile, the card on screen and the tray still happen one card at a time in the order scanned, so results land in order, a cert is
+    // never in the pile twice, and a failed early answer is simply asked again at its turn, exactly as before. 0 turns it off.
+    var LOOKUP_AHEAD = typeof window.IOP_LOOKUP_AHEAD === 'number' && window.IOP_LOOKUP_AHEAD >= 0 && window.IOP_LOOKUP_AHEAD <= 3 ? Math.floor(window.IOP_LOOKUP_AHEAD) : 2; // IOP_LOOKUP_AHEAD: a test switch like IOP_TEST_START_SCAN, never set in production
+    var LOOKUP_AHEAD_FRESH_MS = 30000; // an early answer nobody took this long is dropped (the request is asked afresh)
+    var lookAhead = {}; // key -> { at, p }: p never rejects, it resolves { ok, value }
+    function lookAheadKey(cert, grader) { return String(grader || '').toLowerCase() + ':' + Certs.certKey(cert); }
+    function lookAheadCount() {
+      var now = Date.now(), n = 0;
+      Object.keys(lookAhead).forEach(function (k) { if (now - lookAhead[k].at > LOOKUP_AHEAD_FRESH_MS) delete lookAhead[k]; else n++; });
+      return n;
+    }
+    /** Starts the request of a slab that is waiting in the queue (a no-op when off, signed out, a lock-only login, full, or already started). */
+    function startLookAhead(cert, grader) {
+      if (!(LOOKUP_AHEAD > 0) || !session || lkOn()) return;
+      if (typeof window.IOP_LOOKUP_AHEAD !== 'number' && !ux2Want()) return; // an offered improvement: on for the new look (iphonetest) only until Josh says it goes to everyone
+      var k = lookAheadKey(cert, grader);
+      if (lookAhead[k] || lookAheadCount() >= LOOKUP_AHEAD) return;
+      var entry = { at: Date.now(), p: null };
+      lookAhead[k] = entry;
+      try {
+        entry.p = triumphLookup(cert, grader).then(function (v) { return { ok: true, value: v }; }, function (e) { return { ok: false, value: e }; });
+      } catch (e) { delete lookAhead[k]; return; }
+      prefetchAverage(cert, grader); // the average is asked for in step, as it is for a slab that starts at once
+    }
+    /** Fills the early-request window from the front of the queue (called whenever the queue or the running lookup changes). */
+    function fillLookAhead() { scanQueue.forEach(function (q) { startLookAhead(q.cert, q.grader); }); }
+    /** The answer for this slab's turn: the early request's when it was a good answer, else a fresh lookup (an early failure is never shown, it is asked again). */
+    function lookupFor(cert, grader) {
+      var k = lookAheadKey(cert, grader);
+      var e = lookAhead[k];
+      if (!e || !e.p || Date.now() - e.at > LOOKUP_AHEAD_FRESH_MS) { delete lookAhead[k]; return triumphLookup(cert, grader); }
+      delete lookAhead[k];
+      return e.p.then(function (r) { return r.ok ? r.value : triumphLookup(cert, grader); });
+    }
+    /** One lookup of one slab (the request, one fresh try when it got no answer, the whole thing on one clock): resolves { res, body } or rejects as before. */
+    function triumphLookup(cert, grader) {
+    // A PSA cert is looked up by its number without the zeros a label pads it with: "0100106046" (a
+    // 9-digit cert read off ITF) is 100106046, "00412345" (an old label) is 412345. The text as read
+    // stays what the page shows and dedupes on (by its zero-stripped key).
+    var lookupCert = grader === 'psa' ? Certs.certKey(cert) : cert;
+    /** The error a lookup ends with when it got no answer: no response headers in time, an answer that did not
+        finish or died mid-read, or the whole lookup out of time. It says nothing about Triumph. */
+    function noAnswerError(why) {
+      var e = new Error('The lookup got no answer (' + why + ').');
+      e.noAnswer = true;
+      return e;
+    }
+    var ranOut = 'the whole lookup took longer than ' + (LOOKUP_TOTAL_MS / 1000) + ' s';
+
+    /** One request, one verdict. Resolves { res, body } once the answer is in: the headers AND the body. Two
+        bodies are never read: a 401 that a refresh is about to answer, and a 5xx, which the status line alone
+        makes "Triumph is down" (so a body that is slow, stalled or not JSON can neither delay that nor turn it
+        into some other error); `afterRefresh` marks the request that follows a refresh, which is read whatever
+        its status but a 5xx. Rejects with `noAnswer` set when the connection gave nothing back in time: no
+        response headers within `headersMs`, headers that came and a body that did not finish within
+        LOOKUP_BODY_MS or died mid-read, or the whole lookup out of time (`scope`, see lookupWithRetry: no
+        request is sent after that, and the one still out is cut). That says nothing about Triumph. Every other
+        failure keeps its own error: a fetch that never reached the server (no signal), a body that arrived and
+        is not JSON. The headers clock stops the moment the headers arrive, so reading the body is never cut by
+        it, and a request that has answered is never aborted. */
+    function lookupOnce(headersMs, afterRefresh, scope) {
+      return new Promise(function (resolve, reject) {
+        var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var over = false;
+        var timer = null;
+        function finish(ok, value) {
+          if (over) return;
+          over = true;
+          clearTimeout(timer);
+          if (scope.cut === cut) scope.cut = null;
+          if (ok) resolve(value); else reject(value);
+        }
+        function noAnswer(why) {
+          if (over) return;
+          finish(false, noAnswerError(why));
+          if (ctl) { try { ctl.abort(); } catch (x) { /* nothing left to cut loose */ } }
+        }
+        function cut() { noAnswer(ranOut); }
+        if (scope.over) { cut(); return; } // the whole lookup ran out of time between two requests: none is sent
+        scope.cut = cut;
+        timer = setTimeout(function () { noAnswer('no response in ' + (headersMs / 1000) + ' s'); }, headersMs);
+        var sent;
+        try {
+          sent = authFetch(TRIUMPH_URL, {
+            method: 'POST', headers: { authorization: 'Bearer ' + session.access_token },
+            body: JSON.stringify({ action: 'lookup', certs: [lookupCert] }),
+            signal: ctl ? ctl.signal : undefined
+          });
+        } catch (e) { finish(false, e); return; }
+        sent.then(function (res) {
+          if (over) return;
+          clearTimeout(timer); // the headers are in: that clock is done, and none of it reaches the body
+          if (res.status === 401 && !afterRefresh) { finish(true, { res: res, body: null }); return; }
+          // Triumph itself is down (our server answers 5xx, the revoked credential's 503 included): decided
+          // from the status line alone. The body is not read, so one that is slow, stalled or not JSON can
+          // neither hold the fallback up nor turn it into some other error.
+          if (TriumphDown.isTriumphDown({ status: res.status })) { finish(true, { res: res, body: null }); return; }
+          timer = setTimeout(function () { noAnswer('answer not finished in ' + (LOOKUP_BODY_MS / 1000) + ' s'); }, LOOKUP_BODY_MS);
+          return res.json().then(function (j) { finish(true, { res: res, body: j }); }, function (readErr) {
+            if (over) return;
+            // Text that arrived and is not JSON keeps its own error; anything else is the connection
+            // dying mid-answer (a network error, an abort): no answer.
+            if (readErr && readErr.name === 'SyntaxError') { finish(false, readErr); return; }
+            noAnswer('answer cut off');
+          });
+        }, function (e) {
+          if (over) return;
+          if (e && e.name === 'AbortError') { noAnswer('request aborted'); return; }
+          finish(false, e);
+        }).catch(function (e) { finish(false, e); });
+      });
+    }
+
+    /** One try: the request, and once more after a 401 and a fresh session (a sign-in lapses quietly). */
+    function lookupTry(headersMs, scope) {
+      return lookupOnce(headersMs, false, scope).then(function (r) {
+        if (r.res.status !== 401) return r;
+        return refreshSession().then(function (rs) {
+          if (rs.ok) return lookupOnce(headersMs, true, scope);
+          if (rs.noSignal) { var eSig = new Error(Signal.NO_SIGNAL_ERROR); eSig.noSignal = true; throw eSig; }
+          session = null; saveSession(null);
+          applyScanMode(); // the session ended under a lookup: the camera takes nothing by itself now
+          if (panelShown) setPanel(false);
+          var eOut = new Error('signed out'); eOut.signedOut = true; throw eOut;
+        });
+      });
+    }
+
+    /** The lookup: one try, and when it got NO answer, one fresh try (a new request, a new AbortController).
+        Nothing reaches the pile until the final answer is handled below, once, so a retry can never add a card
+        twice, and `busy` stays held across both tries. The whole thing, both tries and every body read in
+        them, has ONE more clock, LOOKUP_TOTAL_MS: when it runs out the request still out is cut, no further
+        one starts, and the lookup ends as a no-answer, so the card is priced (from the Card Ladder value, when
+        Triumph never answered) about 20 s after it started, however the connection behaves. */
+    function lookupWithRetry() {
+      return new Promise(function (resolve, reject) {
+        var scope = { over: false, cut: null }; // `cut` ends the request that is out
+        var cap = setTimeout(function () { end(false, noAnswerError(ranOut)); }, LOOKUP_TOTAL_MS);
+        function end(ok, value) {
+          if (scope.over) return;
+          scope.over = true;
+          clearTimeout(cap);
+          if (scope.cut) scope.cut();
+          if (ok) resolve(value); else reject(value);
+        }
+        lookupTry(LOOKUP_FIRST_MS, scope).then(null, function (e) {
+          if (!(e && e.noAnswer)) throw e;
+          return lookupTry(LOOKUP_RETRY_MS, scope);
+        }).then(function (r) { end(true, r); }, function (e) { end(false, e); });
+      });
+    }
+
+      return lookupWithRetry();
+    }
+
     function drainScanQueue() {
       renderBatch(); // a card of a pasted list has come in (or failed): the line under the cert box counts it
       if (busy || !scanQueue.length) return;
       var next = scanQueue.shift();
       priceCert(next.cert, next.grader);
+      fillLookAhead(); // the window refills from the queue as each lookup is taken
     }
 
     /** -> true when the lookup started now; false when it was queued behind the one running (or that
@@ -32450,6 +32612,7 @@ var CompsPane = (function () {
         // the zero-stripped key, never the text as read.
         var already = scanQueue.some(function (q) { return Certs.certKey(q.cert) === Certs.certKey(cert) && q.grader === grader; });
         if (!already) scanQueue.push({ cert: cert, grader: grader });
+        fillLookAhead(); // the slab's own request starts now, behind the one running (LOOKUP_AHEAD)
         return false;
       }
       busy = true;
@@ -32474,124 +32637,8 @@ var CompsPane = (function () {
         }
         if (!session) { busy = false; renderNotSignedIn(cert, grader); return; }
 
-        // A PSA cert is looked up by its number without the zeros a label pads it with: "0100106046" (a
-        // 9-digit cert read off ITF) is 100106046, "00412345" (an old label) is 412345. The text as read
-        // stays what the page shows and dedupes on (by its zero-stripped key).
-        var lookupCert = grader === 'psa' ? Certs.certKey(cert) : cert;
-        /** The error a lookup ends with when it got no answer: no response headers in time, an answer that did not
-            finish or died mid-read, or the whole lookup out of time. It says nothing about Triumph. */
-        function noAnswerError(why) {
-          var e = new Error('The lookup got no answer (' + why + ').');
-          e.noAnswer = true;
-          return e;
-        }
-        var ranOut = 'the whole lookup took longer than ' + (LOOKUP_TOTAL_MS / 1000) + ' s';
-
-        /** One request, one verdict. Resolves { res, body } once the answer is in: the headers AND the body. Two
-            bodies are never read: a 401 that a refresh is about to answer, and a 5xx, which the status line alone
-            makes "Triumph is down" (so a body that is slow, stalled or not JSON can neither delay that nor turn it
-            into some other error); `afterRefresh` marks the request that follows a refresh, which is read whatever
-            its status but a 5xx. Rejects with `noAnswer` set when the connection gave nothing back in time: no
-            response headers within `headersMs`, headers that came and a body that did not finish within
-            LOOKUP_BODY_MS or died mid-read, or the whole lookup out of time (`scope`, see lookupWithRetry: no
-            request is sent after that, and the one still out is cut). That says nothing about Triumph. Every other
-            failure keeps its own error: a fetch that never reached the server (no signal), a body that arrived and
-            is not JSON. The headers clock stops the moment the headers arrive, so reading the body is never cut by
-            it, and a request that has answered is never aborted. */
-        function lookupOnce(headersMs, afterRefresh, scope) {
-          return new Promise(function (resolve, reject) {
-            var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            var over = false;
-            var timer = null;
-            function finish(ok, value) {
-              if (over) return;
-              over = true;
-              clearTimeout(timer);
-              if (scope.cut === cut) scope.cut = null;
-              if (ok) resolve(value); else reject(value);
-            }
-            function noAnswer(why) {
-              if (over) return;
-              finish(false, noAnswerError(why));
-              if (ctl) { try { ctl.abort(); } catch (x) { /* nothing left to cut loose */ } }
-            }
-            function cut() { noAnswer(ranOut); }
-            if (scope.over) { cut(); return; } // the whole lookup ran out of time between two requests: none is sent
-            scope.cut = cut;
-            timer = setTimeout(function () { noAnswer('no response in ' + (headersMs / 1000) + ' s'); }, headersMs);
-            var sent;
-            try {
-              sent = authFetch(TRIUMPH_URL, {
-                method: 'POST', headers: { authorization: 'Bearer ' + session.access_token },
-                body: JSON.stringify({ action: 'lookup', certs: [lookupCert] }),
-                signal: ctl ? ctl.signal : undefined
-              });
-            } catch (e) { finish(false, e); return; }
-            sent.then(function (res) {
-              if (over) return;
-              clearTimeout(timer); // the headers are in: that clock is done, and none of it reaches the body
-              if (res.status === 401 && !afterRefresh) { finish(true, { res: res, body: null }); return; }
-              // Triumph itself is down (our server answers 5xx, the revoked credential's 503 included): decided
-              // from the status line alone. The body is not read, so one that is slow, stalled or not JSON can
-              // neither hold the fallback up nor turn it into some other error.
-              if (TriumphDown.isTriumphDown({ status: res.status })) { finish(true, { res: res, body: null }); return; }
-              timer = setTimeout(function () { noAnswer('answer not finished in ' + (LOOKUP_BODY_MS / 1000) + ' s'); }, LOOKUP_BODY_MS);
-              return res.json().then(function (j) { finish(true, { res: res, body: j }); }, function (readErr) {
-                if (over) return;
-                // Text that arrived and is not JSON keeps its own error; anything else is the connection
-                // dying mid-answer (a network error, an abort): no answer.
-                if (readErr && readErr.name === 'SyntaxError') { finish(false, readErr); return; }
-                noAnswer('answer cut off');
-              });
-            }, function (e) {
-              if (over) return;
-              if (e && e.name === 'AbortError') { noAnswer('request aborted'); return; }
-              finish(false, e);
-            }).catch(function (e) { finish(false, e); });
-          });
-        }
-
-        /** One try: the request, and once more after a 401 and a fresh session (a sign-in lapses quietly). */
-        function lookupTry(headersMs, scope) {
-          return lookupOnce(headersMs, false, scope).then(function (r) {
-            if (r.res.status !== 401) return r;
-            return refreshSession().then(function (rs) {
-              if (rs.ok) return lookupOnce(headersMs, true, scope);
-              if (rs.noSignal) { var eSig = new Error(Signal.NO_SIGNAL_ERROR); eSig.noSignal = true; throw eSig; }
-              session = null; saveSession(null);
-              applyScanMode(); // the session ended under a lookup: the camera takes nothing by itself now
-              if (panelShown) setPanel(false);
-              var eOut = new Error('signed out'); eOut.signedOut = true; throw eOut;
-            });
-          });
-        }
-
-        /** The lookup: one try, and when it got NO answer, one fresh try (a new request, a new AbortController).
-            Nothing reaches the pile until the final answer is handled below, once, so a retry can never add a card
-            twice, and `busy` stays held across both tries. The whole thing, both tries and every body read in
-            them, has ONE more clock, LOOKUP_TOTAL_MS: when it runs out the request still out is cut, no further
-            one starts, and the lookup ends as a no-answer, so the card is priced (from the Card Ladder value, when
-            Triumph never answered) about 20 s after it started, however the connection behaves. */
-        function lookupWithRetry() {
-          return new Promise(function (resolve, reject) {
-            var scope = { over: false, cut: null }; // `cut` ends the request that is out
-            var cap = setTimeout(function () { end(false, noAnswerError(ranOut)); }, LOOKUP_TOTAL_MS);
-            function end(ok, value) {
-              if (scope.over) return;
-              scope.over = true;
-              clearTimeout(cap);
-              if (scope.cut) scope.cut();
-              if (ok) resolve(value); else reject(value);
-            }
-            lookupTry(LOOKUP_FIRST_MS, scope).then(null, function (e) {
-              if (!(e && e.noAnswer)) throw e;
-              return lookupTry(LOOKUP_RETRY_MS, scope);
-            }).then(function (r) { end(true, r); }, function (e) { end(false, e); });
-          });
-        }
-
         prefetchAverage(cert, grader); // Card Ladder's average is queued NOW, in step with Triumph's lookup, not after it
-        return lookupWithRetry().then(function (r) {
+        return lookupFor(cert, grader).then(function (r) {
           busy = false;
           if (!r.res.ok) {
             // Triumph itself is down (any 5xx, the revoked credential's 503 included): not an error, the
