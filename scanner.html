@@ -15327,8 +15327,11 @@ function baseCss() {
     '.ux2-offer em small{display:block;font-size:12px;color:var(--ux-ofSub);font-weight:700}',
     '.ux2-nooffer{margin-top:12px;padding:14px;border-radius:18px;background:var(--ux-card);border:1px solid var(--ux-card2);font-size:15px;font-weight:800}',
     '.ux2-nooffer small{display:block;font-size:13px;color:var(--ux-mut);font-weight:600;margin-top:4px;line-height:1.35}',
+    '.ux2-mkt.wrap{display:block}.ux2-mkt.wrap .ux2-mr{display:flex;justify-content:space-between;align-items:baseline}.ux2-mkt.wrap .ux2-st{margin-top:6px;padding:0;letter-spacing:0}',
     '.ux2-mkt{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px;padding:10px 14px;border-radius:14px;background:var(--ux-card);border:1px solid var(--ux-card2);font-size:12px;font-weight:800;letter-spacing:1px;color:var(--ux-mut)}',
     '.ux2-mkt b{font-size:18px;letter-spacing:0;color:var(--ux-tx)}',
+    '.ux2-st{display:flex;align-items:center;gap:10px;margin-top:10px;padding:0 4px;font-size:14px;font-weight:700}.ux2-stars{color:var(--ux-warn);letter-spacing:2px;font-size:16px}.ux2-stt{color:var(--ux-mut);font-weight:700}',
+    '.ux2-fitq{display:block;margin-top:10px;min-height:44px;padding:0 4px;font-size:13px;font-weight:800;color:var(--ux-mut);text-align:left}.ux2-fit.one .ux2-fitq{margin-top:2px}',
     '.ux2-bk{margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--ux-card);border:1px solid var(--ux-card2)}',
     '.ux2-bkr{display:flex;justify-content:space-between;align-items:baseline;gap:12px;min-height:30px;font-size:14px;font-weight:700}.ux2-bkr span{color:var(--ux-mut);font-weight:600}.ux2-bkr b{font-weight:800;text-align:right}',
     '.ux2-bkn{margin:6px 0 0;font-size:13px;line-height:1.35;color:var(--ux-mut)}',
@@ -15628,22 +15631,30 @@ function scanHtml(m) {
   }
   h += '<div class="ux2-top"><div class="ux2-th">' + (c.imageUrl ? '<img src="' + esc(c.imageUrl) + '" alt="" onerror="this.parentNode.removeChild(this)">' : '') + '</div><div><div class="ux2-nm">' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</div>' +
     (c.set ? '<div class="ux2-mt">' + esc(c.set) + '</div>' : '') +
-    '<div class="ux2-chips">' + (c.gradeChip ? '<span>' + esc(c.gradeChip) + '</span>' : '') + (c.cf ? '<span>' + esc(c.cf) + '</span>' : '') + '</div></div></div>';
+    '<div class="ux2-chips">' + (c.gradeChip ? '<span>' + esc(c.gradeChip) + '</span>' : '') + '</div></div></div>';
   if (c.taken) h += '<div class="ux2-taken" role="alert">Already taken by another vendor. It cannot be locked.</div>';
   if (c.offer) {
     h += '<div class="ux2-offer"><div><span>YOUR OFFER</span><b>' + esc(c.offer.dollars) + '</b></div><em>' + esc(c.offer.pct) + '<small>' + esc(c.offer.of) + '</small></em></div>';
   } else if (c.why) {
     h += '<div class="ux2-nooffer">' + esc(c.why) + (c.whyNote ? '<small>' + esc(c.whyNote) + '</small>' : '') + '</div>';
   }
-  if (c.market) h += '<div class="ux2-mkt"><span>MARKET</span><b>' + esc(c.market) + '</b></div>';
+  var stHtml = c.status ? statusHtml(c.status) : '';
+  if (c.market && stHtml) h += '<div class="ux2-mkt wrap"><div class="ux2-mr"><span>' + esc(String(c.marketLabel || 'Market').toUpperCase()) + '</span><b>' + esc(c.market) + '</b></div>' + stHtml + '</div>';
+  else if (c.market) h += '<div class="ux2-mkt"><span>' + esc(String(c.marketLabel || 'Market').toUpperCase()) + '</span><b>' + esc(c.market) + '</b></div>' + stHtml;
+  else h += stHtml;
   if (c.breakdown && c.breakdown.rows && c.breakdown.rows.length) {
     h += '<div class="ux2-bk"><div class="ux2-fh">HOW IT WAS PRICED</div>' + c.breakdown.rows.map(function (r) { return '<div class="ux2-bkr"><span>' + esc(r.k) + '</span><b>' + esc(r.v) + '</b></div>'; }).join('') +
       (c.breakdown.notes || []).map(function (n) { return '<p class="ux2-bkn">' + esc(n) + '</p>'; }).join('') + '</div>';
   }
-  if (c.fit && c.fit.rows && c.fit.rows.length) {
+  if (c.fit && c.fit.rows && c.fit.rows.length && !fitNeeded(c.fit) && !c.fitOpen) {
+    h += '<button type="button" class="ux2-fitq" data-ux2-act="fit">Where it counts</button>';
+  } else if (c.fit && c.fit.rows && c.fit.rows.length && !c.fitOpen) {
+    var yr = c.fit.rows.filter(function (r) { return r.you; })[0] || c.fit.rows[0];
+    h += '<div class="ux2-fit one"><div class="ux2-rg you"><span>' + esc(yr.range) + '</span><span class="t" style="color:' + wordColor(yr.status) + '">' + esc(yr.status === 'FULL' ? 'Full' : 'Tight') + '</span></div><button type="button" class="ux2-fitq" data-ux2-act="fit">All ranges</button></div>';
+  } else if (c.fit && c.fit.rows && c.fit.rows.length) {
     h += '<div class="ux2-fit"><div class="ux2-fh">FITS ' + esc(c.fit.label) + '</div>' + c.fit.rows.map(function (r) {
       return '<div class="ux2-rg' + (r.you ? ' you' : '') + '"><span>' + esc(r.range) + (r.you ? ' &lt; YOU' : '') + '</span><div class="bb"><i style="width:' + Math.max(2, Math.min(100, r.usedPct || 0)) + '%;background:' + barColor(r.status) + '"></i></div><span class="t" style="color:' + wordColor(r.status) + '">' + esc(r.status === 'FULL' ? 'Full' : r.status === 'TIGHT' ? 'Tight' : 'Room') + '</span></div>';
-    }).join('') + '</div>';
+    }).join('') + '<button type="button" class="ux2-fitq" data-ux2-act="fit">Hide ranges</button></div>';
   }
   if (c.sales && c.sales.length) {
     h += '<div class="ux2-sales">' + c.sales.slice(0, 3).map(function (s) { return '<span><b>' + esc(s.price) + '</b>' + esc(s.md) + '</span>'; }).join('') + '</div>';
@@ -15700,15 +15711,28 @@ function pileHtml(m) {
 }
 
 /** The rates groups of the category on the picker (matched by name, letters and digits only); all of them when the picker has no name to go by. */
+/** Is the card's own price range worth saying anything about? Only when it is tight or full (the ladder is never shown for every card). */
+function fitNeeded(fit) {
+  var yr = fit && fit.rows ? fit.rows.filter(function (r) { return r.you; })[0] : null;
+  return !!yr && (yr.status === 'FULL' || yr.status === 'TIGHT');
+}
+
+/** The line under the market number: the confidence stars (n of 5) and what the card is paid on. { stars: n|null, text } */
+function statusHtml(st) {
+  var n = st && hasNum(st.stars) ? Math.max(0, Math.min(5, Math.round(Number(st.stars)))) : null;
+  var stars = n === null ? '' : '<span class="ux2-stars" role="img" aria-label="Confidence ' + n + ' out of 5">' + '★'.repeat(n) + '☆'.repeat(5 - n) + '</span>';
+  var text = st && st.text ? '<span class="ux2-stt">' + esc(st.text) + '</span>' : '';
+  return stars || text ? '<div class="ux2-st">' + stars + text + '</div>' : '';
+}
+
 function breakdownRows(d) {
   d = d || {};
   var m = typeof d.money === 'function' ? d.money : function (c) { return '$' + (c / 100).toFixed(2); };
   var rows = [];
   rows.push({ k: 'Card Ladder value', v: hasNum(d.clv) ? m(d.clv) : 'No value' });
   var avg = hasNum(d.avg3) ? m(d.avg3) : d.avgStatus === 'pending' ? 'Getting average' : d.avgStatus === 'done' ? 'Not enough sales' : 'Not available';
-  rows.push({ k: 'Average of 3 sales', v: avg });
+  rows.push({ k: 'Average of three', v: avg });
   if (d.last && d.last.price) rows.push({ k: 'Last sold', v: d.last.price + (d.last.md ? '  ' + d.last.md : '') });
-  if (d.rule) rows.push({ k: 'Paid on', v: String(d.rule).split(' × ').join(' at ') });
   return { rows: rows, notes: Array.isArray(d.notes) ? d.notes.filter(Boolean) : [] };
 }
 
@@ -15828,6 +15852,8 @@ function adjustText(p) {
 
 window.Ux2 = {
   breakdownRows: breakdownRows,
+  fitNeeded: fitNeeded,
+  statusHtml: statusHtml,
   UID: UID,
   THEME_KEY: THEME_KEY,
   FLAG_KEY: FLAG_KEY,
@@ -32443,6 +32469,12 @@ var CompsPane = (function () {
     var LOOKUP_AHEAD = typeof window.IOP_LOOKUP_AHEAD === 'number' && window.IOP_LOOKUP_AHEAD >= 0 && window.IOP_LOOKUP_AHEAD <= 3 ? Math.floor(window.IOP_LOOKUP_AHEAD) : 2; // IOP_LOOKUP_AHEAD: a test switch like IOP_TEST_START_SCAN, never set in production
     var LOOKUP_AHEAD_FRESH_MS = 30000; // an early answer nobody took this long is dropped (the request is asked afresh)
     var lookAhead = {}; // key -> { at, p }: p never rejects, it resolves { ok, value }
+    var LOOKUP_AHEAD_PAUSE_MS = 10 * 60 * 1000; // after a 429, a 5xx or a failed early request the page goes back to one lookup at a time for this long
+    var lookAheadPausedUntil = 0;
+    function lookAheadBackOff(why) {
+      lookAheadPausedUntil = Date.now() + LOOKUP_AHEAD_PAUSE_MS;
+      try { console.warn('[lookahead] early lookup failed (' + String(why || 'no answer').slice(0, 80) + '): back to one at a time for 10 minutes'); } catch (e) { /* no console */ }
+    }
     function lookAheadKey(cert, grader) { return String(grader || '').toLowerCase() + ':' + Certs.certKey(cert); }
     function lookAheadCount() {
       var now = Date.now(), n = 0;
@@ -32452,13 +32484,17 @@ var CompsPane = (function () {
     /** Starts the request of a slab that is waiting in the queue (a no-op when off, signed out, a lock-only login, full, or already started). */
     function startLookAhead(cert, grader) {
       if (!(LOOKUP_AHEAD > 0) || !session || lkOn()) return;
-      if (typeof window.IOP_LOOKUP_AHEAD !== 'number' && !ux2Want()) return; // an offered improvement: on for the new look (iphonetest) only until Josh says it goes to everyone
+      if (Date.now() < lookAheadPausedUntil) return; // Triumph pushed back on an early request: strictly one at a time for a while
       var k = lookAheadKey(cert, grader);
       if (lookAhead[k] || lookAheadCount() >= LOOKUP_AHEAD) return;
       var entry = { at: Date.now(), p: null };
       lookAhead[k] = entry;
       try {
-        entry.p = triumphLookup(cert, grader).then(function (v) { return { ok: true, value: v }; }, function (e) { return { ok: false, value: e }; });
+        entry.p = triumphLookup(cert, grader).then(function (v) {
+          var st = v && v.res && typeof v.res.status === 'number' ? v.res.status : 0;
+          if (st === 429 || st >= 500) { lookAheadBackOff('HTTP ' + st); return { ok: false, value: null }; } // never shown: asked again at its turn
+          return { ok: true, value: v };
+        }, function (e) { lookAheadBackOff(e && e.message); return { ok: false, value: e }; });
       } catch (e) { delete lookAhead[k]; return; }
       prefetchAverage(cert, grader); // the average is asked for in step, as it is for a slab that starts at once
     }
@@ -33959,7 +33995,7 @@ var CompsPane = (function () {
     // own (#ux2-root). With the gate off the only thing here that runs is ux2Want(), which reads the viewer's id and two switches: no element is made,
     // no class is set, no function is wrapped. The old screens are untouched underneath; the new one only covers them.
     /* UX2:START */
-    var ux2 = { on: false, tab: 'scan', mode: 'open', cat: null, expanded: {}, fullsOpen: {}, manual: false, sheetUp: false, dragged: 0, drag: null, seenKey: null, rs: 0, guideWatch: null, dismissed: null, cap: null, adjusting: false, last: '', toast: '', toastTimer: null, root: null, styleEl: null, themeEl: null, wrapped: false, pane: null };
+    var ux2 = { fitOpenCert: '', on: false, tab: 'scan', mode: 'open', cat: null, expanded: {}, fullsOpen: {}, manual: false, sheetUp: false, dragged: 0, drag: null, seenKey: null, rs: 0, guideWatch: null, dismissed: null, cap: null, adjusting: false, last: '', toast: '', toastTimer: null, root: null, styleEl: null, themeEl: null, wrapped: false, pane: null };
     function ux2Flag() { try { return localStorage.getItem(Ux2.FLAG_KEY); } catch (e) { return null; } }
     function ux2Uid() {
       var id = '';
@@ -34126,6 +34162,14 @@ var CompsPane = (function () {
         return Ux2.breakdownRows({ clv: triumphValue(f), avg3: f.avg3Cents, avgStatus: f.avgStatus, last: sales.length ? sales[0] : null, rule: shown && typeof shown.payoutCents === 'number' ? pileMath(price, fig) : '', notes: f && price ? OfferRules.avgNotes(f, price, money) : [], money: money });
       } catch (e) { return null; }
     }
+    /** The line under the market number: the confidence stars and what the card is paid on (the engine's own rule line, e.g. 'Paid on Avg of 3 at 90%'). */
+    function ux2Status(f, price, shown, fig) {
+      try {
+        var n = f && f.confidence != null ? Number(f.confidence) : NaN;
+        var rule = shown && typeof shown.payoutCents === 'number' ? pileMath(price, fig) : '';
+        return { stars: triumphValue(f) != null && isFinite(n) ? n : null, text: rule ? 'Paid on ' + String(rule).split(' ' + String.fromCharCode(215) + ' ').join(' at ') : '' };
+      } catch (e) { return null; }
+    }
     function ux2Sales(f) {
       var v = f && f.avgStatus === 'done' ? CardView.salesView(f.sales, { clvCents: f.clvCents, hasAvg: f.avg3Cents != null, nowMs: Date.now(), fmt: money }) : null;
       return v ? v.rows.slice(0, 3).map(function (r) { return { price: r.chip, md: r.md || r.age || '' }; }) : [];
@@ -34214,7 +34258,7 @@ var CompsPane = (function () {
           offer: hasRate ? Ux2.offerView({ cents: Math.round(Number(item.youGetDollars) * 100), pct: item.youGetPct, basis: 'lock' }) : null,
           why: hasRate ? '' : st.status, whyNote: hasRate ? '' : st.note,
           market: hasNumber(item.marketValue) && Number(item.marketValue) > 0 ? LockMode.moneyText(item.marketValue) : 'No value',
-          taken: ux2Taken(item), fit: ux2Fit(item), sales: [], noPile: true, canRemove: false,
+          taken: ux2Taken(item), fit: ux2Fit(item), fitOpen: ux2.fitOpenCert === String(item.cert), sales: [], noPile: true, canRemove: false,
           lock: st.actions ? { html: st.actions } : null
         };
         return m;
@@ -34249,7 +34293,9 @@ var CompsPane = (function () {
       m.card = {
         name: tp.card || f.title || ('Cert ' + f.cert), number: tp.number || '', set: tp.set || '',
         imageUrl: CardView.photoSrc(f.imageUrl) || (li ? CardView.photoSrc(li.imageUrl) : '') || lkPhotoOf(f.cert) || '',
-        gradeChip: Ux2.gradeChip(f.grader, f.gradeText || f.grade, f.cert, li && li.grade), cf: triumphValue(f) != null ? ux2Cf(f.confidence) : '',
+        gradeChip: Ux2.gradeChip(f.grader, f.gradeText || f.grade, f.cert, li && li.grade), cf: '',
+        marketLabel: triumphValue(f) != null ? 'Card Ladder' : (typeof f.avg3Cents === 'number' && f.avg3Cents > 0 ? 'Average of three' : 'Market'),
+        status: ux2Status(f, price, shown, fig), fitOpen: ux2.fitOpenCert === String(f.cert),
         offer: has ? Ux2.offerView({ cents: shown.payoutCents, pct: shown.pct, basis: shown.basis, clCents: triumphValue(f), avg3Cents: f.avg3Cents }) : null,
         why: why, whyNote: note, market: ux2MarketText(f), taken: taken,
         breakdown: ux2Breakdown(f, price, shown, fig),
@@ -34391,6 +34437,7 @@ var CompsPane = (function () {
         return;
       }
       if (act.indexOf('mode:') === 0) { ux2.mode = act.slice(5); ux2.last = ''; ux2Touch(); return; }
+      if (act === 'fit') { var fc = currentKey && pileMeta[currentKey] && pileMeta[currentKey].facts ? String(pileMeta[currentKey].facts.cert) : (lk.item ? String(lk.item.cert) : ''); ux2.fitOpenCert = ux2.fitOpenCert === fc ? '' : fc; ux2.last = ''; ux2Touch(); return; }
       if (act.indexOf('grp:') === 0) { var g = act.slice(4); if (ux2.expanded[g]) delete ux2.expanded[g]; else ux2.expanded[g] = true; ux2.last = ''; ux2Touch(); return; }
       if (act.indexOf('fulls:') === 0) { var fg = act.slice(6); if (ux2.fullsOpen[fg]) delete ux2.fullsOpen[fg]; else ux2.fullsOpen[fg] = true; ux2.last = ''; ux2Touch(); return; }
       if (act === 'copy' || act === 'csv') { lkAct(act, null); return; }
