@@ -17709,7 +17709,7 @@ function baseCss() {
     '.u3-vf i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}.u3-vf i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}.u3-vf i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0}.u3-vf i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0}',
     '.u3-vf .sweep{position:absolute;left:8px;right:8px;top:0;height:2px;background:linear-gradient(90deg,transparent,' + C('ice') + ',transparent);box-shadow:0 0 14px ' + C('ice') + ';animation:u3-sweep 2000ms linear infinite}.u3-vf[data-found] .sweep,.u3-vf[data-still] .sweep{animation:none;opacity:0}',
     '.u3-hint{position:absolute;left:0;right:0;text-align:center;font-size:13px;font-weight:600;color:' + C('text2') + ';top:calc(' + VF_TOP + 'px + min(360px,44vh) + 12px + env(safe-area-inset-top,0px))}.u3-hint b{color:' + C('pos') + '}',
-    '.u3-camoff{position:absolute;left:16px;right:16px;top:calc(190px + env(safe-area-inset-top,0px));background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-lg);padding:20px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}',
+    '.u3-camoff{position:absolute;left:16px;right:16px;top:calc(190px + env(safe-area-inset-top,0px));background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-lg);padding:12px 14px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}.u3-camoff .t{display:none}.u3-camoff .u3-empty{padding:0;gap:4px}',
     // the pull-up sheet
     '.u3-sheet{position:absolute;left:0;right:0;bottom:var(--u3-tabh);height:calc(100% - var(--u3-tabh) - 56px);background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-bottom:0;border-radius:var(--u3-r-lg) var(--u3-r-lg) 0 0;box-shadow:var(--u3-e-sheet);transform:translateY(calc(100% - var(--u3-vis,300px)));transition:transform var(--u3-m-slow) var(--u3-m-out);z-index:4;display:flex;flex-direction:column;overflow:hidden}',
     // the sheet is a plain vertical drag: touch-action none on the sheet (the browser never claims the move for a page scroll, so no pointercancel half-drag); only the full stop's body scrolls (pan-y)
@@ -30266,6 +30266,7 @@ window.SheetSync = {
     }
 
     return {
+      onSheet: function (cert) { try { return !!(v3Ready() && book.whereIs(String(cert == null ? '' : cert).replace(/^0+(?=d)/, ''))); } catch (e) { return false; } },
       canAdd: canAdd, lists: lists, addCerts: addCerts, addBatch: addBatch, addLocked: addLocked, openAddPicker: openAddPicker,
       attach: attach, activate: paneActivate, deactivate: paneDeactivate, refresh: refresh, isOn: isOn,
       enter: enter, leave: leave, scanned: scanned, v3: v3,
@@ -38568,8 +38569,13 @@ var CompsPane = (function () {
     function ux3Closest(ev, sel) { var t = ev && ev.target; return t && t.closest ? t.closest(sel) : null; }
 
     // ── the data each screen reads: the same functions v2 reads (ux2ScanModel, ux2PileModel, ux2BatchModel ...), then v3's own numbers on top ──
+    /** A pile card is on a sheet: added this visit (ux2.sheeted) or earlier (the Sheet's own book, which outlives a restart). */
+    function ux3Sheeted(c) {
+      try { if (ux2.sheeted[pileMetaKey(c.grader, c.certKey)]) return true; } catch (e) { /* the book below */ }
+      try { return !!SheetPane.onSheet(c.cert != null ? c.cert : c.certKey); } catch (e) { return false; }
+    }
     function ux3Badge() {
-      try { var n = pile.list().length - Object.keys(ux2.sheeted).filter(function (k) { return ux2.sheeted[k]; }).length; return n > 0 ? n : 0; } catch (e) { return 0; }
+      try { var n = pile.list().filter(function (c) { return !ux3Sheeted(c); }).length; return n > 0 ? n : 0; } catch (e) { return 0; }
     }
     /** The lock card's words and buttons, as data (lkCardState is the old lock card's own chain; v3 draws it with its own components). */
     function ux3LockModel(item) {
@@ -38692,7 +38698,7 @@ var CompsPane = (function () {
       var pay = 0, mk = 0, addable = 0, sent = 0, per = {};
       pile.list().forEach(function (c) {
         var key = pileMetaKey(c.grader, c.certKey);
-        if (ux2.sheeted[key]) sent++;
+        if (ux3Sheeted(c)) sent++;
         var fg = ux2BatchFigures(c);
         if (fg.has) {
           pay += fg.shown.payoutCents;
@@ -38700,7 +38706,7 @@ var CompsPane = (function () {
             mk += fg.fig.marketCents;
             per[key] = { market: money(fg.fig.marketCents).replace(/\.00$/, ''), pct: Ux2.pctText(Math.round(fg.shown.payoutCents / fg.fig.marketCents * 1000) / 10) }; // each row's own percent of its own market
           }
-          if (!ux2.sheeted[key]) addable++;
+          if (!ux3Sheeted(c)) addable++;
         }
       });
       var raw = null;
