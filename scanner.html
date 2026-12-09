@@ -15610,6 +15610,8 @@ function themeCss(T) {
 
 var TAB_H = 78;
 var CAM_VH = 40;
+/** The collapsed stop: the sheet is a slim handle row and one foot row (the camera takes everything above it, tab bar excepted). */
+var COLL_H = 117;
 
 /**
  * The raw-card side of the Scan screen. While the Singles pane's tray holds cards (body.ux2-raw) the tray itself IS the bottom sheet: the same rectangle as the slab
@@ -15622,7 +15624,7 @@ function rawCss(tabs) {
   var P = 'body.ux2.ux2-raw #tab-scanner #sc-sg-panel';
   var UP = P + ':is(.sc-sg-up,.sc-sg-fly)';
   return [
-    P + '{display:flex!important;flex-direction:column;position:fixed;left:0;right:0;width:auto;margin:0;top:calc(' + CAM_VH + 'vh + 4px);bottom:' + tabs + ';z-index:10;border-radius:24px 24px 0 0;overflow:hidden;background:var(--ux-sheet);box-shadow:var(--ux-sheetGlow),inset 0 1px 0 var(--ux-line);pointer-events:auto}',
+    P + '{display:flex!important;flex-direction:column;position:fixed;left:0;right:0;width:auto;margin:0;top:calc(var(--ux2-camh) + 4px);bottom:' + tabs + ';z-index:10;border-radius:24px 24px 0 0;overflow:hidden;background:var(--ux-sheet);box-shadow:var(--ux-sheetGlow),inset 0 1px 0 var(--ux-line);pointer-events:auto}',
     UP + '{top:calc(env(safe-area-inset-top,0px) + 56px);bottom:' + tabs + ';left:0;width:auto}',
     P + ' .sc-sg-grab{height:44px;width:96px;margin-left:-48px}',
     P + ' .sc-sg-grab::before{top:11px;left:30px;background:var(--ux-mut)}',
@@ -15704,14 +15706,17 @@ function rawCss(tabs) {
 function baseCss() {
   var tabs = 'calc(' + TAB_H + 'px + env(safe-area-inset-bottom,0px))';
   return [
+    // the camera's height: 40vh at the peek and at the top stop, almost the whole screen at the collapsed stop (the sheet is then only its handle row and one foot row)
+    'body.ux2{--ux2-camh:' + CAM_VH + 'vh}',
+    'body.ux2.ux2-coll{--ux2-camh:calc(100vh - ' + tabs + ' - ' + COLL_H + 'px)}',
     // the old chrome goes: the legacy tab bar, header, score, result, lock card, rules and pile are replaced by the screens below
     'body.ux2 header.nav,body.ux2 .sc-tabbar,body.ux2 .sc-brand,body.ux2 #sc-score,body.ux2 #sc-result,body.ux2 #sc-pl,body.ux2 #sc-seller,body.ux2 #sc-lock,body.ux2 #sc-rule-card,body.ux2 #sc-earlier,body.ux2 .sc-sheet-cue{display:none!important}',
     'body.ux2{background:var(--ux-bg);color:var(--ux-tx)}',
-    'body.ux2 #sc-vf-wrap{position:fixed;top:0;left:0;right:0;height:' + CAM_VH + 'vh;z-index:1;margin:0;border-radius:0;overflow:hidden}',
+    'body.ux2 #sc-vf-wrap{position:fixed;top:0;left:0;right:0;height:var(--ux2-camh);z-index:1;margin:0;border-radius:0;overflow:hidden}',
     'body.ux2 #tab-scanner #sc-scanside{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));left:50%;right:auto;bottom:auto;width:auto;height:auto;padding:0;background:none;transform:translateX(-50%);z-index:30;margin:0}',
     'body.ux2 #sc-dock{display:none}',
     // the scanner reads from #sc-sg-cam on the one-screen layout: it takes the SAME top box as the drawn camera area (so the scan zone, the drawn corners and the app's camera surface are one place, above the sheet)
-    'body.ux2 #tab-scanner #sc-sg-cam{position:fixed!important;top:0!important;left:0!important;right:0!important;width:auto!important;margin:0!important;height:' + CAM_VH + 'vh!important;z-index:1}',
+    'body.ux2 #tab-scanner #sc-sg-cam{position:fixed!important;top:0!important;left:0!important;right:0!important;width:auto!important;margin:0!important;height:var(--ux2-camh)!important;z-index:1}',
     // the raw-card camera's own chrome (its tray, hint, scope menu, zoom chip, and the slab camera's hint) is replaced by the one sheet
     // (the raw tray, #sc-sg-panel, is the sheet itself while it holds cards: rawCss below; the scope choice lives in Settings, the typing box is ours)
     'body.ux2 #sc-sg-scope,body.ux2 #sc-vf-hint,body.ux2 #sc-sg-type-open,body.ux2 #sc-sg-find{display:none!important}',
@@ -15729,7 +15734,7 @@ function baseCss() {
     '.ux2-tabs b{display:flex;align-items:center;justify-content:center;width:36px;height:30px;border-radius:12px;margin:0 auto 3px;background:transparent;color:var(--ux-mut)}',
     '.ux2-tabs .on{color:#fff}.ux2-tabs .on b{background:var(--ux-tabOn);color:var(--ux-btnTx)}',
     // camera overlay and scan sheet
-    '.ux2-cam{position:fixed;top:0;left:0;right:0;height:' + CAM_VH + 'vh;pointer-events:none;z-index:5}',
+    '.ux2-cam{position:fixed;top:0;left:0;right:0;height:var(--ux2-camh);pointer-events:none;z-index:5}',
     // the corners sit on the scanner's own scan zone (the page sets left/top/width/height from the guide); these percents are only the fallback before it is placed
     '.ux2-br{position:absolute;left:18%;right:18%;top:20%;bottom:22%}',
     '.ux2-br i{position:absolute;width:38px;height:38px;border:4px solid var(--ux-acc2)}',
@@ -15737,7 +15742,7 @@ function baseCss() {
     // Enter manually sits in the sheet's top row (never over the scan zone)
     '.ux2-gr{position:relative;flex:none;height:44px}',
     '.ux2-man{position:absolute;right:12px;top:2px;min-height:40px;padding:0 14px;border-radius:20px;background:var(--ux-card2);font-size:12px;font-weight:800;pointer-events:auto;z-index:2}',
-    '.ux2-sheet{position:fixed;left:0;right:0;bottom:' + tabs + ';top:calc(' + CAM_VH + 'vh + 4px);background:var(--ux-sheet);border-radius:24px 24px 0 0;border-top:1px solid var(--ux-line);box-shadow:var(--ux-sheetGlow);pointer-events:auto;display:flex;flex-direction:column;z-index:10}',
+    '.ux2-sheet{position:fixed;left:0;right:0;bottom:' + tabs + ';top:calc(var(--ux2-camh) + 4px);background:var(--ux-sheet);border-radius:24px 24px 0 0;border-top:1px solid var(--ux-line);box-shadow:var(--ux-sheetGlow);pointer-events:auto;display:flex;flex-direction:column;z-index:10}',
     '.ux2-sheet.ux2-dragging{transition:none!important}',
     '.ux2-sheet.ux2-up{top:calc(env(safe-area-inset-top,0px) + 56px)}',
     // the loading marks, the skeleton's shimmer and the screens' slide-in. Reduced motion: still pictures only (the page also skips the sheet's glide)
@@ -15853,7 +15858,71 @@ function baseCss() {
     '.ux2-lk .n{flex:1;font-size:14px;font-weight:800}.ux2-lk .n small{display:block;font-size:12px;color:var(--ux-mut);font-weight:600}',
     '.ux2-lk .y{font-size:14px;font-weight:900;text-align:right}.ux2-lk .y small{display:block;font-size:12px;color:var(--ux-mut);font-weight:600}',
     '.ux2-toast{position:fixed;left:16px;right:16px;bottom:calc(' + TAB_H + 'px + 14px + env(safe-area-inset-bottom,0px));padding:12px 14px;border-radius:14px;background:var(--ux-card2);font-size:14px;font-weight:800;text-align:center;z-index:9700;pointer-events:none}',
-    passCss(tabs)
+    passCss(tabs),
+    batchCss(tabs)
+  ].join('\n');
+}
+
+/**
+ * Pass 4: the three stops of the scan sheet (collapsed, peek, top), the Single / Batch switch, Search cert and Import CSV in the sheet's top row, the batch list
+ * (a card, what we pay for it, its market, and each transaction under it) and the notice that rides above the sheet (checking, Already in this batch, Undo).
+ * Every control is at least 44 px; at 360 wide the top row (switch, Search cert, CSV) is 318 px of the 336 there are.
+ */
+function batchCss(tabs) {
+  return [
+    // the top row: a handle strip on top (the grab bar: a tap raises or lowers the sheet, a drag moves it) and the controls under it (a drag that starts on them moves the sheet too)
+    '.ux2-gr{height:62px}',
+    '.ux2-grab{bottom:auto;height:20px}',
+    '.ux2-grab::before{top:7px}',
+    '.ux2-grt{position:absolute;left:12px;right:12px;top:16px;height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none;z-index:2}',
+    '.ux2-grt>*{pointer-events:auto}',
+    '.ux2-grt,.ux2-grt button{touch-action:none}',
+    '.ux2-grr{display:flex;gap:8px;margin-left:auto}',
+    // the way back from the Sheet screen: a bar across the top (it covers the old header, which has nothing the Sheet needs)
+    '.ux2-sheetback{position:fixed;top:0;left:0;right:0;z-index:99999;min-height:calc(52px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 16px 0;border:0;border-bottom:1px solid rgba(255,255,255,.2);background:#101826;color:#fff;font:inherit;font-size:16px;font-weight:800;text-align:left;cursor:pointer}',
+    '.ux2-seg{display:flex;flex:none;height:44px;border-radius:22px;background:var(--ux-card2);box-shadow:inset 0 0 0 1px var(--ux-line)}',
+    '.ux2-seg button{min-width:62px;min-height:44px;padding:0 12px;border-radius:22px;font-size:13px;font-weight:800;color:var(--ux-mut)}',
+    '.ux2-seg button[aria-pressed="true"]{background:var(--ux-acc);color:var(--ux-btnTx)}',
+    '.ux2-gr .ux2-man,.ux2-gr .ux2-imp{position:static;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 12px;border-radius:22px;background:var(--ux-card2);border:0;box-shadow:inset 0 0 0 1px var(--ux-line);font-size:12px;font-weight:800;white-space:nowrap}',
+    '.ux2-gr .ux2-man svg,.ux2-gr .ux2-imp svg{flex:none}',
+    // collapsed: the handle row and one foot row, nothing between them
+    '.ux2-sheet.ux2-col .ux2-scroll{display:none}',
+    '.ux2-sheet.ux2-col .ux2-type,.ux2-sheet.ux2-col .ux2-terr{display:none}',
+    '.ux2-sheet.ux2-col .ux2-foot{display:flex;align-items:center;gap:8px;min-height:50px;padding:3px 12px;border-top:0}',
+    '.ux2-sheet.ux2-col .ux2-pile{flex:1;min-width:0;margin:0;min-height:44px;flex-direction:column;align-items:flex-start;justify-content:center;font-size:13px;line-height:1.25;padding:0}',
+    '.ux2-sheet.ux2-col .ux2-go{flex:none;width:auto;min-width:112px;min-height:44px;padding:0 14px;font-size:15px}',
+    '.ux2-hint1{flex:1;min-width:0;font-size:13px;font-weight:700;color:var(--ux-mut);line-height:1.3}',
+    // the batch summary and its primary action
+    '.ux2-bfoot{display:flex;align-items:center;gap:8px}',
+    '.ux2-bsum{flex:1;min-width:0;font-size:13px;line-height:1.3;font-weight:700}',
+    '.ux2-bsum .l1{color:var(--ux-mut)}.ux2-bsum .l1 b{color:var(--ux-tx);font-weight:900}',
+    '.ux2-bsum .l2{font-weight:800}.ux2-bsum .l2 b{color:var(--ux-acc2);font-size:15px;font-weight:900}',
+    '.ux2-bfoot .ux2-go{flex:none;width:auto;min-width:112px;min-height:44px;padding:0 14px;font-size:15px}',
+    '.ux2-bfoot .ux2-go.sec{min-width:0}',
+    // pulled up: the summary is one line over the two buttons
+    '.ux2-batch:not(.ux2-col) .ux2-bfoot{flex-wrap:wrap}',
+    '.ux2-batch:not(.ux2-col) .ux2-bsum{flex:1 0 100%;display:flex;justify-content:space-between;align-items:baseline;gap:8px}',
+    '.ux2-batch:not(.ux2-col) .ux2-bfoot .ux2-go{flex:1 1 0}',
+    // the notice above the sheet (rides with it at every stop)
+    '.ux2-bnote{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px 0 14px;border-radius:22px;background:var(--ux-card2);box-shadow:inset 0 0 0 1px var(--ux-line);font-size:14px;font-weight:800;pointer-events:auto;z-index:3}',
+    '.ux2-bnote .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.ux2-bnote.dup{background:#3A2F10;color:#F6CC6A;box-shadow:none}',
+    '.ux2-bnote.fail{background:#44161C;color:#FF9097;box-shadow:none}',
+    '.ux2-bnote button{flex:none;min-width:64px;min-height:44px;border-radius:22px;color:var(--ux-acc2);font-weight:900;font-size:14px}',
+    '.ux2-bnote.dup button{color:#F6CC6A}',
+    // the list
+    '.ux2-bh{margin:2px 0 0;font-size:12px;font-weight:900;letter-spacing:1.5px;color:var(--ux-mut);text-transform:uppercase}',
+    '.ux2-brow{margin-top:8px;padding:8px 10px;border-radius:14px;background:var(--ux-card);border:1px solid var(--ux-line)}',
+    '.ux2-bt{display:flex;align-items:center;gap:10px}',
+    '.ux2-bt .th{width:34px;height:48px;border-radius:6px;background:var(--ux-card2);border:1px solid var(--ux-line);flex:none;overflow:hidden}.ux2-bt .th img{width:100%;height:100%;object-fit:cover;display:block}',
+    '.ux2-bt .n{flex:1;min-width:0;font-size:14px;font-weight:800;line-height:1.25}.ux2-bt .n small{display:block;font-size:12px;color:var(--ux-mut);font-weight:600;margin-top:2px}',
+    '.ux2-bt .v{flex:none;text-align:right;max-width:46%}.ux2-bt .v b{display:block;font-size:16px;font-weight:900;line-height:1.2}.ux2-bt .v b.no{font-size:13px;color:var(--ux-stop)}.ux2-bt .v b.chk{font-size:13px;color:var(--ux-warn)}.ux2-bt .v small{display:block;font-size:12px;color:var(--ux-mut);font-weight:700;margin-top:2px}',
+    '.ux2-bt .ux2-rm{flex:none;min-width:44px;width:44px;min-height:44px;border-radius:12px;font-size:20px;font-weight:700}',
+    '.ux2-btx{list-style:none;margin:6px 0 0;padding:6px 0 0 44px;border-top:1px dashed var(--ux-line)}',
+    '.ux2-btx li{display:flex;justify-content:space-between;gap:8px;min-height:20px;font-size:12px;font-weight:700;color:var(--ux-mut)}.ux2-btx li b{color:var(--ux-tx);font-weight:800}',
+    '.ux2-bdone{margin-top:8px;padding:14px;border-radius:16px;background:var(--ux-card);border:1px solid var(--ux-acc)}',
+    '.ux2-bdone b{display:block;font-size:17px;font-weight:900}.ux2-bdone p{margin:6px 0 0;font-size:13px;font-weight:700;color:var(--ux-mut);line-height:1.35}',
+    '.ux2-bdone .ux2-btns{margin-top:12px}.ux2-bdone .ux2-btns .ux2-go{min-height:48px;font-size:15px}.ux2-bdone .ux2-btns .ux2-go.sec{flex:1}'
   ].join('\n');
 }
 
@@ -16188,21 +16257,80 @@ function typedHtml(m) {
   return h;
 }
 
+var ICON_SEARCH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>';
+var ICON_UP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>';
+
+/** The sheet's top row: the grab bar (the whole row is its target), the Single / Batch switch on the left, Search cert and Import CSV on the right (not while the sheet is at the top). */
+function grHtml(m, up) {
+  var batch = !!m.batch;
+  var seg = m.noBatch ? '' : '<div class="ux2-seg" role="group" aria-label="Scan mode">' +
+    '<button type="button" data-ux2-act="bmode:single" aria-pressed="' + (batch ? 'false' : 'true') + '">Single</button>' +
+    '<button type="button" data-ux2-act="bmode:batch" aria-pressed="' + (batch ? 'true' : 'false') + '">Batch</button></div>';
+  var right = up ? '' : '<span class="ux2-grr"><button type="button" class="ux2-man" data-ux2-act="manual" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '" aria-label="' + (m.manualOpen ? 'Hide typing' : 'Search cert') + '">' + ICON_SEARCH + '<span>' + (m.manualOpen ? 'Hide typing' : 'Search cert') + '</span></button>' +
+    '<button type="button" class="ux2-imp" data-ux2-act="import" aria-label="Import CSV">' + ICON_UP + '<span>CSV</span></button></span>';
+  return '<div class="ux2-gr"><button type="button" class="ux2-grab" data-ux2-act="sheet" aria-expanded="' + (up ? 'true' : 'false') + '" aria-label="' + (up ? 'Lower the card' : 'Raise the card') + '"></button><div class="ux2-grt">' + seg + right + '</div></div>';
+}
+
+/** The notice that rides above the sheet: { kind: 'chk' | 'dup' | 'add' | 'rm' | 'fail', text, undo (bool), retry (key) }. */
+function noticeHtml(n) {
+  if (!n || !n.text) return '';
+  return '<div class="ux2-bnote ' + esc(n.kind || '') + '" role="status" aria-live="polite">' + (n.kind === 'chk' ? '<span class="ux2-spin sm" aria-hidden="true"></span>' : '') + '<span class="t">' + esc(n.text) + '</span>' +
+    (n.undo ? '<button type="button" data-ux2-act="bundo">Undo</button>' : '') + (n.retry ? '<button type="button" data-ux2-act="retry" data-key="' + esc(n.retry) + '">Retry</button>' : '') + '</div>';
+}
+
+/**
+ * The batch (Batch mode): every scanned slab piles up and the sheet is the list. m.batch: { count, marketText, payText, payLabel, canSheet, rows, done, notice }.
+ * rows: [{ key, cert, grader, name, number, set, grade, imageUrl, payText, payKind, marketText, txns: [{ label, amount }] }]. done: { text, paid, market, skipped, canView } | null.
+ * Collapsed: the handle row and one row: the running summary (count, market, what we pay) and the one primary action (Add to Sheet, or Review when there is no Sheet).
+ */
+function batchSheetHtml(m, up, col) {
+  var b = m.batch;
+  var rows = Array.isArray(b.rows) ? b.rows : [];
+  var s = '<section class="ux2-sheet ux2-batch' + (up ? ' ux2-up' : '') + (col ? ' ux2-col' : '') + '" aria-label="Batch" data-ux2-stop="' + (up ? 'up' : col ? 'collapsed' : 'peek') + '">' + noticeHtml(b.notice) + grHtml(m, up) + typedHtml(m);
+  if (!col) {
+    s += '<div class="ux2-scroll" data-ux2-blist>';
+    if (b.done) {
+      s += '<div class="ux2-bdone" role="status"><b>' + esc(b.done.text) + '</b>' + (b.done.paid ? '<p>' + esc(b.payLabel || 'We pay') + ' ' + esc(b.done.paid) + ' &middot; Market ' + esc(b.done.market) + '</p>' : '') +
+        (b.done.skipped ? '<p>' + esc(b.done.skipped) + '</p>' : '') +
+        '<div class="ux2-btns">' + (b.done.canView ? '<button type="button" class="ux2-go" data-ux2-act="viewsheet">View sheet</button>' : '') + '<button type="button" class="ux2-go sec" data-ux2-act="bnew">New batch</button></div></div>';
+    } else if (!rows.length) {
+      s += '<div class="ux2-idle"><b>Scan slabs to build a batch</b><p>Each slab lands here. A slab you already scanned is flagged, never added twice.</p></div>';
+    } else {
+      s += '<p class="ux2-bh">Batch &middot; ' + b.count + (b.count === 1 ? ' card' : ' cards') + '</p>' + rows.map(function (r) {
+        var th = '<span class="th">' + (r.imageUrl ? '<img src="' + esc(r.imageUrl) + '" alt="" onerror="this.parentNode.removeChild(this)">' : '') + '</span>';
+        var tx = (r.txns || []).map(function (t) { return '<li><span>' + esc(t.label) + '</span>' + (t.amount ? '<b>' + esc(t.amount) + '</b>' : '') + '</li>'; }).join('');
+        return '<div class="ux2-brow" data-ux2-brow="' + esc(r.key) + '"><div class="ux2-bt">' + th +
+          '<div class="n">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '<small>' + esc([r.grade, r.set].filter(Boolean).join(' | ')) + '</small></div>' +
+          '<div class="v"><b class="' + esc(r.payKind || '') + '">' + esc(r.payText) + '</b>' + (r.marketText ? '<small>Market ' + esc(r.marketText) + '</small>' : '') + '</div>' +
+          '<button type="button" class="ux2-rm" data-ux2-act="brm" data-key="' + esc(r.key) + '" aria-label="Remove ' + esc(r.name) + ' from the batch">&times;</button></div>' +
+          (tx ? '<ul class="ux2-btx" aria-label="Transactions">' + tx + '</ul>' : '') + '</div>';
+      }).join('');
+    }
+    s += '</div>';
+  }
+  s += '<div class="ux2-foot ux2-bfoot"><div class="ux2-bsum" data-ux2-bsum><div class="l1"><b>' + b.count + (b.count === 1 ? ' card' : ' cards') + '</b> &middot; Market ' + esc(b.marketText) + '</div><div class="l2">' + esc(b.payLabel || 'We pay') + ' <b>' + esc(b.payText) + '</b></div></div>' +
+    (!col ? '<button type="button" class="ux2-go sec" data-ux2-act="bcoll">Keep scanning</button>' : '') +
+    (b.canSheet ? '<button type="button" class="ux2-go" data-ux2-act="bsheet"' + ((b.addable !== undefined ? b.addable > 0 : rows.some(function (r) { return !r.pending; })) ? '' : ' disabled') + '>Add to Sheet</button>' : (col ? '<button type="button" class="ux2-go" data-ux2-act="sheet">Review</button>' : '')) + '</div></section>';
+  return s;
+}
+
 function scanHtml(m) {
   m = m || {};
-  var up = !!m.sheetUp;
+  var up = !!m.sheetUp || m.stop === 'up';
+  var col = !up && m.stop === 'collapsed';
   var h = '<div class="ux2-cam" aria-hidden="true"><div class="ux2-br" data-ux2-br><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i></div></div>' +
     (m.rawPanel ? '' : '<button type="button" class="ux2-hmb" data-ux2-act="home" aria-label="Home">' + HOME_IMG + '</button>');
   // the raw tray holds cards: it IS the sheet (rawCss), so nothing else is drawn here but the camera's corners and the typing entry
   if (m.rawPanel) return h + rawFindHtml(m);
+  if (m.batch) return h + batchSheetHtml(m, up, col);
   var c = m.card;
+  var hintLine = '<span class="ux2-hint1">Point the camera at a barcode</span>';
   var pileLine = m.pile ? '<button type="button" class="ux2-pile" data-ux2-act="pile" aria-label="Open the pile"><span>Pile: ' + m.pile.count + (m.pile.count === 1 ? ' card' : ' cards') + '</span><span>' + esc(m.pile.total) + ' &rsaquo;</span></button>' : '';
-  h += '<section class="ux2-sheet' + (up ? ' ux2-up' : '') + '" aria-label="Scanned card"><div class="ux2-gr"><button type="button" class="ux2-grab" data-ux2-act="sheet" aria-expanded="' + (up ? 'true' : 'false') + '" aria-label="' + (up ? 'Lower the card' : 'Raise the card') + '"></button>' +
-    (up ? '' : '<button type="button" class="ux2-man" data-ux2-act="manual" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '">' + (m.manualOpen ? 'Hide typing' : 'Enter manually') + '</button>') + '</div>' + typedHtml(m) + '<div class="ux2-scroll">';
+  h += '<section class="ux2-sheet' + (up ? ' ux2-up' : '') + (col ? ' ux2-col' : '') + '" aria-label="Scanned card" data-ux2-stop="' + (up ? 'up' : col ? 'collapsed' : 'peek') + '">' + grHtml(m, up) + typedHtml(m) + '<div class="ux2-scroll">';
   if (m.phase === 'checking') {
     h += '<div aria-busy="true">' + verdictHtml({ kind: 'check', text: 'Checking ' + (m.checking || 'this card') + '...', spin: true }) +
       '<div class="ux2-sk" aria-hidden="true"><div class="ux2-skt"><i style="width:44px;height:62px"></i><div><i style="width:70%;height:18px"></i><i style="width:45%;height:12px;margin-top:8px"></i></div></div><i style="height:92px;margin-top:12px;border-radius:18px"></i><i style="height:46px;margin-top:12px"></i></div></div>' +
-      '</div><div class="ux2-foot">' + pileLine + '<button type="button" class="ux2-go" disabled>Scan next</button></div></section>';
+      '</div><div class="ux2-foot">' + (pileLine || hintLine) + '<button type="button" class="ux2-go" disabled>Scan next</button></div></section>';
     return h;
   }
   if (m.phase === 'failed') {
@@ -16213,7 +16341,7 @@ function scanHtml(m) {
   if (!c) {
     var iw = idleWords(m.kind);
     h += '<div class="ux2-idle"><b>' + esc(iw.title) + '</b><p>' + esc(iw.text) + '</p></div></div>' +
-      (m.kind === 'raw' ? '' : '<div class="ux2-foot">' + pileLine + '<button type="button" class="ux2-go" disabled>Scan next</button></div>') + '</section>';
+      (m.kind === 'raw' ? '' : '<div class="ux2-foot">' + (pileLine || hintLine) + '<button type="button" class="ux2-go" disabled>Scan next</button></div>') + '</section>';
     return h;
   }
   var vd = verdictOf(c);
@@ -16485,6 +16613,7 @@ function settingsHtml(m) {
       '<input id="ux2-adjust" type="range" min="-10" max="10" step="0.5" value="' + esc(m.adjust) + '" data-ux2-adjust aria-label="Make every offer higher or lower"></div>' +
       '<p class="ux2-note">Moves every offer up or down by this many percent of the market. For example +2% turns an 88% offer into a 90% offer.</p></div>';
   }
+  if (m.sheetEntry) h += '<div class="ux2-sec"><h3>Sheet</h3><button type="button" class="ux2-row" data-ux2-act="viewsheet"><span>Open the Sheet<small>Your saved lists, price paid and exports</small></span></button></div>';
   h += '<div class="ux2-sec"><h3>Account</h3>' + (m.who ? '<div class="ux2-row" style="cursor:default"><span>' + esc(m.who) + '</span></div>' : '') +
     '<button type="button" class="ux2-row" data-ux2-act="account"><span>Account and sign out</span></button></div>';
   if (m.more && m.more.length) {
@@ -16593,6 +16722,12 @@ window.Ux2 = {
   starsChip: starsChip,
   sparkHtml: sparkHtml,
   passCss: passCss,
+  batchCss: batchCss,
+  grHtml: grHtml,
+  noticeHtml: noticeHtml,
+  batchSheetHtml: batchSheetHtml,
+  COLL_H: COLL_H,
+  CAM_VH: CAM_VH,
   adjustText: adjustText,
   esc: esc,
   rawCss: rawCss,
@@ -26447,7 +26582,9 @@ window.SheetFiles = {
       var seen = {}, out = [];
       (Array.isArray(input) ? input : []).forEach(function (c) {
         var mv = c && typeof c === 'object' && typeof c.marketCents === 'number' && isFinite(c.marketCents) && c.marketCents > 0 ? Math.round(c.marketCents) : null;
-        var p = c && typeof c === 'object' ? { cert: String(c.cert == null ? '' : c.cert), grader: c.grader || null, marketCents: mv } : { cert: String(c == null ? '' : c), grader: null, marketCents: null };
+        // costCents (the new look's Batch): what this one card is expected to cost (whole cents), written as its own price paid; null = none
+        var cc = c && typeof c === 'object' && typeof c.costCents === 'number' && isFinite(c.costCents) && c.costCents >= 0 ? Math.round(c.costCents) : null;
+        var p = c && typeof c === 'object' ? { cert: String(c.cert == null ? '' : c.cert), grader: c.grader || null, marketCents: mv, costCents: cc } : { cert: String(c == null ? '' : c), grader: null, marketCents: null, costCents: null };
         var key = p.cert.replace(/^0+(?=\d)/, '');
         if (!key || seen[key]) return;
         seen[key] = true;
@@ -26465,21 +26602,36 @@ window.SheetFiles = {
       var s = target && target.id ? book.get(target.id) : null;
       if (!s && target && target.name != null) s = book.create(target.name);
       if (!s) return none;
-      var n = { ok: true, added: 0, dup: 0, zero: 0, bad: 0, sheet: s, paidCents: null, lot: null };
+      var n = { ok: true, added: 0, dup: 0, zero: 0, bad: 0, sheet: s, paidCents: null, lot: null, marketCents: 0 };
       // paid = { each: cents } (one slab's price paid) or { total: cents } (a lot: split by market value over the cards that went on)
       var each = paid && typeof paid.each === 'number' && certs.length ? paid.each : null;
       var total = paid && typeof paid.total === 'number' ? paid.total : null;
       var keys = [];
       certs.forEach(function (p) {
-        var r = book.add(s.id, p, { mv: p.marketCents, cost: each }); // the market is kept for every card (the export shows it; only a lot split uses it), on the phone only
-        if (r.ok) { n.added++; keys.push(r.row.key); } else if (r.dup) n.dup++; else if (r.zero) n.zero++; else n.bad++;
+        var r = book.add(s.id, p, { mv: p.marketCents, cost: p.costCents != null ? p.costCents : each }); // the market is kept for every card (the export shows it; only a lot split uses it), on the phone only
+        if (r.ok) { n.added++; keys.push(r.row.key); n.marketCents += p.marketCents || 0; } else if (r.dup) n.dup++; else if (r.zero) n.zero++; else n.bad++;
       });
       if (each != null && n.added) n.paidCents = each;
+      if (each == null && total == null) { // per-card costs (a Batch): their sum is what the sheet now holds as paid for these cards
+        var sum = 0, any = false;
+        certs.forEach(function (p) { if (p.costCents != null && keys.indexOf(p.cert.replace(/^0+(?=\d)/, '')) >= 0) { sum += p.costCents; any = true; } });
+        if (any) n.paidCents = sum;
+      }
       if (total != null && keys.length) { n.lot = book.startLot(s.id, keys, total); if (n.lot) n.paidCents = total; }
       if (on) render();
       renderPicker();
       changed();
       return n;
+    }
+    /** The new look's Batch: every card of the batch goes on ONE sheet in one call (the sheet on show, else a new one named for today), each with its own
+        market and its own price paid (costCents), through addCerts (so the same book: no duplicates anywhere, no certs that start with 0, order kept).
+        items: [{ cert, grader, marketCents, costCents }]. -> addCerts' answer ({ ok, added, dup, zero, bad, sheet, paidCents }). */
+    function addBatch(items) {
+      if (!canAdd()) return { ok: false, added: 0, dup: 0, zero: 0, bad: 0, sheet: null };
+      ensureBook();
+      var open = book.state().open;
+      var target = open && book.get(open) ? { id: open } : { name: window.SheetBook.defaultName(now()) };
+      return addCerts(items, target, null);
     }
     function addNote(text) {
       if (!el['to-toast']) return;
@@ -26581,7 +26733,7 @@ window.SheetFiles = {
     }
 
     return {
-      canAdd: canAdd, lists: lists, addCerts: addCerts, addLocked: addLocked, openAddPicker: openAddPicker,
+      canAdd: canAdd, lists: lists, addCerts: addCerts, addBatch: addBatch, addLocked: addLocked, openAddPicker: openAddPicker,
       attach: attach, activate: paneActivate, deactivate: paneDeactivate, refresh: refresh, isOn: isOn,
       enter: enter, leave: leave, scanned: scanned,
     };
@@ -30147,6 +30299,7 @@ var CompsPane = (function () {
       isOn: call('isOn', false), enter: call('enter', false), leave: call('leave'), scanned: call('scanned'),
       canAdd: call('canAdd', false), openAddPicker: call('openAddPicker', false), // "Add to sheet" on the Slabs pile
       addLocked: call('addLocked', 0), // a lock puts the cert on the Locked sheet
+      addBatch: call('addBatch', { ok: false, added: 0, dup: 0, zero: 0, bad: 0, sheet: null }), // the new look's Batch: every card on one sheet at once
       present: function () { return !!(pane && typeof pane.enter === 'function' && document.getElementById('sc-sh')); },
     };
   })(window.SheetPane);
@@ -34710,6 +34863,8 @@ var CompsPane = (function () {
     // no class is set, no function is wrapped. The old screens are untouched underneath; the new one only covers them.
     /* UX2:START */
     var ux2 = { animFrom: null, enter: false, dirty: false, fitOpenCert: '', on: false, tab: 'scan', mode: 'open', cat: null, expanded: {}, fullsOpen: {}, manual: false, sheetUp: false, dragged: 0, drag: null, seenKey: null, rs: 0, guideWatch: null, dismissed: null, cap: null, adjusting: false, last: '', toast: '', toastTimer: null, root: null, styleEl: null, themeEl: null, wrapped: false, pane: null };
+    // pass 4: the sheet's third stop (collapsed), Batch, the notice above the sheet, soft removals, what a batch already put on the Sheet, the way to the Sheet screen
+    ux2.coll = false; ux2.batch = false; ux2.bnote = null; ux2.bnoteTimer = null; ux2.rmPending = {}; ux2.sheeted = {}; ux2.sheetDone = null; ux2.sheetView = false; ux2.wasChk = false; ux2.collApplied = false; ux2.back = 'scan'; ux2.fileEl = null; ux2.backEl = null;
     function ux2Flag() { try { return localStorage.getItem(Ux2.FLAG_KEY); } catch (e) { return null; } }
     function ux2Uid() {
       var id = '';
@@ -34742,6 +34897,14 @@ var CompsPane = (function () {
       // a cert read or typed (renderLoading) and every change of the pending rows (pricing, failed, taken into the pile): the sheet follows at once, so a scan never sits on the old screen
       var orl = renderLoading; renderLoading = function (cert, grader) { try { ux2.loadingFor = String(grader || '').toUpperCase() + ' cert ' + cert; } catch (e) { ux2.loadingFor = ''; } var r = orl.apply(this, arguments); ux2Touch(); return r; };
       var opc = pendChanged; pendChanged = function () { var r = opc.apply(this, arguments); ux2Touch(); return r; };
+      // Batch: a card the page just took. Already in the batch: flagged, never twice (the pile keeps ONE row per cert); a new one: noted, with Undo
+      var otc = takeCard; takeCard = function (cert, g) {
+        var key = '', existed = false, pend = false;
+        try { key = pileMetaKey(String(g || '').toLowerCase(), Certs.certKey(cert)); existed = !!pileEntry(key); pend = !!ux2.rmPending[key]; } catch (e) { key = ''; }
+        var r = otc.apply(this, arguments);
+        try { ux2Scanned(key, existed, pend); } catch (e) { /* the notice is optional */ }
+        return r;
+      };
       var oe = enterPortal; enterPortal = function () { var r = oe.apply(this, arguments); ux2.last = ''; ux2Touch(); return r; };
       var olp = leavePortal; leavePortal = function () { var r = olp.apply(this, arguments); ux2.last = ''; ux2Touch(); return r; };
       // the locks answer carries the cap ({ limit, outstanding }); the page's own handling of it is untouched
@@ -34783,9 +34946,11 @@ var CompsPane = (function () {
     }
     function ux2Disable() {
       ux2.on = false;
-      try { document.body.classList.remove('ux2'); document.body.classList.remove('ux2-manual'); document.body.classList.remove('ux2-raw'); document.body.classList.remove('ux2-rawk'); document.body.classList.remove('ux2-rawup'); } catch (e) { /* gone */ }
+      try { document.body.classList.remove('ux2'); document.body.classList.remove('ux2-manual'); document.body.classList.remove('ux2-raw'); document.body.classList.remove('ux2-rawk'); document.body.classList.remove('ux2-rawup'); document.body.classList.remove('ux2-coll'); document.body.style.removeProperty('--ux2-camh'); } catch (e) { /* gone */ }
+      try { if (ux2.backEl && ux2.backEl.parentNode) ux2.backEl.parentNode.removeChild(ux2.backEl); } catch (e) { /* gone */ }
+      ux2.backEl = null; ux2.sheetView = false; ux2.collApplied = false;
       [ux2.root, ux2.styleEl, ux2.themeEl].forEach(function (el) { try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* gone */ } });
-      ux2.root = ux2.styleEl = ux2.themeEl = null; ux2.last = ''; ux2.sheetUp = false; ux2.drag = null;
+      ux2.root = ux2.styleEl = ux2.themeEl = null; ux2.last = ''; ux2.sheetUp = false; if (ux2.drag) ux2DragWin(false); ux2.drag = null;
       try { if (ux2.guideWatch) ux2.guideWatch.disconnect(); } catch (e) { /* gone */ }
       ux2.guideWatch = null;
       ux2Resize();
@@ -34823,12 +34988,17 @@ var CompsPane = (function () {
     function ux2SheetEl() { try { return ux2.root && ux2.root.querySelector ? ux2.root.querySelector('.ux2-sheet') : null; } catch (e) { return null; } }
     /** Motion is on unless the phone asks for less of it. */
     function ux2Motion() { try { return !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return true; } }
-    /** Raise or lower the sheet. `fromTop` is where it is on screen right now (a drag's release point); when left out it is read from the sheet itself, and the new sheet glides from there. */
-    function ux2SetSheet(up, fromTop) {
+    /** Put the sheet at a stop: 'collapsed' (a handle row and one row, the camera takes the screen), 'peek' (the card or the list under the camera) or 'up' (nearly the whole screen).
+        `fromTop` is where it is on screen right now (a drag's release point); when left out it is read from the sheet itself, and the new sheet glides from there. */
+    function ux2SetStop(stop, fromTop) {
       if (fromTop === undefined) { var se = ux2SheetEl(); try { fromTop = se && se.getBoundingClientRect ? se.getBoundingClientRect().top : null; } catch (e) { fromTop = null; } }
       ux2.animFrom = typeof fromTop === 'number' ? fromTop : null;
-      ux2.sheetUp = !!up; ux2.last = ''; ux2Touch();
+      ux2.sheetUp = stop === 'up'; ux2.coll = stop === 'collapsed';
+      try { document.body.style.removeProperty('--ux2-camh'); } catch (e) { /* the class decides */ }
+      ux2.last = ''; ux2Touch();
     }
+    function ux2StopName() { return ux2.sheetUp ? 'up' : ux2.coll ? 'collapsed' : 'peek'; }
+    function ux2SetSheet(up, fromTop) { ux2SetStop(up ? 'up' : 'peek', fromTop); }
     /** After a redraw: the sheet that was just drawn starts where the old one was and eases (about 250 ms, ease-out) to its place. Nothing under reduced motion. */
     function ux2Glide() {
       var from = ux2.animFrom; ux2.animFrom = null;
@@ -34845,32 +35015,50 @@ var CompsPane = (function () {
       } catch (e) { /* the sheet is simply where it belongs */ }
     }
     function ux2PDown(ev) {
-      var g = ux2Closest(ev, '.ux2-grab');
+      var row = ux2Closest(ev, '.ux2-gr'); // the whole top row drags the sheet, its buttons included (a tap on a button is still a tap)
+      var g = row && row.querySelector ? row.querySelector('.ux2-grab') : null;
       if (!g) return;
-      var d = { y: ev.clientY, id: ev.pointerId, moved: false, s: null, top0: 0, rest: 0, upTop: 0, cur: 0, v: 0, ly: ev.clientY, lt: Date.now() };
+      var d = { y: ev.clientY, id: ev.pointerId, moved: false, s: null, top0: 0, tUp: 0, tPeek: 0, tCol: 0, cur: 0, v: 0, ly: ev.clientY, lt: Date.now() };
       try {
         var s = ux2SheetEl();
         if (s && s.getBoundingClientRect && s.classList) {
-          var wasUp = s.classList.contains('ux2-up');
+          var bc = document.body.classList, hadCol = bc.contains('ux2-coll'), wasUp = s.classList.contains('ux2-up'), wasSc = s.classList.contains('ux2-col');
           s.style.transition = 'none'; s.style.top = '';
           d.top0 = s.getBoundingClientRect().top;
-          s.classList.toggle('ux2-up'); var other = s.getBoundingClientRect().top; s.classList.toggle('ux2-up'); // the other stop, measured (no paint in between)
-          d.rest = wasUp ? other : d.top0; d.upTop = wasUp ? d.top0 : other; d.cur = d.top0; d.s = s;
+          // the three stops, measured (no paint in between): the page's own classes decide where each one is
+          var at = function (u, c) { s.classList.toggle('ux2-up', u); s.classList.toggle('ux2-col', c); bc.toggle('ux2-coll', c); return s.getBoundingClientRect().top; };
+          d.tUp = at(true, false); d.tPeek = at(false, false); d.tCol = at(false, true);
+          s.classList.toggle('ux2-up', wasUp); s.classList.toggle('ux2-col', wasSc); bc.toggle('ux2-coll', hadCol);
+          d.cur = d.top0; d.s = s;
         }
       } catch (e) { d.s = null; }
       ux2.drag = d;
-      try { if (g.setPointerCapture) g.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the root */ }
+      ux2DragWin(true);
+      d.g = g;
+      var onGrab = ux2Closest(ev, '.ux2-grab');
+      try { if (onGrab && g.setPointerCapture) g.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the root */ }
     }
-    /** The sheet follows the finger between its two stops. */
+    /** While a finger or mouse is down on the top row the moves and the release are heard on the window too: a drag that starts on a button of the row leaves that button at once. */
+    function ux2DragWin(on) {
+      try {
+        var f = on ? 'addEventListener' : 'removeEventListener';
+        window[f]('pointermove', ux2PMove, true); window[f]('pointerup', ux2PEnd, true); window[f]('pointercancel', ux2PEnd, true);
+      } catch (e) { /* the root's own listeners remain */ }
+    }
+    /** The sheet follows the finger between its three stops; the camera's height follows it between the peek and the collapsed stop (no black gap under the picture). */
     function ux2PMove(ev) {
       var d = ux2.drag;
       if (!d || !d.s || (ev.pointerId !== undefined && d.id !== undefined && ev.pointerId !== d.id)) return;
       var dy = ev.clientY - d.y;
       if (!d.moved && Math.abs(dy) < 6) return;
       d.moved = true;
-      var t = Math.max(d.upTop, Math.min(d.rest, d.top0 + dy));
+      try { if (d.g && d.g.setPointerCapture && ev.pointerId !== undefined) d.g.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the root */ }
+      var t = Math.max(d.tUp, Math.min(d.tCol, d.top0 + dy));
       d.cur = t;
-      try { d.s.classList.add('ux2-dragging'); d.s.style.top = Math.round(t) + 'px'; } catch (e) { /* the release still decides */ }
+      try {
+        d.s.classList.add('ux2-dragging'); d.s.style.top = Math.round(t) + 'px';
+        document.body.style.setProperty('--ux2-camh', Math.round(Math.max(d.tPeek, t) - 4) + 'px');
+      } catch (e) { /* the release still decides */ }
       var n = Date.now(), dt = n - d.lt;
       if (dt > 0) { d.v = (ev.clientY - d.ly) / dt; d.ly = ev.clientY; d.lt = n; }
     }
@@ -34879,25 +35067,30 @@ var CompsPane = (function () {
       var d = ux2.drag;
       if (!d || (ev.pointerId !== undefined && d.id !== undefined && ev.pointerId !== d.id)) return;
       ux2.drag = null;
+      ux2DragWin(false);
       if (!d.s) { // no measurable sheet: the plain rule, a drag of more than 40 px
         if (ev.type === 'pointercancel') return;
         var dy0 = ev.clientY - d.y;
-        if (Math.abs(dy0) > 40) { ux2.dragged = Date.now(); ux2SetSheet(dy0 < 0, null); }
+        if (Math.abs(dy0) > 40) { ux2.dragged = Date.now(); ux2SetStop(dy0 < 0 ? (ux2.coll ? 'peek' : 'up') : (ux2.sheetUp ? 'peek' : 'collapsed'), null); }
         return;
       }
       var s = d.s;
-      if (!d.moved || ev.type === 'pointercancel') { try { s.classList.remove('ux2-dragging'); s.style.transition = ''; s.style.top = ''; } catch (e) { /* gone */ } return; }
+      var snapBack = function () { try { s.classList.remove('ux2-dragging'); s.style.transition = ''; s.style.top = ''; document.body.style.removeProperty('--ux2-camh'); } catch (e) { /* gone */ } };
+      if (!d.moved || ev.type === 'pointercancel') { snapBack(); return; }
       ux2.dragged = Date.now();
+      if (Date.now() - d.lt > 100) d.v = 0; // the finger rested before it let go: no flick, the sheet goes to the stop it is nearest
       var proj = d.cur + d.v * 160;
-      var up = Math.abs(proj - d.upTop) < Math.abs(proj - d.rest);
+      var best = 'peek', bd = Math.abs(proj - d.tPeek);
+      if (Math.abs(proj - d.tUp) < bd) { best = 'up'; bd = Math.abs(proj - d.tUp); }
+      if (Math.abs(proj - d.tCol) < bd) { best = 'collapsed'; }
       try { s.classList.remove('ux2-dragging'); } catch (e) { /* gone */ }
-      if (up === !!ux2.sheetUp) { // back where it was: it eases there
-        try { s.style.transition = ux2Motion() ? 'top .26s cubic-bezier(.2,.8,.2,1)' : ''; s.style.top = ''; } catch (e) { /* gone */ }
+      if (best === ux2StopName()) { // back where it was: it eases there
+        try { s.style.transition = ux2Motion() ? 'top .26s cubic-bezier(.2,.8,.2,1)' : ''; s.style.top = ''; document.body.style.removeProperty('--ux2-camh'); } catch (e) { /* gone */ }
         setTimeout(function () { try { s.style.transition = ''; } catch (e) { /* gone */ } if (ux2.dirty) { ux2.dirty = false; ux2.last = ''; ux2Touch(); } }, 320);
         return;
       }
       ux2.dirty = false;
-      ux2SetSheet(up, d.cur);
+      ux2SetStop(best, d.cur);
     }
     /** Called after every redraw the page makes (and by applyLockMode / renderAuthState): turns the screen on or off with the gate, then redraws it. */
     function ux2Touch() {
@@ -35027,11 +35220,12 @@ var CompsPane = (function () {
     }
     function ux2ScanModel() {
       var rs = ux2RawState();
-      var m = { manualOpen: ux2.manual, sheetUp: ux2.sheetUp, phase: 'idle', pile: null, card: null, typed: ux2Typed(), kind: rs.kind, rawPanel: rs.panel };
+      var m = { manualOpen: ux2.manual, sheetUp: ux2.sheetUp, stop: ux2StopName(), phase: 'idle', pile: null, card: null, typed: ux2Typed(), kind: rs.kind, rawPanel: rs.panel };
       // Raw: the pile on this screen is the raw one. The slab sheet is never drawn over it, and the last slab is not shown (the tray, or the empty sheet, is the screen)
-      if (rs.kind === 'raw') return m;
+      if (rs.kind === 'raw') { m.noBatch = true; return m; }
       var lockOnly = lkOn();
       if (lockOnly) {
+        m.noBatch = true;
         if (lk.mode === 'check') return m;
         if (lk.phase === 'checking') { m.phase = 'checking'; m.checking = 'cert ' + (lk.checking || ''); return m; }
         var item = lk.item;
@@ -35051,6 +35245,7 @@ var CompsPane = (function () {
         };
         return m;
       }
+      if (ux2.batch) { m.batch = ux2BatchModel(); m.phase = 'batch'; return m; } // Batch: the sheet is the running list, not one card
       var entries = pile.list();
       if (entries.length) {
         var t = PileRates.pileTotals(entries, pileAdjust, pileKeyOf, weOf, PriceCore.money);
@@ -35193,11 +35388,11 @@ var CompsPane = (function () {
         }
       } catch (e) { rawScope = null; }
       return {
-        themeId: ux2Theme().id, scanModes: info && info.supported ? info : null, rawScope: rawScope, sound: sound, adjust: lkOn() ? null : (myAdjust() || 0), who: '', more: more
+        themeId: ux2Theme().id, sheetEntry: ux2SheetEntry(), scanModes: info && info.supported ? info : null, rawScope: rawScope, sound: sound, adjust: lkOn() ? null : (myAdjust() || 0), who: '', more: more
       };
     }
     function ux2Render() {
-      if (!ux2.on || !ux2.root) return;
+      if (!ux2.on || !ux2.root || ux2.sheetView) return; // the Sheet screen is on show: the new look waits behind it
       var tab = ux2.tab;
       var body = '';
       if (tab === 'open') { var om = ux2OpenModel(); body = Ux2.openHtml(om.v, ux2.mode, om.rates, { loading: lk.allocBusy, err: lk.allocErr, status: ux2WinLine() }); }
@@ -35206,12 +35401,18 @@ var CompsPane = (function () {
       else if (tab === 'home') body = Ux2.homeHtml(ux2HomeModel());
       else if (tab === 'settings') { if (ux2.adjusting) return; body = Ux2.settingsHtml(ux2SettingsModel()); }
       else {
-        if (currentKey !== ux2.seenKey) { ux2.seenKey = currentKey; ux2.sheetUp = false; } // a new card shows over the camera again
+        if (currentKey !== ux2.seenKey) { ux2.seenKey = currentKey; if (!ux2.batch) { ux2.sheetUp = false; ux2.coll = false; } } // a new card shows over the camera again (a batch keeps the sheet where it is)
+        var chkNow = !ux2.batch && !lkOn() && !!ux2CheckingText();
+        if (chkNow && !ux2.wasChk && ux2.coll) ux2.coll = false; // a cert is being read: the sheet comes up to show it
+        ux2.wasChk = chkNow;
         body = portalPane ? '' : Ux2.scanHtml(ux2ScanModel());
       }
       var html = body + Ux2.tabsHtml(tab === 'pile' ? 'scan' : tab === 'home' ? '' : tab) + (ux2.toast ? '<div class="ux2-toast" role="status">' + Ux2.esc(ux2.toast) + '</div>' : '');
       document.body.classList.toggle('ux2-manual', ux2.manual && tab === 'scan');
       var rawNow = tab === 'scan' && !portalPane ? ux2RawState() : { kind: 'slab', panel: false, up: false };
+      var collNow = tab === 'scan' && !portalPane && ux2.coll && !ux2.sheetUp && !rawNow.panel;
+      document.body.classList.toggle('ux2-coll', collNow); // the camera takes the screen above the slim sheet
+      if (collNow !== ux2.collApplied) { ux2.collApplied = collNow; ux2Resize(); } // the scan zone is placed again for the new camera box
       document.body.classList.toggle('ux2-raw', rawNow.panel); // the raw tray is the sheet
       document.body.classList.toggle('ux2-rawk', rawNow.kind === 'raw' || rawNow.panel); // its camera hint shows
       document.body.classList.toggle('ux2-rawup', rawNow.panel && rawNow.up); // the list is pulled up over the camera
@@ -35242,6 +35443,7 @@ var CompsPane = (function () {
     }
     function ux2Closest(ev, sel) { var t = ev && ev.target; return t && t.closest ? t.closest(sel) : null; }
     function ux2Click(ev) {
+      if (ux2.dragged && Date.now() - ux2.dragged < 450) { var dg = ux2Closest(ev, '.ux2-gr'); if (dg) return; } // the click that ends a drag of the top row is not a tap on a button in it
       var tb = ux2Closest(ev, '[data-ux2-tab]');
       if (tb) { ux2SetTab(tb.getAttribute('data-ux2-tab')); return; }
       var th = ux2Closest(ev, '[data-ux2-theme]');
@@ -35255,10 +35457,18 @@ var CompsPane = (function () {
       var a = ux2Closest(ev, '[data-ux2-act]');
       if (!a) return;
       var act = String(a.getAttribute('data-ux2-act'));
-      if (act === 'manual') { ux2.manual = !ux2.manual; ux2.last = ''; ux2Touch(); if (ux2.manual) { try { var ti = ux2.root.querySelector('.ux2-in'); if (ti) ti.focus(); } catch (e) { /* no keypad */ } } return; }
-      if (act === 'add') { ux2.dismissed = currentKey; ux2.sheetUp = false; ux2.last = ''; ux2Touch(); return; } // every scan is already on the pile: this only clears the card for the next one
+      if (act === 'manual') { ux2.manual = !ux2.manual; if (ux2.manual && ux2.coll) ux2SetStop('peek'); else { ux2.last = ''; ux2Touch(); } if (ux2.manual) { try { var ti = ux2.root.querySelector('.ux2-in'); if (ti) ti.focus(); } catch (e) { /* no keypad */ } } return; }
+      if (act === 'add') { ux2.dismissed = currentKey; ux2SetStop('collapsed'); return; } // every scan is already on the pile: this only clears the card for the next one
       if (act === 'grader') { try { var gb = dom.graderPick.querySelector('[data-grader="' + a.getAttribute('data-grader') + '"]'); if (gb) gb.click(); } catch (e) { /* stays */ } ux2.last = ''; ux2Touch(); return; }
-      if (act === 'sheet') { if (Date.now() - ux2.dragged < 450) return; ux2SetSheet(!ux2.sheetUp); return; }
+      if (act === 'sheet') { if (Date.now() - ux2.dragged < 450) return; ux2SetStop(ux2StopName() === 'peek' ? 'up' : 'peek'); return; } // a tap: peek <-> top, and the collapsed sheet comes to the peek
+      if (act.indexOf('bmode:') === 0) { ux2SetBatch(act.slice(6) === 'batch'); return; }
+      if (act === 'bsheet') { ux2BatchAdd(); return; }
+      if (act === 'bnew') { ux2.sheetDone = null; ux2.last = ''; ux2Touch(); return; }
+      if (act === 'bcoll') { ux2SetStop('collapsed'); return; }
+      if (act === 'bundo') { ux2BatchUndo(); return; }
+      if (act === 'brm') { ux2BatchRemove(a.getAttribute('data-key')); return; }
+      if (act === 'import') { ux2ImportOpen(); return; }
+      if (act === 'viewsheet') { ux2OpenSheet(); return; }
       if (act === 'pile') { ux2.tab = 'pile'; ux2.enter = true; ux2.last = ''; ux2Touch(); return; }
       if (act === 'retry') { try { retryPending(a.getAttribute('data-key')); } catch (e) { /* stays */ } ux2.last = ''; ux2Touch(); return; }
       if (act === 'scan') { ux2SetTab('scan'); return; }
@@ -35301,6 +35511,190 @@ var CompsPane = (function () {
       ux2.adjusting = true; // the slider is being dragged: the screen is not redrawn under the finger
       var p = Number(t.value);
       if (isFinite(p)) { setAdjust(p); var out = ux2.root.querySelector ? ux2.root.querySelector('[data-ux2-adjv]') : null; if (out) out.textContent = Ux2.adjustText(p); }
+    }
+    // ── pass 4: Batch, the notice above the sheet, Import CSV and the way to the Sheet screen ──────────────────────────────────────────
+    function ux2Say(n) {
+      ux2.bnote = n;
+      if (ux2.bnoteTimer !== null) clearTimeout(ux2.bnoteTimer);
+      ux2.bnoteTimer = setTimeout(function () { ux2.bnoteTimer = null; ux2.bnote = null; ux2.last = ''; ux2Touch(); }, 5000);
+      ux2.last = ''; ux2Touch();
+    }
+    function ux2PayLabel() { try { return isSourcer() ? 'Your offer' : 'We pay'; } catch (e) { return 'We pay'; } }
+    /** "Checking PSA cert 123" while a cert is being read (a pending row pricing, or a card already on the pile read again), else ''. */
+    function ux2CheckingText() {
+      for (var pi = slabPending.length - 1; pi >= 0; pi--) { if (slabPending[pi].state === 'pricing') return slabPending[pi].grader.toUpperCase() + ' cert ' + slabPending[pi].cert; }
+      if (busy && ux2.loadingFor) return ux2.loadingFor;
+      return '';
+    }
+    function ux2BatchName(key) {
+      try {
+        var f = pileMeta[key] && pileMeta[key].facts;
+        var tp = CardView.shortCard((f && f.title) || (pileMeta[key] && pileMeta[key].card) || '');
+        var nm = (tp.card || (f && f.title) || '') + (tp.number ? ' ' + tp.number : '');
+        return nm || ('Cert ' + (f && f.cert ? f.cert : ''));
+      } catch (e) { return 'card'; }
+    }
+    function ux2Scanned(key, existed, pend) {
+      if (!ux2.batch || !key || lkOn()) return;
+      if (pend) ux2CancelRemove(key);
+      var nm = ux2BatchName(key);
+      if (existed && !pend) { ux2Say({ kind: 'dup', text: (ux2.sheeted[key] ? 'Already on the Sheet' : 'Already in this batch') + ': ' + nm }); return; }
+      ux2Say({ kind: 'add', text: 'Added ' + nm, undo: true, key: key });
+    }
+    function ux2CancelRemove(key) { var p = ux2.rmPending[key]; if (p) { clearTimeout(p.timer); delete ux2.rmPending[key]; } }
+    function ux2RemoveNow(key) {
+      var re = null;
+      pile.list().forEach(function (c) { if (pileMetaKey(c.grader, c.certKey) === key) re = c; });
+      if (!re) return;
+      var attrs = { 'data-key': key, 'data-cert': re.cert, 'data-grader': re.grader };
+      try { removePileRow({ getAttribute: function (n) { return attrs[n]; } }); } catch (e) { /* stays on the pile */ }
+    }
+    /** Remove from the batch: the card leaves the batch (list, summary, Add to Sheet) at once and is taken off the pile after 5.5 seconds, unless Undo comes first. */
+    function ux2BatchRemove(key) {
+      if (!key || ux2.rmPending[key]) return;
+      var nm = ux2BatchName(key);
+      ux2.rmPending[key] = { timer: setTimeout(function () { delete ux2.rmPending[key]; ux2RemoveNow(key); ux2.last = ''; ux2Touch(); }, 5500) };
+      ux2Say({ kind: 'rm', text: 'Removed ' + nm, undo: true, key: key });
+    }
+    function ux2BatchUndo() {
+      var n = ux2.bnote;
+      if (!n || !n.key) return;
+      if (n.kind === 'rm') ux2CancelRemove(n.key);
+      else if (n.kind === 'add') ux2RemoveNow(n.key);
+      if (ux2.bnoteTimer !== null) { clearTimeout(ux2.bnoteTimer); ux2.bnoteTimer = null; }
+      ux2.bnote = null; ux2.last = ''; ux2Touch();
+    }
+    function ux2SetBatch(on) {
+      ux2.batch = !!on; ux2.manual = false; ux2.bnote = null; ux2.sheetDone = null;
+      if (on) ux2SetStop('collapsed'); else ux2SetStop('peek'); // Batch is camera first; Single shows the last card
+    }
+    /** What a pile card is priced at, as the pile shows it (a typed Market or Pay counts): { fig, shown, has }. */
+    function ux2BatchFigures(c) {
+      var fig = figuresOf(c), shown = PileRates.shownPrice(c.price, fig);
+      return { fig: fig, shown: shown, has: !!shown && typeof shown.payoutCents === 'number' };
+    }
+    function ux2BatchModel() {
+      var pm = ux2PileModel();
+      var byKey = {};
+      pile.list().forEach(function (c) { byKey[pileMetaKey(c.grader, c.certKey)] = c; });
+      var rows = [], pay = 0, mk = 0, count = 0, addable = 0;
+      pm.rows.forEach(function (r) {
+        if (ux2.sheeted[r.key] || ux2.rmPending[r.key]) return;
+        var c = byKey[r.key] || null;
+        var row = { key: r.key, cert: r.cert, grader: r.grader, name: r.name, number: r.number, set: r.set, grade: r.grade, imageUrl: r.imageUrl, payText: '', payKind: '', marketText: '', txns: [], pending: !c };
+        if (!c) { row.payText = r.state && r.state.text ? r.state.text : 'Pricing'; row.payKind = 'chk'; rows.push(row); return; }
+        count++;
+        var fg = ux2BatchFigures(c), meta = pileMeta[r.key];
+        if (typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0) { mk += fg.fig.marketCents; row.marketText = money(fg.fig.marketCents); }
+        if (fg.has) {
+          pay += fg.shown.payoutCents; addable++;
+          row.payText = money(fg.shown.payoutCents);
+          var pc = typeof fg.shown.pct === 'number' && !fg.fig.payEdited ? Ux2.pctText(fg.shown.pct) : '';
+          row.txns = [{ label: 'Offer' + (pc ? ' at ' + pc + ' of market' : ''), amount: money(fg.shown.payoutCents) }];
+        } else {
+          var st = meta && meta.facts ? meta.facts.avgStatus : null;
+          row.payText = OfferRules.payText(fg.shown, st, money) || 'No offer';
+          row.payKind = OfferRules.payLook(fg.shown, st) === 'wait' ? 'chk' : 'no';
+        }
+        rows.push(row);
+      });
+      var notice = null, chk = ux2CheckingText();
+      if (chk) notice = { kind: 'chk', text: 'Checking ' + chk + '...' };
+      else if (ux2.bnote) notice = ux2.bnote;
+      else { var fr = null; for (var pi = slabPending.length - 1; pi >= 0; pi--) { if (!fr && slabPending[pi].state === 'failed') fr = slabPending[pi]; } if (fr) notice = { kind: 'fail', text: 'Could not price ' + fr.grader.toUpperCase() + ' cert ' + fr.cert, retry: fr.key }; }
+      return { count: count, marketText: money(mk), payText: money(pay), payLabel: ux2PayLabel(), canSheet: !!SheetPane.canAdd(), addable: addable, rows: rows, done: ux2.sheetDone, notice: notice, marketCents: mk, payCents: pay };
+    }
+    /** ONE Add to Sheet for the whole batch: every card with an offer, each with its own price paid (what we would pay) and market, through the Sheet's own book (SheetPane.addBatch). */
+    function ux2BatchAdd() {
+      if (!ux2.batch) return;
+      var items = [], keys = [], left = 0;
+      pile.list().forEach(function (c) {
+        var key = pileMetaKey(c.grader, c.certKey);
+        if (ux2.sheeted[key] || ux2.rmPending[key]) return;
+        var fg = ux2BatchFigures(c);
+        if (!fg.has) { left++; return; } // not taken: nothing to write
+        var mk = typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null;
+        items.push({ cert: c.cert, grader: c.grader, marketCents: mk, costCents: fg.shown.payoutCents });
+        keys.push(key);
+      });
+      if (!items.length) { ux2Say({ kind: 'dup', text: 'Nothing to add yet' }); return; }
+      var r = null;
+      try { r = SheetPane.addBatch(items); } catch (e) { r = null; try { console.warn('ux2 batch add failed', e && e.message); } catch (e2) { /* quiet */ } }
+      if (!r || !r.ok) { ux2Say({ kind: 'fail', text: 'Could not add to the Sheet' }); return; }
+      keys.forEach(function (k, i) { if (String(items[i].cert).charAt(0) !== '0') ux2.sheeted[k] = true; });
+      var parts = [];
+      if (r.dup) parts.push(r.dup + ' already on a sheet');
+      if (r.zero) parts.push(r.zero + ' start with 0');
+      if (r.bad) parts.push(r.bad + ' not certs');
+      if (left) parts.push(left + ' not taken, left off');
+      ux2.sheetDone = {
+        text: r.added ? 'Added ' + r.added + (r.added === 1 ? ' card' : ' cards') + ' to ' + r.sheet.name : 'Nothing was added',
+        paid: r.paidCents != null ? money(r.paidCents) : '', market: money(r.marketCents || 0), skipped: parts.join(', '), canView: ux2SheetEntry()
+      };
+      if (ux2StopName() === 'collapsed') ux2SetStop('peek'); else { ux2.last = ''; ux2Touch(); }
+    }
+    /** Import CSV: a .csv or .txt file is read as text and goes through the typing row's own path (the cert box and Price it: a list is priced as a list). No file picker here: the typing row opens for a pasted list. */
+    function ux2SendToCerts(text) {
+      var v = String(text || '').trim();
+      if (!v) { ux2Toast('That file is empty'); ux2Touch(); return; }
+      try {
+        dom.certInput.value = v;
+        dom.certInput.dispatchEvent(new Event('input', { bubbles: true }));
+        dom.certGo.click();
+      } catch (e) { /* the page's own box is untouched */ }
+      ux2.last = ''; ux2Touch();
+    }
+    function ux2ImportOpen() {
+      try {
+        if (typeof FileReader === 'undefined') throw new Error('no file reader');
+        if (!ux2.fileEl) {
+          var fi = document.createElement('input');
+          fi.type = 'file'; fi.accept = '.csv,.txt,text/csv,text/plain'; fi.id = 'ux2-import'; fi.hidden = true; fi.tabIndex = -1;
+          fi.setAttribute('aria-hidden', 'true');
+          fi.addEventListener('change', function () {
+            var file = fi.files && fi.files[0];
+            try { fi.value = ''; } catch (e) { /* the same file may not be picked twice in a row */ }
+            if (!file) return;
+            var rd = new FileReader();
+            rd.onload = function () { ux2SendToCerts(String(rd.result || '')); };
+            rd.onerror = function () { ux2Toast('Could not read that file'); ux2Touch(); };
+            rd.readAsText(file);
+          });
+          document.body.appendChild(fi);
+          ux2.fileEl = fi;
+        }
+        ux2.fileEl.click();
+      } catch (e) { ux2.manual = true; ux2SetStop('peek'); }
+    }
+    /** The Sheet screen is the owner's: the entry (Settings, and the batch's View sheet) shows only for an owner whose login has the Sheet. */
+    function ux2SheetEntry() { try { return !!(isOwnerView() && adminAllowed() && SheetPane.canAdd()); } catch (e) { return false; } }
+    function ux2OpenSheet() {
+      if (!ux2SheetEntry() || ux2.sheetView) return;
+      ux2.sheetView = true;
+      ux2.back = ux2.tab === 'settings' ? 'settings' : 'scan';
+      ['ux2', 'ux2-manual', 'ux2-raw', 'ux2-rawk', 'ux2-rawup', 'ux2-coll'].forEach(function (c) { try { document.body.classList.remove(c); } catch (e) { /* gone */ } });
+      try { document.body.style.removeProperty('--ux2-camh'); } catch (e) { /* gone */ }
+      try { if (ux2.root) ux2.root.style.display = 'none'; } catch (e) { /* hidden by the class anyway */ }
+      ux2.collApplied = false;
+      try {
+        var bb = document.createElement('button');
+        bb.type = 'button'; bb.id = 'ux2-sheetback'; bb.className = 'ux2-sheetback'; bb.textContent = '\u2039  Back'; bb.setAttribute('aria-label', 'Back to the new look');
+        bb.addEventListener('click', ux2CloseSheet);
+        document.body.appendChild(bb); ux2.backEl = bb;
+      } catch (e) { /* no back button: the old tab bar is on screen */ }
+      try { pickTab('sheet'); } catch (e) { /* closed again below */ }
+      if (!SheetPane.isOn()) ux2CloseSheet();
+    }
+    function ux2CloseSheet() {
+      if (!ux2.sheetView) return;
+      ux2.sheetView = false;
+      try { if (ux2.backEl && ux2.backEl.parentNode) ux2.backEl.parentNode.removeChild(ux2.backEl); } catch (e) { /* gone */ }
+      ux2.backEl = null;
+      try { if (SheetPane.isOn()) pickTab('scan'); } catch (e) { /* the leave below */ }
+      try { if (SheetPane.isOn()) SheetPane.leave(); } catch (e) { /* left */ }
+      try { document.body.classList.add('ux2'); if (ux2.root) ux2.root.style.display = ''; } catch (e) { /* shown by the next draw */ }
+      ux2.tab = ux2.back; ux2.last = ''; ux2.enter = false;
+      ux2Resize(); ux2Touch();
     }
     /* UX2:END */
 
