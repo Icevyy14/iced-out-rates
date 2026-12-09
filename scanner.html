@@ -7299,7 +7299,200 @@ function toFound(results) {
   });
 }
 
+/**
+ * Multi-view reading (12/09, Josh: "the scanner is so picky"): a small slab QR/barcode is lost when one fixed picture is read, because
+ * the whole frame is shrunk to the watch size (1280 px) before zxing sees it, and one binarising of that one picture is all it tries.
+ * Every watching frame now reads ONE of the PLAN_COUNT views below (the schedule rotates, so every view comes round about once a second at
+ * 10 fps): the whole frame, a centre band and the upper (label) band at their own camera pixels, the same bands drawn 2x bigger, each
+ * with its own contrast / sharpen step and turn (90, 180, 270). The zxing reader reads every type a slab can carry plus PDF417.
+ */
+var PLAN_FORMATS = ['Code128', 'Code39', 'Code93', 'ITF', 'QRCode', 'DataMatrix', 'PDF417'];
+var PLAN_COUNT = 16;
+/** The long side (px) a plan's picture is drawn at when the watch size is MAX_BUDGET_SIDE (the loop scales it down on a slow phone). */
+var PLAN_BAND_SIDE = 1800;
+var PLAN_UP_SIDE = 2200;
+/** A soft (out of focus) barcode reads better SMALLER: the blur is fewer pixels wide. */
+var PLAN_SMALL_SIDE = 1000;
+var MAX_BUDGET_SIDE = 1920;
+
+/**
+ * [region, size, prep, turn (90 180 270), binarizer, tryRotate, tryInvert, tilt (degrees, any angle), minLines]
+ * region full|centre|upper|lower; size 'watch' (the watch side) | 'band' | 'small' | 'up' (drawn bigger than it is). The tilt rows are for a slab held in a
+ * hand: the picture is turned that many degrees first so a slanted barcode's bars are upright (a real phone photo of a 1997 PSA label read
+ * ONLY this way: sharpened and turned 10 to 20 degrees back, never as the camera had it, 12/09).
+ */
+var PLAN_TABLE = [
+  ['full', 'watch', 'none', 0, 'LocalAverage', false, false, 0, 2],
+  ['centre', 'band', 'stretch+sharpen', 0, 'LocalAverage', false, false, 0, 2],
+  ['upper', 'up', 'none', 0, 'LocalAverage', false, false, 0, 2],
+  ['full', 'watch', 'sharpen', 0, 'LocalAverage', false, false, 0, 2],
+  ['full', 'band', 'stretch+sharpen', 0, 'LocalAverage', false, false, -14, 1],
+  ['lower', 'band', 'stretch+sharpen', 0, 'LocalAverage', false, false, 14, 1],
+  ['full', 'watch', 'stretch', 90, 'LocalAverage', false, false, 0, 2],
+  ['upper', 'band', 'stretch+sharpen', 0, 'LocalAverage', false, false, -22, 1],
+  ['centre', 'band', 'sharpen', 180, 'LocalAverage', false, false, 0, 2],
+  ['full', 'watch', 'none', 0, 'LocalAverage', true, true, 0, 2],
+  ['centre', 'band', 'stretch+sharpen', 0, 'LocalAverage', false, false, 22, 1],
+  ['centre', 'up', 'stretch', 0, 'GlobalHistogram', false, true, 0, 2],
+  ['full', 'small', 'stretch+sharpen', 0, 'LocalAverage', false, false, -10, 1],
+  ['full', 'small', 'stretch+sharpen', 0, 'LocalAverage', false, false, 10, 1],
+  ['upper', 'up', 'sharpen', 270, 'LocalAverage', false, false, 0, 2],
+  ['centre', 'small', 'stretch+sharpen', 0, 'LocalAverage', false, false, -18, 1]
+];
+
+/**
+ * What watching frame number `pass` reads, given the visible part of the picture `view` ({ x, y, w, h } in video px) and the current watch
+ * side `side` (nextTrackSide's: 960 to 1920; a slower phone draws every view smaller). Pure. Returns
+ * { index, name, region, maxSide, allowUp, prep, rotate, tilt, minLines, binarizer, tryRotate, tryInvert }.
+ */
+function watchPlan(pass, view, side) {
+  var i = ((pass | 0) % PLAN_COUNT + PLAN_COUNT) % PLAN_COUNT;
+  var row = PLAN_TABLE[i];
+  var budget = Math.max(0.5, Math.min(1, (typeof side === 'number' && isFinite(side) ? side : MAX_BUDGET_SIDE) / MAX_BUDGET_SIDE));
+  var r;
+  if (row[0] === 'centre') r = { x: view.x + view.w * 0.15, y: view.y + view.h * 0.25, w: view.w * 0.7, h: view.h * 0.5 };
+  else if (row[0] === 'upper') r = { x: view.x, y: view.y, w: view.w, h: view.h * 0.55 };
+  else if (row[0] === 'lower') r = { x: view.x, y: view.y + view.h * 0.45, w: view.w, h: view.h * 0.55 };
+  else r = { x: view.x, y: view.y, w: view.w, h: view.h };
+  var maxSide = row[1] === 'watch' ? (typeof side === 'number' && isFinite(side) ? side : 1280)
+    : row[1] === 'up' ? Math.round(PLAN_UP_SIDE * budget) : row[1] === 'small' ? Math.round(PLAN_SMALL_SIDE * budget) : Math.round(PLAN_BAND_SIDE * budget);
+  return {
+    index: i,
+    name: row[0] + '/' + row[1] + '/' + row[2] + (row[3] ? '/r' + row[3] : '') + (row[7] ? '/tilt' + row[7] : '') + (row[5] ? '/turned' : '') + (row[6] ? '/inv' : ''),
+    region: r, maxSide: maxSide, allowUp: row[1] === 'up', prep: row[2], rotate: row[3], tilt: row[7], minLines: row[8],
+    binarizer: row[4], tryRotate: row[5], tryInvert: row[6]
+  };
+}
+
+/** The size of the picture once `w` x `h` is turned `deg` degrees (the smallest box that holds it). Pure. */
+function tiltedSize(w, h, deg) {
+  var a = (deg || 0) * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+  return { w: Math.max(1, Math.ceil(w * c + h * s)), h: Math.max(1, Math.ceil(w * s + h * c)) };
+}
+
+/**
+ * A point found in a picture that was turned `deg` degrees (clockwise, about its centre, into a box of `bw` x `bh`) back in the picture
+ * of `w` x `h` before the turn. Pure; the way back from the canvas rotate() the camera draws with.
+ */
+function untiltPoint(p, deg, w, h, bw, bh) {
+  var a = -(deg || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  var x = p.x - bw / 2, y = p.y - bh / 2;
+  return { x: x * c - y * s + w / 2, y: x * s + y * c + h / 2 };
+}
+
+/** zxing's options for one plan (see readerOptions for the tuning it keeps). */
+function planOptions(plan) {
+  return {
+    formats: PLAN_FORMATS,
+    tryHarder: true,
+    tryRotate: !!plan.tryRotate,
+    tryInvert: !!plan.tryInvert,
+    tryDownscale: true,
+    tryDenoise: false,
+    binarizer: plan.binarizer || 'LocalAverage',
+    maxNumberOfSymbols: 12,
+    minLineCount: plan.minLines || 2,
+    textMode: 'HRI'
+  };
+}
+
+/**
+ * Greyscale, contrast stretch (the 2nd to 98th percentile of the picture made the full black-to-white range, so a washed-out or dim label
+ * reads like a clear one), sharpen (an unsharp mask, for a label a little out of focus) and a turn of 90, 180 or 270 degrees clockwise.
+ * `img` is { data (RGBA), width, height }; returns the same shape (the same object when there is nothing to do). SELF-CONTAINED on purpose
+ * (no closure, no helper of this file): the camera's worker is built from this function's own source text.
+ */
+function prepImage(img, prep, rotate) {
+  var w = img.width, h = img.height, n = w * h, d = img.data;
+  var stretch = String(prep || '').indexOf('stretch') >= 0, sharpen = String(prep || '').indexOf('sharpen') >= 0;
+  rotate = rotate | 0;
+  if (!stretch && !sharpen && !rotate) return img;
+  var L = new Uint8ClampedArray(n), i, x, y;
+  for (i = 0; i < n; i++) L[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
+  if (stretch) {
+    var hist = new Uint32Array(256);
+    for (i = 0; i < n; i++) hist[L[i]]++;
+    var lo = 0, hi = 255, acc = 0, cut = n * 0.02;
+    for (lo = 0; lo < 255; lo++) { acc += hist[lo]; if (acc > cut) break; }
+    acc = 0;
+    for (hi = 255; hi > 0; hi--) { acc += hist[hi]; if (acc > cut) break; }
+    if (hi - lo >= 8) {
+      var lut = new Uint8ClampedArray(256), span = hi - lo;
+      for (i = 0; i < 256; i++) lut[i] = ((i - lo) * 255) / span;
+      for (i = 0; i < n; i++) L[i] = lut[L[i]];
+    }
+  }
+  if (sharpen && w > 2 && h > 2) {
+    var S = new Uint8ClampedArray(L);
+    for (y = 1; y < h - 1; y++) {
+      for (x = 1; x < w - 1; x++) {
+        var p = y * w + x;
+        var blur = (L[p - w - 1] + L[p - w] + L[p - w + 1] + L[p - 1] + L[p] + L[p + 1] + L[p + w - 1] + L[p + w] + L[p + w + 1]) / 9;
+        S[p] = L[p] + 1.6 * (L[p] - blur);
+      }
+    }
+    L = S;
+  }
+  var w2 = w, h2 = h, out = L;
+  if (rotate === 180) {
+    out = new Uint8ClampedArray(n);
+    for (i = 0; i < n; i++) out[n - 1 - i] = L[i];
+  } else if (rotate === 90 || rotate === 270) {
+    w2 = h; h2 = w; out = new Uint8ClampedArray(n);
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        // 90 clockwise: (x, y) -> (h - 1 - y, x); 270: (x, y) -> (y, w - 1 - x)
+        if (rotate === 90) out[x * w2 + (h - 1 - y)] = L[y * w + x];
+        else out[(w - 1 - x) * w2 + y] = L[y * w + x];
+      }
+    }
+  }
+  var data = new Uint8ClampedArray(w2 * h2 * 4);
+  for (i = 0; i < w2 * h2; i++) { data[i * 4] = out[i]; data[i * 4 + 1] = out[i]; data[i * 4 + 2] = out[i]; data[i * 4 + 3] = 255; }
+  return { data: data, width: w2, height: h2 };
+}
+
+/** A point found in the turned picture, back in the picture before the turn (w, h: the size BEFORE the turn). Pure; the inverse of prepImage's turn. */
+function unrotatePoint(p, rotate, w, h) {
+  rotate = rotate | 0;
+  if (rotate === 90) return { x: p.y, y: h - p.x };
+  if (rotate === 180) return { x: w - p.x, y: h - p.y };
+  if (rotate === 270) return { x: w - p.y, y: p.x };
+  return { x: p.x, y: p.y };
+}
+
+/**
+ * The part of a slab QR's link that is the cert: PSA /cert/<n>, CGC /certlookup/<n>, on the grader's own site only (a /cert/ link on
+ * anyone else's site is not a slab). Returns the digits as TEXT (leading zeros kept) or null. Whether those digits are a real cert is the
+ * page's own rule (certs.js parseOneCert, autoScan.sendsItself) and then Triumph's lookup; this only says "that link names a cert".
+ */
+function certFromLink(text) {
+  var s = String(text == null ? '' : text).trim();
+  var m = /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(psacard\.com|cgccards\.com)\/(?:[^?#\s]*\/)?(certlookup|cert)\/(\d{1,20})(?!\d)/i.exec(s);
+  if (!m) return null;
+  var host = m[1].toLowerCase(), kind = m[2].toLowerCase();
+  if (host === 'psacard.com' && kind !== 'cert') return null;
+  if (host === 'cgccards.com' && kind !== 'certlookup') return null;
+  return m[3];
+}
+
+/** How long with no code of any kind in view before the camera says so (the page then shows its hint). */
+var QUIET_MS = 2000;
+/** What the one hint line says once nothing has read for QUIET_MS: how to help the camera, and a tap to type the cert instead (no dashes, no money). */
+var QUIET_WORDS = 'Move closer or tilt off the glare. Tap here to type the cert.';
+
 window.ScanDecode = {
+  PLAN_FORMATS: PLAN_FORMATS,
+  PLAN_COUNT: PLAN_COUNT,
+  QUIET_MS: QUIET_MS,
+  QUIET_WORDS: QUIET_WORDS,
+  watchPlan: watchPlan,
+  planOptions: planOptions,
+  prepImage: prepImage,
+  unrotatePoint: unrotatePoint,
+  tiltedSize: tiltedSize,
+  untiltPoint: untiltPoint,
+  certFromLink: certFromLink,
   ZXING_FORMATS: ZXING_FORMATS,
   WATCH_FORMATS: WATCH_FORMATS,
   WATCH_FULL_EVERY: WATCH_FULL_EVERY,
@@ -7410,6 +7603,9 @@ var HW_ZOOM_MAX_FACTOR = 10;
 var WORKER_FAILURE_LIMIT = 3;
 // A BarcodeDetector that has found nothing this many frames in a row (and never anything yet) gets zxing on every other frame (withZxingBackup).
 var DETECTOR_BACKUP_AFTER = 20;
+/** A frame bigger than this many pixels is shown to the native detector as a smaller copy (see detectorEngine). */
+var DETECTOR_BIG_PIXELS = 2600000;
+var DETECTOR_BIG_SIDE = 1920;
 // zxing failing this many times in a row as the backup is given up on for that camera.
 var ZXING_BACKUP_FAILURES = 3;
 
@@ -7452,6 +7648,7 @@ function sleep(ms) {
 function cameraAsks() {
   return [
     { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } } },
+    { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } },
     { audio: false, video: { facingMode: { ideal: 'environment' } } },
     { audio: false, video: true }
   ];
@@ -7714,20 +7911,33 @@ function firstFrame(video, ms) {
  * the canvas context to read pixels from. Ported from scanCamera.ts's Grabber class, kept as a plain
  * closure instead (one canvas, reused and resized as needed, same as Penguin's).
  */
-function makeGrabber(doc) {
+function makeGrabber(doc, scanDecode) {
   var canvas = null;
   return {
-    draw: function (video, r, maxSide) {
+    draw: function (video, r, maxSide, allowUp, tilt) {
       if (r.w < 2 || r.h < 2) return null;
-      var k = Math.min(1, maxSide / Math.max(r.w, r.h));
+      // allowUp: draw it BIGGER than the camera has it (a small label's QR gets 2x the pixels per module for the reader), still capped at maxSide
+      var k = allowUp ? Math.min(3, maxSide / Math.max(r.w, r.h)) : Math.min(1, maxSide / Math.max(r.w, r.h));
       var w = Math.max(1, Math.round(r.w * k)), h = Math.max(1, Math.round(r.h * k));
+      // tilt: the picture is turned that many degrees about its centre (into the smallest box that holds it) so a slanted barcode's bars are upright
+      var tilted = tilt && scanDecode && typeof scanDecode.tiltedSize === 'function';
+      var box = tilted ? scanDecode.tiltedSize(w, h, tilt) : { w: w, h: h };
       if (!canvas) canvas = doc.createElement('canvas');
-      if (canvas.width !== w) canvas.width = w;
-      if (canvas.height !== h) canvas.height = h;
+      if (canvas.width !== box.w) canvas.width = box.w;
+      if (canvas.height !== box.h) canvas.height = box.h;
       var ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return null;
-      ctx.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, w, h);
-      return { ctx: ctx, canvas: canvas, k: k, w: w, h: h };
+      try { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; } catch (e) { /* a frozen test context */ }
+      if (tilted) {
+        ctx.fillStyle = '#808080';
+        ctx.fillRect(0, 0, box.w, box.h);
+        ctx.save();
+        ctx.translate(box.w / 2, box.h / 2);
+        ctx.rotate(tilt * Math.PI / 180);
+        ctx.drawImage(video, r.x, r.y, r.w, r.h, -w / 2, -h / 2, w, h);
+        ctx.restore();
+      } else ctx.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, w, h);
+      return { ctx: ctx, canvas: canvas, k: k, w: box.w, h: box.h, w0: w, h0: h, tilt: tilted ? tilt : 0 };
     }
   };
 }
@@ -7749,11 +7959,14 @@ function mapBack(found, r, k) {
  * parameterized on `hard`/`pass`/region/maxSide so the hard look above can drive it too, not just the
  * fixed-size watch loop.
  */
-function makeWorkerRunner(win, readerUrl, wasmUrl) {
+function makeWorkerRunner(win, readerUrl, wasmUrl, scanDecode) {
   var worker;
   try {
+    // The picture's contrast / sharpen / turn steps run IN the worker (off the page's thread): scanDecode.prepImage is self-contained, so its own source text is the worker's copy.
+    var prepSrc = scanDecode && typeof scanDecode.prepImage === 'function' ? 'var prepImage = ' + scanDecode.prepImage.toString() + ';\n' : 'var prepImage = function (img) { return img; };\n';
     var code =
       'import { prepareZXingModule, readBarcodes, purgeZXingModule } from ' + JSON.stringify(readerUrl) + ';\n' +
+      prepSrc +
       "var preparedFor = '', ready = null;\n" +
       'function prepare(wasm) {\n' +
       '  if (ready && preparedFor === wasm) return ready;\n' +
@@ -7771,7 +7984,8 @@ function makeWorkerRunner(win, readerUrl, wasmUrl) {
       '  var req = e.data;\n' +
       '  prepare(req.wasm).then(function () {\n' +
       '    var pixels = new Uint8ClampedArray(req.data);\n' +
-      "    var image = typeof ImageData === 'function' ? new ImageData(pixels, req.width, req.height) : { data: pixels, width: req.width, height: req.height };\n" +
+      '    var p = prepImage({ data: pixels, width: req.width, height: req.height }, req.prep, req.rotate);\n' +
+      "    var image = typeof ImageData === 'function' ? new ImageData(p.data, p.width, p.height) : p;\n" +
       '    return readBarcodes(image, req.options);\n' +
       '  }).then(function (results) {\n' +
       '    self.postMessage({ id: req.id, found: toFound(results) });\n' +
@@ -7796,11 +8010,11 @@ function makeWorkerRunner(win, readerUrl, wasmUrl) {
     waiting = {};
   };
   return {
-    run: function (image, options) {
+    run: function (image, options, prep, rotate) {
       return new Promise(function (ok, fail) {
         var id = ++seq;
         waiting[id] = { ok: ok, fail: fail };
-        var req = { id: id, wasm: wasmUrl, width: image.width, height: image.height, data: image.data.buffer, options: options };
+        var req = { id: id, wasm: wasmUrl, width: image.width, height: image.height, data: image.data.buffer, options: options, prep: prep || 'none', rotate: rotate | 0 };
         worker.postMessage(req, [req.data]);
       });
     },
@@ -7830,8 +8044,12 @@ function makeInlineRunner(scanDecode, readerUrl, wasmUrl) {
     return mod;
   }
   return {
-    run: function (image, options) {
-      return load().then(function (m) { return m.readBarcodes(image, options); })
+    run: function (image, options, prep, rotate) {
+      return load().then(function (m) {
+        var p = typeof scanDecode.prepImage === 'function' ? scanDecode.prepImage(image, prep, rotate) : image;
+        if (p !== image && typeof ImageData === 'function') p = new ImageData(p.data, p.width, p.height);
+        return m.readBarcodes(p, options);
+      })
         .then(function (results) { return scanDecode.toFound(results); });
     },
     close: function () {}
@@ -7880,7 +8098,7 @@ function openCamera(video, opts) {
   var trackSide = INITIAL_TRACK_SIDE;
   var failures = 0;
   var caps = {};
-  var grabber = makeGrabber(doc);
+  var grabber = makeGrabber(doc, scanDecode);
   var loopTimer = null;
   var watchGap = typeof opts.watchGapMs === 'number' && opts.watchGapMs >= 0 ? opts.watchGapMs : MIN_GAP_MS;
   // The waits after the grant (see FIRST_FRAME_MS): overridable only so a test need not sit through them.
@@ -7892,6 +8110,24 @@ function openCamera(video, opts) {
     try { events.onStage(name); } catch (e) { /* a page's stage hook never stops the camera */ }
   }
   var stream, decoder, track;
+
+  // ── diagnostics: which engine runs, on what pictures, how fast (control.diag(); the scan bench and the page's own console read it) ──
+  var engineInfo = null, diagStats = {}, diagFrames = 0, diagMsSum = 0, diagFrom = 0;
+  function diagNote(name, ms, reads, w, h) {
+    var s = diagStats[name] || (diagStats[name] = { runs: 0, ms: 0, reads: 0, w: 0, h: 0 });
+    s.runs++; s.ms += ms; s.reads += reads || 0; s.w = w; s.h = h;
+  }
+  function frameDone(ms) { if (!diagFrom) diagFrom = now() - ms; diagFrames++; diagMsSum += ms; }
+  function diag() {
+    var secs = Math.max(0.001, (diagFrom ? now() - diagFrom : 0) / 1000);
+    var views = {};
+    Object.keys(diagStats).forEach(function (k) { var s = diagStats[k]; views[k] = { runs: s.runs, avgMs: s.runs ? Math.round(s.ms / s.runs * 10) / 10 : 0, reads: s.reads, size: s.w + 'x' + s.h }; });
+    return {
+      engine: engineInfo, decoder: decoder ? decoder.name : null, video: { w: video.videoWidth || 0, h: video.videoHeight || 0 },
+      settings: trackSettings(track), zoom: getZoom(), frames: diagFrames, fps: Math.round(diagFrames / secs * 10) / 10,
+      avgFrameMs: diagFrames ? Math.round(diagMsSum / diagFrames * 10) / 10 : 0, watchSide: trackSide, views: views
+    };
+  }
 
   function currentTrack() { return stream ? stream.getVideoTracks()[0] : undefined; }
 
@@ -8003,12 +8239,21 @@ function openCamera(video, opts) {
   function detectorEngine(detector) {
     return {
       name: 'detector',
+      watch: function (view, side, passNum) { return this.find(view, side, false, passNum); },
       find: function (region, maxSide, isHard) {
         if (!isHard) {
           // The whole frame at full native resolution; keep only what's actually on screen.
-          return Promise.resolve(detector.detect(video)).then(function (all) {
+          // A 4K frame (the phone's real camera: 2160x3840) took the native detector 350 ms a read on the HONOR (2 reads a second): above
+          // DETECTOR_BIG_PIXELS it is read from a copy drawn at most DETECTOR_BIG_SIDE px on its long side (about a quarter of the time), the
+          // camera's own zoom keeping a small QR big enough. A frame the size the old camera asked for (1920 x 1080) is read as it always was.
+          var tD = now();
+          var big = video.videoWidth * video.videoHeight > DETECTOR_BIG_PIXELS;
+          var shot = big ? grabber.draw(video, region, DETECTOR_BIG_SIDE) : null;
+          return Promise.resolve(detector.detect(shot ? shot.canvas : video)).then(function (all) {
+            diagNote(shot ? 'detector/full-copy' : 'detector/full', now() - tD, (all || []).length, shot ? shot.w : video.videoWidth, shot ? shot.h : video.videoHeight);
             return (all || []).map(function (b) {
-              return { text: b.rawValue, format: b.format, corners: (b.cornerPoints || []).map(function (p) { return { x: p.x, y: p.y }; }) };
+              var cs = (b.cornerPoints || []).map(function (p) { return shot ? { x: region.x + p.x / shot.k, y: region.y + p.y / shot.k } : { x: p.x, y: p.y }; });
+              return { text: b.rawValue, format: b.format, corners: cs };
             }).filter(function (f) {
               if (!f.text) return false;
               var c = scanPick.centerOf(f.corners);
@@ -8035,7 +8280,7 @@ function openCamera(video, opts) {
     var viaWorker = true;
     function ensureRunner() {
       if (runner) return runner;
-      var made = viaWorker ? makeWorkerRunner(win, opts.zxingReaderUrl, opts.zxingWasmUrl) : null;
+      var made = viaWorker ? makeWorkerRunner(win, opts.zxingReaderUrl, opts.zxingWasmUrl, scanDecode) : null;
       if (made) { runner = made; return runner; }
       viaWorker = false;
       runner = makeInlineRunner(scanDecode, opts.zxingReaderUrl, opts.zxingWasmUrl);
@@ -8043,20 +8288,41 @@ function openCamera(video, opts) {
     }
     return {
       name: 'zxing',
-      find: function (region, maxSide, isHard, passNum) {
-        var grabbed = grabber.draw(video, region, maxSide);
+      // One watching frame: the view `plan` (scanDecode.watchPlan) says is this frame's turn (a crop, a size, a contrast step, a turn).
+      watch: function (view, side, passNum) {
+        var plan = typeof scanDecode.watchPlan === 'function' ? scanDecode.watchPlan(passNum || 0, view, side) : null;
+        if (!plan) return this.find(view, side, false, passNum);
+        return this.find(plan.region, plan.maxSide, false, passNum, plan);
+      },
+      find: function (region, maxSide, isHard, passNum, plan) {
+        // A hard look (tap) also changes how the picture is prepared from pass to pass: as it is, then stretched, sharpened, both.
+        // The close passes (odd) are also turned 14 then 22 degrees each way and always sharpened: that is how a slanted, soft barcode reads.
+        var pn = (passNum || 0) % 8;
+        var hardPrep = isHard ? ['none', 'stretch+sharpen', 'none', 'stretch+sharpen', 'sharpen', 'stretch+sharpen', 'stretch', 'stretch+sharpen'][pn] : 'none';
+        var hardTilt = isHard ? [0, -14, 0, 14, 0, -22, 0, 22][pn] : 0;
+        var prep = plan ? plan.prep : hardPrep, rotate = plan ? plan.rotate : 0, tilt = plan ? plan.tilt : hardTilt;
+        var grabbed = grabber.draw(video, region, maxSide, plan && plan.allowUp, tilt);
         if (!grabbed) return Promise.resolve([]);
         var image = grabbed.ctx.getImageData(0, 0, grabbed.w, grabbed.h);
-        var options = scanDecode.readerOptions(!!isHard, passNum || 0);
+        var options = plan && typeof scanDecode.planOptions === 'function' ? scanDecode.planOptions(plan) : scanDecode.readerOptions(!!isHard, passNum || 0);
+        if (!plan && tilt) options.minLineCount = 1;
         var r = ensureRunner();
+        var t0 = now();
         // Both runners already resolve to the same plain {text, format, corners} shape (the worker's
         // own inlined toFound, or makeInlineRunner's scanDecode.toFound) - found here is never raw
         // zxing ReadResult[], so it must NOT be run through scanDecode.toFound() again: doing that
         // once filtered out every real result (an already-converted object has no `.isValid`/
         // `.position`, which toFound requires, so a second pass silently dropped everything - the
         // camera decoded every frame correctly and still never showed an outline).
-        return Promise.resolve(r.run(image, options)).then(function (found) {
+        return Promise.resolve(r.run(image, options, prep, rotate)).then(function (found) {
           workerFailures = 0;
+          if (rotate) found = found.map(function (f) {
+            return Object.assign({}, f, { corners: f.corners.map(function (p) { return scanDecode.unrotatePoint(p, rotate, grabbed.w, grabbed.h); }) });
+          });
+          if (grabbed.tilt) found = found.map(function (f) {
+            return Object.assign({}, f, { corners: f.corners.map(function (p) { return scanDecode.untiltPoint(p, grabbed.tilt, grabbed.w0, grabbed.h0, grabbed.w, grabbed.h); }) });
+          });
+          diagNote(plan ? plan.name : (isHard ? 'hard' : 'plain'), now() - t0, found.length, grabbed.w, grabbed.h);
           return mapBack(found, region, grabbed.k);
         }).catch(function (e) {
           // A worker that keeps failing to START (not a slow download - makeWorkerRunner's own
@@ -8083,10 +8349,14 @@ function openCamera(video, opts) {
    * fails to load or read is only a frame with nothing in it, and after ZXING_BACKUP_FAILURES failures it is not tried again.
    */
   function withZxingBackup(det) {
-    var zx = null, zxDead = false, zxFails = 0, emptyRun = 0, detectorWorks = false, turn = 0;
-    function backupFind(region, maxSide, isHard, passNum) {
+    // 12/09 (Josh: a slab with its QR clearly in view was not seen): the native detector reading ONE code proves nothing about the others
+    // (it read the barcode and never the small QR), so zxing now reads beside it on every watching frame, each frame a different view
+    // (scanDecode.watchPlan), and on every other pass of a hard look. Its failures are only a frame with nothing in it (see ZXING_BACKUP_FAILURES).
+    var zx = null, zxDead = false, zxFails = 0;
+    function sameCode(a, b) { return a.text === b.text && String(a.format).toLowerCase().replace(/[^a-z0-9]/g, '') === String(b.format).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+    function viaZx(call) {
       try { if (!zx) zx = zxingEngine(); } catch (e) { zxDead = true; return Promise.resolve([]); }
-      return Promise.resolve().then(function () { return zx.find(region, maxSide, isHard, passNum); }).then(function (found) {
+      return Promise.resolve().then(call).then(function (found) {
         zxFails = 0;
         return found || [];
       }, function () {
@@ -8094,16 +8364,23 @@ function openCamera(video, opts) {
         return [];
       });
     }
+    function backupWatch(view, side, passNum) { return viaZx(function () { return zx.watch(view, side, passNum); }); }
+    function backupFind(region, maxSide, isHard, passNum) { return viaZx(function () { return zx.find(region, maxSide, isHard, passNum); }); }
     return {
       name: det.name,
-      find: function (region, maxSide, isHard, passNum) {
-        var backup = !detectorWorks && !zxDead && (isHard ? (passNum || 0) % 2 === 1 : emptyRun >= DETECTOR_BACKUP_AFTER && (turn++ % 2 === 1));
-        if (backup) return backupFind(region, maxSide, isHard, passNum);
-        return Promise.resolve(det.find(region, maxSide, isHard, passNum)).then(function (found) {
-          if (found && found.length) { detectorWorks = true; emptyRun = 0; if (zx) { try { zx.close(); } catch (e) { /* closed */ } zx = null; } }
-          else emptyRun++;
-          return found;
+      watch: function (view, side, passNum) {
+        var both = [Promise.resolve(det.find(view, side, false, passNum))];
+        if (!zxDead) both.push(backupWatch(view, side, passNum));
+        return Promise.all(both).then(function (lists) {
+          var out = (lists[0] || []).slice();
+          (lists[1] || []).forEach(function (f) { if (!out.some(function (o) { return sameCode(o, f); })) out.push(f); });
+          return out;
         });
+      },
+      find: function (region, maxSide, isHard, passNum) {
+        var useZx = !zxDead && isHard && (passNum || 0) % 2 === 1;
+        if (useZx) return backupFind(region, maxSide, isHard, passNum);
+        return det.find(region, maxSide, isHard, passNum);
       },
       close: function () { det.close(); if (zx) { try { zx.close(); } catch (e) { /* closed */ } zx = null; } }
     };
@@ -8118,8 +8395,11 @@ function openCamera(video, opts) {
       ? Promise.resolve(BD.getSupportedFormats()) : Promise.resolve(null);
     return formatsP.catch(function () { return null; }).then(function (supported) {
       var choice = scanDecode.chooseEngine(hasDetector, supported);
+      engineInfo = { engine: 'zxing', formats: scanDecode.PLAN_FORMATS || null, supported: supported, hasDetector: hasDetector };
       if (choice.engine === 'detector') {
-        try { return withZxingBackup(detectorEngine(new BD({ formats: choice.formats }))); } catch (e) { /* fall through to zxing */ }
+        var wanted = choice.formats.concat(supported && supported.indexOf('pdf417') >= 0 ? ['pdf417'] : []);
+        engineInfo = { engine: 'detector+zxing', formats: wanted, supported: supported };
+        try { return withZxingBackup(detectorEngine(new BD({ formats: wanted }))); } catch (e) { /* fall through to zxing */ }
       }
       return zxingEngine();
     });
@@ -8132,8 +8412,10 @@ function openCamera(video, opts) {
       if (stopped) return;
       if (hard || (doc && doc.hidden) || !video.videoWidth) { loopTimer = setTimeout(loop, 60); return; }
       var t0 = now();
-      Promise.resolve(decoder.find(view(), trackSide, false, pass++)).then(function (found) {
+      var thisPass = pass++;
+      Promise.resolve(typeof decoder.watch === 'function' ? decoder.watch(view(), trackSide, thisPass) : decoder.find(view(), trackSide, false, thisPass)).then(function (found) {
         if (stopped) return;
+        frameDone(now() - t0);
         var got = merge(found);
         fine();
         if (events.onFrame) {
@@ -8306,7 +8588,21 @@ function openCamera(video, opts) {
     if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('visibilitychange', onVisible);
     var settings = trackSettings(track);
     hwZoom = (typeof settings.zoom === 'number' ? settings.zoom : null) || (caps.zoom && caps.zoom.min) || 1;
-    return focusUp();
+    return focusUp().then(function (continuous) {
+      // No continuous autofocus on this camera: a manual focus a label's distance away (about 18 cm), where the track allows one.
+      var fd = caps.focusDistance;
+      if (!continuous && fd && typeof fd.min === 'number' && typeof fd.max === 'number' && caps.focusMode && caps.focusMode.indexOf('manual') >= 0) {
+        return applyToTrack(track, { focusMode: 'manual', focusDistance: Math.max(fd.min, Math.min(fd.max, 0.18)) }, focusWaitMs);
+      }
+      return continuous;
+    });
+  }).then(function () {
+    // A slab label is small in the picture: start a little zoomed in (the page passes defaultZoom; the zoom control still goes back to 1x).
+    var zr = zoomRange();
+    if (typeof opts.defaultZoom === 'number' && zr.hardware && zr.min <= 1.001) {
+      var want = clampZoom(opts.defaultZoom, zr);
+      if (want > zr.min + 0.05) setZoom(want);
+    }
   }).then(function () {
     stage('reader');
     return pickDecoder();
@@ -8328,6 +8624,7 @@ function openCamera(video, opts) {
       zoomRange: zoomRange,
       getZoom: getZoom,
       setZoom: setZoom,
+      diag: diag,
       setWatchGap: function (ms) { watchGap = typeof ms === 'number' && ms >= 0 ? ms : MIN_GAP_MS; }
     };
   }).catch(function (e) {
@@ -9588,8 +9885,10 @@ window.OneScan = {
 // as an option on the call (the getUserMedia it is handed), never a change to the engine.
 'use strict';
 
-/** The longest side the camera is asked for (CSS px of the ask's ideal width / height). 1920 x 1080 is what Singles asked for before. */
-var MAX_SIDE = 1920;
+/** The longest side the camera is asked for (CSS px of the ask's ideal width / height). It was 1920 (a slab label's barcode read fine there),
+    but a slab's small QR link needs every pixel the camera has (12/09: "the scanner is so picky"), so the top ask is the engine's own 4K. A phone
+    that cannot do it is asked again at 1080p, then plainer (scanCamera.cameraAsks). */
+var MAX_SIDE = 3840;
 
 /** A copy of one getUserMedia ask with an ideal width / height over `maxSide` scaled down, keeping its shape. Anything else is left as is. */
 function capAsk(ask, maxSide) {
@@ -16326,7 +16625,7 @@ function scanHtml(m) {
   if (m.rawPanel) return h + rawFindHtml(m);
   if (m.batch) return h + batchSheetHtml(m, up, col);
   var c = m.card;
-  var hintLine = '<span class="ux2-hint1">Point the camera at a barcode</span>';
+  var hintLine = m.quiet && m.kind !== 'raw' ? '<span class="ux2-hint1" data-ux2-act="manual" role="button">' + esc(m.quiet) + '</span>' : '<span class="ux2-hint1">Point the camera at a barcode</span>';
   var pileLine = m.pile ? '<button type="button" class="ux2-pile" data-ux2-act="pile" aria-label="Open the pile"><span>Pile: ' + m.pile.count + (m.pile.count === 1 ? ' card' : ' cards') + '</span><span>' + esc(m.pile.total) + ' &rsaquo;</span></button>' : '';
   h += '<section class="ux2-sheet' + (up ? ' ux2-up' : '') + (col ? ' ux2-col' : '') + '" aria-label="Scanned card" data-ux2-stop="' + (up ? 'up' : col ? 'collapsed' : 'peek') + '">' + grHtml(m, up) + typedHtml(m) + '<div class="ux2-scroll">';
   if (m.phase === 'checking') {
@@ -17466,6 +17765,7 @@ function camHtml(m) {
   var found = m.phase === 'checking';
   h += '<div class="u3-vf" data-u3-vf="1"' + (found ? ' data-found="1"' : '') + (m.phase === 'card' || m.phase === 'batch' ? ' data-still="1"' : '') + '><i></i><i></i><i></i><i></i><span class="sweep"></span></div>';
   if (m.phase === 'checking') h += '<div class="u3-hint" data-u3="hint"><b>Label found</b> &middot; reading ' + esc(String(m.checking || 'cert').replace(/^[A-Za-z]+ cert /, 'cert ')) + '</div>';
+  else if (m.quiet && kind !== 'raw' && (!m.phase || m.phase === 'idle' || m.phase === 'failed')) h += '<div class="u3-hint" data-u3="hint" data-u3-act="manual" role="button" style="pointer-events:auto">' + esc(m.quiet) + '</div>'; // nothing read for a while: how to help, and a tap to type it
   else if (!m.phase || m.phase === 'idle' || m.phase === 'failed') h += '<div class="u3-hint" data-u3="hint">' + esc(kind === 'raw' ? 'Fill the frame with one card' : 'Point at the label') + '</div>';
   return h;
 }
@@ -37028,6 +37328,7 @@ var CompsPane = (function () {
     function ux2ScanModel() {
       var rs = ux2RawState();
       var m = { manualOpen: ux2.manual, sheetUp: ux2.sheetUp, stop: ux2StopName(), phase: 'idle', pile: null, card: null, typed: ux2Typed(), kind: rs.kind, rawPanel: rs.panel };
+      m.quiet = (typeof quiet !== 'undefined' && quiet && quiet.on) ? ScanDecode.QUIET_WORDS : ''; // the camera has read nothing for a while: the hint says what to try
       // Raw: the pile on this screen is the raw one. The slab sheet is never drawn over it, and the last slab is not shown (the tray, or the empty sheet, is the screen)
       if (rs.kind === 'raw') { m.noBatch = true; return m; }
       var lockOnly = lkOn();
@@ -38026,6 +38327,7 @@ var CompsPane = (function () {
     /** One frame the camera read (video px): the aim rules decide whether a cert is taken now. Not run in the apps, not in Tap to scan. */
     function onCamFrame(items) {
       if (!cam || !session || !camBox.w || !camBox.h) return; // signed out (or the session ended): nothing is taken behind the sign-in form
+      quietNote(items);
       var one = oneCamHere();
       // the old flow: never in the apps (their native scanner reads there), never in an app's web view. One screen: everywhere, except Raw
       if (one) { if (!singlesOn() || !SinglesPane.readsBarcodes()) return; }
@@ -38038,6 +38340,23 @@ var CompsPane = (function () {
       if (pick) autoTake(pick);
       // the label's printed number (scanner/labelOcr.js), only by itself (Scan automatically) and only for a slab: Auto's frame may be a raw card
       if (autoOn() && !camPaused() && (!one || SinglesPane.kind() === 'slab')) labelOcrFrame(items, null);
+    }
+    var SLAB_DEFAULT_ZOOM = 1.6;
+    // ── nothing read for a while (ScanDecode.QUIET_MS, about 2 s): the camera is scanning and no code of any kind has come into view, so the one hint line
+    // says how to help the camera (closer, off the glare) and that a tap on it types the cert instead. The label-number reader stays off. ──
+    var quiet = { since: 0, on: false };
+    function setQuiet(on) {
+      quiet.on = on;
+      if (dom.vfHint && !oneCamHere()) dom.vfHint.textContent = on ? ScanDecode.QUIET_WORDS : (liveScan() ? AutoScan.MODE_TEXT.auto.hint : HINT_TAP);
+      try { if (ux3 && ux3.on) ux3Render(); else if (ux2 && ux2.on) ux2Render(); } catch (e) { /* the hint is only words */ }
+    }
+    /** One read frame (video px items, empty included): any code seen puts the clock back; nothing for QUIET_MS turns the hint on. */
+    function quietNote(items) {
+      var scanning = !!cam && !!session && !camPaused() && (oneCamHere() ? (singlesOn() && SinglesPane.readsBarcodes() && SinglesPane.kind() !== 'raw') : (!bridge.isAvailable() && camKind !== 'webview'));
+      var t = Date.now();
+      if (!scanning || (items && items.length)) { quiet.since = t; if (quiet.on) setQuiet(false); return; }
+      if (!quiet.since) quiet.since = t;
+      if (!quiet.on && t - quiet.since >= ScanDecode.QUIET_MS) setQuiet(true);
     }
     var lastAutoTake = null; // { text, at } of the code taken by itself last, so a tap's hard look that finds the same slab does not take it again
     function autoTake(pick) {
@@ -38457,6 +38776,7 @@ var CompsPane = (function () {
         zxingReaderUrl: ZXING_READER_URL,
         zxingWasmUrl: ZXING_WASM_URL,
         watchGapMs: autoOn() ? AutoScan.WATCH_GAP_MS : undefined,
+        defaultZoom: (one && singlesOn() && SinglesPane.kind() === 'raw') ? undefined : SLAB_DEFAULT_ZOOM, // a slab label is small in the picture: start a little zoomed in (the 1x control still goes back); a raw card is shot at 1x
         isCurrent: function () { return gen === camGen; }, // a camera that arrives for a start Allow camera replaced is stopped, the shared <video> untouched
         events: {
           onSeen: function (seenList) { if (gen === camGen) drawMarks(seenList); },
@@ -38556,6 +38876,8 @@ var CompsPane = (function () {
     dom.vf.addEventListener('click', function (ev) {
       if (!cam || ev.target.closest('button')) return;
       var rect = dom.vf.getBoundingClientRect();
+      // the hint, once it says what to try, is the way to the typing row (a tap on the rest of the picture still reads)
+      if (quiet.on && dom.vfHint && !oneCamHere()) { var hr = dom.vfHint.getBoundingClientRect(); if (ev.clientX >= hr.left && ev.clientX <= hr.right && ev.clientY >= hr.top && ev.clientY <= hr.bottom) { setQuiet(false); quiet.since = Date.now(); setTypeOpen(true); try { dom.certInput.focus(); } catch (e) { /* no keyboard */ } return; } }
       take({ x: ev.clientX - rect.left, y: ev.clientY - rect.top });
     });
     dom.shutter.addEventListener('click', function (ev) { ev.stopPropagation(); take(null); });
