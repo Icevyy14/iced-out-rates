@@ -16730,6 +16730,247 @@ window.Ux2 = {
   idleWords: idleWords,
 };
 })();
+
+(function () {
+'use strict';
+// UX v3: the clean-slate front-end layer, shipped HIDDEN behind ?ux=3. It shares NO styling, layout or markup with UX v2 (scanner/ux2.js): it only
+// reuses the page's data and logic (the scan card, the allocation, the locks, the pile, the Sheet), which the page's UX3 block hands in as plain
+// view models. Everything here is pure (strings in, strings out), so a screen is rebuilt by editing one function and one token.
+//
+// STATUS: scaffold. TOKENS below are a NEUTRAL PLACEHOLDER (greys, no brand colour, no chosen layout) so the structure can be built before the design
+// spec lands; swapping the spec in means replacing TOKENS only. Components take tokens through CSS variables and never hard-code a colour.
+//
+// The gate (on): ?ux=3 in the URL, or localStorage iopUx3 === '1'. Never a customer, never by default. '0' (or ?ux=0) switches it off again.
+// Structure: TOKENS -> tokensCss() -> ICONS (sprite) -> components (card, chip, badge, row, stat, meter, spark, sheet, button, empty) -> SCREENS
+// (the inventory: every screen, its states, the data it shows) -> screenHtml(id, model) -> galleryHtml() (every component and every screen state).
+'use strict';
+
+var FLAG_KEY = 'iopUx3';
+
+function esc(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function isNum(n) { return typeof n === 'number' && isFinite(n); }
+
+// ── the gate ──────────────────────────────────────────────────────────────
+
+/** o: { flag (localStorage iopUx3), search (location.search) }. */
+function on(o) {
+  o = o || {};
+  var s = String(o.search || '');
+  if (/(?:^|[?&])ux=0(?:&|$)/.test(s)) return false;
+  if (/(?:^|[?&])ux=3(?:&|$)/.test(s)) return true;
+  return o.flag === '1';
+}
+
+// ── tokens (placeholder: replace with the design spec) ─────────────────────
+
+var TOKENS = {
+  color: { bg: '#111111', surface: '#1a1a1a', surface2: '#242424', line: '#333333', text: '#f2f2f2', muted: '#9a9a9a', accent: '#d0d0d0', onAccent: '#111111', good: '#7bc47f', warn: '#d9b44a', bad: '#d9625a' },
+  font: { family: 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif', mono: 'ui-monospace,SFMono-Regular,Menlo,monospace', sizes: [12, 14, 16, 20, 28, 40], weights: [400, 600, 800] },
+  space: [0, 4, 8, 12, 16, 24, 32, 48],
+  radius: { sm: 8, md: 12, lg: 20, pill: 999 },
+  motion: { fast: 120, base: 220, slow: 380, ease: 'cubic-bezier(.2,.8,.2,1)', settle: 'cubic-bezier(.25,1,.5,1)' },
+  elevation: { 0: 'none', 1: '0 1px 2px rgba(0,0,0,.4)', 2: '0 8px 24px rgba(0,0,0,.45)' }
+};
+
+function tokensCss(t) {
+  t = t || TOKENS;
+  var o = [];
+  Object.keys(t.color).forEach(function (k) { o.push('--u3-c-' + k + ':' + t.color[k]); });
+  o.push('--u3-font:' + t.font.family, '--u3-mono:' + t.font.mono);
+  t.font.sizes.forEach(function (v, i) { o.push('--u3-fs' + i + ':' + v + 'px'); });
+  t.space.forEach(function (v, i) { o.push('--u3-s' + i + ':' + v + 'px'); });
+  Object.keys(t.radius).forEach(function (k) { o.push('--u3-r-' + k + ':' + t.radius[k] + 'px'); });
+  Object.keys(t.motion).forEach(function (k) { o.push('--u3-m-' + k + ':' + (isNum(t.motion[k]) ? t.motion[k] + 'ms' : t.motion[k])); });
+  Object.keys(t.elevation).forEach(function (k) { o.push('--u3-e' + k + ':' + t.elevation[k]); });
+  return '.u3-root{' + o.join(';') + '}';
+}
+
+/** The structural stylesheet: layout primitives only, every value from a token. No colour is chosen here. */
+function baseCss() {
+  return [
+    '.u3-root{position:fixed;inset:0;z-index:9100;overflow:auto;background:var(--u3-c-bg);color:var(--u3-c-text);font:400 var(--u3-fs2)/1.4 var(--u3-font);font-variant-numeric:tabular-nums}',
+    '.u3-root *{box-sizing:border-box}',
+    '.u3-root button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}',
+    '.u3-card{background:var(--u3-c-surface);border:1px solid var(--u3-c-line);border-radius:var(--u3-r-md);padding:var(--u3-s4)}',
+    '.u3-chip{display:inline-flex;align-items:center;gap:var(--u3-s1);padding:var(--u3-s1) var(--u3-s3);border-radius:var(--u3-r-pill);background:var(--u3-c-surface2);font-size:var(--u3-fs0);font-weight:600}',
+    '.u3-chip[data-tone=good]{color:var(--u3-c-good)}.u3-chip[data-tone=warn]{color:var(--u3-c-warn)}.u3-chip[data-tone=bad]{color:var(--u3-c-bad)}',
+    '.u3-badge{display:inline-block;padding:2px var(--u3-s2);border-radius:var(--u3-r-sm);background:var(--u3-c-accent);color:var(--u3-c-onAccent);font-size:var(--u3-fs0);font-weight:800}',
+    '.u3-row{display:flex;align-items:center;gap:var(--u3-s3);padding:var(--u3-s3) 0;border-bottom:1px solid var(--u3-c-line)}',
+    '.u3-row>.u3-grow{flex:1;min-width:0}.u3-row small{display:block;color:var(--u3-c-muted);font-size:var(--u3-fs0)}',
+    '.u3-stat b{display:block;font-size:var(--u3-fs4);font-weight:800}.u3-stat span{color:var(--u3-c-muted);font-size:var(--u3-fs0)}',
+    '.u3-meter{height:6px;border-radius:var(--u3-r-pill);background:var(--u3-c-surface2);overflow:hidden}.u3-meter>i{display:block;height:100%;width:100%;transform-origin:left;background:var(--u3-c-accent);transition:transform var(--u3-m-base) var(--u3-m-ease)}',
+    '.u3-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--u3-s2);min-height:44px;padding:0 var(--u3-s5);border-radius:var(--u3-r-md);background:var(--u3-c-accent);color:var(--u3-c-onAccent);font-weight:800}',
+    '.u3-btn[data-kind=ghost]{background:var(--u3-c-surface2);color:var(--u3-c-text)}.u3-btn:active{transform:scale(.97)}',
+    '.u3-sheet{position:fixed;left:0;right:0;bottom:0;background:var(--u3-c-surface);border-radius:var(--u3-r-lg) var(--u3-r-lg) 0 0;box-shadow:var(--u3-e2);padding:var(--u3-s4);transition:transform var(--u3-m-slow) var(--u3-m-settle)}',
+    '.u3-empty{padding:var(--u3-s6);text-align:center;color:var(--u3-c-muted)}',
+    '.u3-skel{height:1em;border-radius:var(--u3-r-sm);background:var(--u3-c-surface2)}',
+    '.u3-page{padding:var(--u3-s4);padding-top:calc(var(--u3-s4) + env(safe-area-inset-top,0px));padding-bottom:calc(var(--u3-s7) + env(safe-area-inset-bottom,0px))}',
+    '.u3-h{font-size:var(--u3-fs3);font-weight:800;margin:0 0 var(--u3-s3)}',
+    '@media (prefers-reduced-motion:reduce){.u3-root *{transition:none!important;animation:none!important}}'
+  ].join('\n');
+}
+
+// ── icon sprite (neutral line icons; one <symbol> each, used with icon(name)) ──
+
+var ICON_PATHS = {
+  scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/>',
+  list: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  share: '<path d="M12 4v11M8 8l4-4 4 4M5 14v5h14v-5"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'
+};
+
+/** The <svg> block to put once in the root; icon() points at it. */
+function spriteHtml() {
+  return '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' +
+    Object.keys(ICON_PATHS).map(function (k) { return '<symbol id="u3i-' + k + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICON_PATHS[k] + '</symbol>'; }).join('') +
+    '</defs></svg>';
+}
+function icon(name, size) {
+  var n = size || 20;
+  return '<svg class="u3-ic" width="' + n + '" height="' + n + '" aria-hidden="true"><use href="#u3i-' + esc(name) + '"></use></svg>';
+}
+
+// ── components ────────────────────────────────────────────────────────────
+
+function card(inner, o) { o = o || {}; return '<section class="u3-card"' + (o.id ? ' data-u3="' + esc(o.id) + '"' : '') + '>' + inner + '</section>'; }
+function chip(text, tone) { return '<span class="u3-chip"' + (tone ? ' data-tone="' + esc(tone) + '"' : '') + '>' + esc(text) + '</span>'; }
+function badge(text) { return '<span class="u3-badge">' + esc(text) + '</span>'; }
+function button(text, act, o) {
+  o = o || {};
+  return '<button type="button" class="u3-btn"' + (o.kind ? ' data-kind="' + esc(o.kind) + '"' : '') + ' data-u3-act="' + esc(act) + '">' + (o.icon ? icon(o.icon) : '') + esc(text) + '</button>';
+}
+/** A list row: title, optional sub line, optional right-hand value. */
+function row(r) {
+  r = r || {};
+  return '<div class="u3-row"' + (r.act ? ' data-u3-act="' + esc(r.act) + '"' : '') + '><div class="u3-grow">' + esc(r.title) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</div>' + (r.value ? '<b>' + esc(r.value) + '</b>' : '') + '</div>';
+}
+function stat(value, label) { return '<div class="u3-stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>'; }
+/** pct 0..100 (clamped). */
+function meter(pct) {
+  var p = isNum(Number(pct)) ? Math.max(0, Math.min(100, Math.round(Number(pct)))) : 0;
+  return '<div class="u3-meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p + '"><i style="transform:scaleX(' + (p / 100) + ')"></i></div>';
+}
+/** points: [{ x:0..1, y:0..1 }]. Fewer than 2 points: an honest empty state, never a drawn line. */
+function spark(points, o) {
+  var pts = Array.isArray(points) ? points.filter(function (p) { return p && isNum(Number(p.x)) && isNum(Number(p.y)); }) : [];
+  if (pts.length < 2) return '<div class="u3-empty" data-u3-empty="spark">' + esc((o && o.empty) || 'No history yet') + '</div>';
+  var W = 300, H = 40;
+  var d = pts.map(function (p) { return (Math.round(Number(p.x) * W * 10) / 10) + ',' + (Math.round((4 + (1 - Number(p.y)) * (H - 8)) * 10) / 10); }).join(' ');
+  return '<svg class="u3-spark" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" aria-hidden="true"><polyline points="' + d + '" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+}
+function sheet(inner, o) { o = o || {}; return '<div class="u3-sheet" data-u3-stop="' + esc(o.stop || 'peek') + '">' + inner + '</div>'; }
+function empty(title, text, src) {
+  return '<div class="u3-empty" data-u3-empty="1"><b>' + esc(title) + '</b>' + (text ? '<p>' + esc(text) + '</p>' : '') + (src ? '<small data-u3-src="1">Needs: ' + esc(src) + '</small>' : '') + '</div>';
+}
+function skeleton(lines) { var h = ''; for (var i = 0; i < (lines || 3); i++) h += '<div class="u3-skel" style="margin:8px 0;width:' + (90 - i * 12) + '%"></div>'; return h; }
+
+// ── the screen inventory ─────────────────────────────────────────────────
+// Every screen the product needs, the states each must have, and the view-model fields it shows. A screen is built (see screenHtml) when its
+// renderer exists in RENDER; until then galleryHtml() shows it as an inventory placeholder, so nothing is forgotten.
+
+var SCREENS = [
+  { id: 'scan', title: 'Scan', states: ['idle camera', 'reading', 'looking up', 'result: offer', 'result: not buying (reason)', 'result: taken / full', 'lookup failed (retry)', 'signed out', 'camera blocked', 'external scanner mode', 'label reader'], data: ['card: title, year, grader, grade, cert, image', 'offer: dollars, seller percent, basis (market / 3-sale average)', 'Confidence N/5', 'breakdown: market, average of three, recent sales, notes', 'fit: which range and rate band, room left', 'verdict: buying / not buying + plain reason', 'actions: Add to pile, Add to Sheet, Lock it, Queue for 3 AM, Check again'] },
+  { id: 'scan-raw', title: 'Scan a raw card', states: ['idle', 'photo reading', 'match picked', 'no match (use search)', 'condition / printing / language pick'], data: ['card name, set, number, printing, condition', 'TCGplayer market price, our offer and percent', 'match candidates list'] },
+  { id: 'batch', title: 'Batch / pile', states: ['empty', 'collapsed', 'peek', 'up (full list)', 'row removed (undo)', 'one Add to Sheet in progress', 'added'], data: ['rows: card, grade, offer, status', 'pile count and total', 'per-row remove and undo'] },
+  { id: 'pile', title: 'Pile page', states: ['empty', 'rows', 'selection'], data: ['rows with offer', 'total', 'send to Sheet'] },
+  { id: 'open', title: 'What is open', states: ['loading', 'category tabs', 'group open', 'group full', 'nothing open', 'locking window closed', 'error'], data: ['categories', 'groups: name, ranges, percent, room left, used %', 'status line for the locking window'] },
+  { id: 'locks', title: 'My locks', states: ['loading', 'list', 'empty', 'near limit', 'full', 'error'], data: ['locks used of limit', 'each lock: cert, card, grade, percent, status (locked / queued / failed)', 'queued for 3 AM list', 'ticket text and CSV export'] },
+  { id: 'sheet', title: 'Sheet (collection)', states: ['empty', 'rows', 'syncing', 'synced', 'sync failed', 'row detail'], data: ['rows: cert, card, grade, offer, added when, synced flag', 'portfolio total', 'export / share'] },
+  { id: 'search', title: 'Search', states: ['idle', 'results', 'no results', 'filters'], data: ['query, results: card, set, number, image', 'filters: set, year, grader'] },
+  { id: 'card-detail', title: 'Card detail', states: ['loading', 'full', 'thin data', 'no history'], data: ['offer block', 'recent sales list', 'grade ladder', 'price history chart with range chips', 'population', 'share'] },
+  { id: 'settings', title: 'Settings', states: ['default', 'look: new or old', 'account', 'sign out', 'delete account'], data: ['theme, sound, haptics, scan mode', 'account name', 'version'] },
+  { id: 'sign-in', title: 'Sign in', states: ['idle', 'working', 'wrong details', 'locked out (wait)', 'offline'], data: ['username, setup code or password'] },
+  { id: 'home', title: 'Home', states: ['welcome', 'quick actions', 'week status'], data: ['name, locks used, pile count, what is open summary'] },
+  { id: 'system', title: 'System states', states: ['offline banner', 'Triumph down notice', 'rate limited back-off', 'update available', 'permission prompts'], data: ['plain one-line messages'] }
+];
+
+var RENDER = {};
+
+function offerCard(m) {
+  m = m || {};
+  return card(
+    '<div class="u3-stat">' + stat(m.dollars || 'n/a', m.title || 'Offer').replace('<span>', '<span>') + '</div>' +
+    (m.percent ? '<p>' + esc(m.percent) + '</p>' : '') +
+    (m.confidence ? '<p>' + chip('Confidence: ' + m.confidence + '/5') + '</p>' : ''),
+    { id: 'offer' }
+  );
+}
+
+RENDER.scan = function (m) {
+  m = m || {};
+  if (!m.card) return '<div class="u3-page">' + empty('Scan a card', 'Point the camera at the barcode, or enter it by hand.') + '</div>';
+  return '<div class="u3-page">' + offerCard(m.card) + '</div>';
+};
+RENDER.locks = function (m) {
+  m = m || {};
+  var rows = Array.isArray(m.rows) ? m.rows : [];
+  return '<div class="u3-page"><h2 class="u3-h">My locks</h2>' +
+    (rows.length ? rows.map(row).join('') : empty('No locks yet', '', 'the sourcer lock list')) + '</div>';
+};
+RENDER.open = function (m) {
+  m = m || {};
+  var groups = Array.isArray(m.groups) ? m.groups : [];
+  return '<div class="u3-page"><h2 class="u3-h">What is open</h2>' +
+    (groups.length ? groups.map(function (g) { return row({ title: g.name, sub: g.room, value: g.pct }); }).join('') : empty('Nothing open', '', 'the allocation')) + '</div>';
+};
+
+/** One screen's HTML from its model; a screen without a renderer yet is an inventory placeholder. */
+function screenHtml(id, model) {
+  if (RENDER[id]) return RENDER[id](model);
+  var s = SCREENS.filter(function (x) { return x.id === id; })[0];
+  if (!s) return '<div class="u3-page">' + empty('Unknown screen', id) + '</div>';
+  return '<div class="u3-page" data-u3-todo="' + esc(id) + '"><h2 class="u3-h">' + esc(s.title) + '</h2>' + empty('Not built yet', s.states.length + ' states to design') + '</div>';
+}
+
+/** The scaffold screen: every component, then every inventory screen with its states and data. Shown at ?ux=3 until the real screens exist. */
+function galleryHtml() {
+  var comps = card(
+    '<h3>Components</h3><p>' + chip('Chip') + ' ' + chip('Good', 'good') + ' ' + chip('Warn', 'warn') + ' ' + chip('Bad', 'bad') + ' ' + badge('PSA 10') + '</p>' +
+    '<p>' + button('Primary', 'noop', { icon: 'plus' }) + ' ' + button('Ghost', 'noop', { kind: 'ghost' }) + '</p>' +
+    row({ title: 'List row', sub: 'sub line', value: '$100' }) + '<p>' + stat('$100', 'Stat') + '</p>' + meter(60) + '<p>' + spark([], { empty: 'No history yet' }) + '</p>' + skeleton(2)
+  );
+  var inv = SCREENS.map(function (s) {
+    return card('<h3>' + esc(s.title) + '</h3><p><b>States:</b> ' + esc(s.states.join(' · ')) + '</p><p><b>Shows:</b> ' + esc(s.data.join(' · ')) + '</p>', { id: 'inv-' + s.id });
+  }).join('');
+  return '<div class="u3-page"><h2 class="u3-h">UX v3 scaffold</h2><p>' + button('Back to the app', 'exit', { kind: 'ghost' }) + '</p>' + comps + inv + '</div>';
+}
+
+window.Ux3 = {
+  FLAG_KEY: FLAG_KEY,
+  TOKENS: TOKENS,
+  SCREENS: SCREENS,
+  on: on,
+  tokensCss: tokensCss,
+  baseCss: baseCss,
+  spriteHtml: spriteHtml,
+  icon: icon,
+  card: card,
+  chip: chip,
+  badge: badge,
+  button: button,
+  row: row,
+  stat: stat,
+  meter: meter,
+  spark: spark,
+  sheet: sheet,
+  empty: empty,
+  skeleton: skeleton,
+  screenHtml: screenHtml,
+  galleryHtml: galleryHtml,
+};
+})();
 /* SCANNER-CORE:END */
 </script>
 
@@ -34705,6 +34946,39 @@ var CompsPane = (function () {
     }
     /* SOURCER-LOCK:END */
 
+    // ── UX v3 (hidden): the clean-slate layer, only for ?ux=3 or localStorage iopUx3 = '1' ─────────────────────────────────────────────────
+    // scanner/ux3.js (Ux3) is pure; this block mounts its own root (#ux3-root) and shows the scaffold (components + the screen inventory). With the gate
+    // off nothing here makes an element or touches the page. UX v2 yields while v3 is on.
+    /* UX3:START */
+    var ux3 = { root: null, on: false };
+    function ux3Want() {
+      if (!session) return false;
+      var search = '';
+      try { search = typeof location !== 'undefined' && location && typeof location.search === 'string' ? location.search : ''; } catch (e) { search = ''; }
+      var flag = null;
+      try { flag = localStorage.getItem(Ux3.FLAG_KEY); } catch (e) { flag = null; }
+      return Ux3.on({ flag: flag, search: search });
+    }
+    try { window.IOPUx3 = { on: function () { return ux3Want(); }, active: function () { return ux3.on; } }; } catch (e) { /* a frozen window */ }
+    function ux3Mount() {
+      if (ux3.root || !ux3Want()) return;
+      ux3.on = true;
+      var st = document.createElement('style');
+      st.id = 'ux3-style';
+      st.textContent = Ux3.tokensCss() + ' ' + Ux3.baseCss();
+      (document.head || document.body).appendChild(st);
+      ux3.root = document.createElement('div');
+      ux3.root.id = 'ux3-root';
+      ux3.root.className = 'u3-root';
+      ux3.root.innerHTML = Ux3.spriteHtml() + Ux3.galleryHtml();
+      ux3.root.addEventListener('click', function (ev) {
+        var a = ev.target && ev.target.closest ? ev.target.closest('[data-u3-act]') : null;
+        if (a && a.getAttribute('data-u3-act') === 'exit') { try { localStorage.setItem(Ux3.FLAG_KEY, '0'); } catch (e) { /* this load only */ } try { history.replaceState(null, '', location.pathname); } catch (e) { /* the flag already says off */ } location.reload(); }
+      });
+      document.body.appendChild(ux3.root);
+    }
+    try { if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ux3Mount); else setTimeout(ux3Mount, 0); } } catch (e) { /* no document */ }
+    /* UX3:END */
     // ── UX v2 (hidden): the new look, only for the test login, localStorage iopUx2 = '1', or ?ux=2 ──────────────────────────────────────
     // scanner/ux2.js (Ux2) is the pure half (the gate, the themes, the stylesheet, the wording and the HTML of Scan, Open, Locks and Settings);
     // this block feeds it what the page already holds (the card on screen, the allocation, the locks, the Adjust box) and draws it in an overlay of its
@@ -34724,6 +34998,7 @@ var CompsPane = (function () {
     /** Is the new look wanted right now: signed in, and the gate says so. */
     function ux2Want() {
       if (!session) return false;
+      if (ux3Want()) return false; // v3 is a different layer: v2 stays out of its way
       var search = '';
       try { search = typeof location !== 'undefined' && location && typeof location.search === 'string' ? location.search : ''; } catch (e) { search = ''; }
       if (/(?:^|[?&])ux=2(?:&|$)/.test(search)) { try { localStorage.setItem(Ux2.FLAG_KEY, '1'); } catch (e) { /* this load only */ } } // the link also switches this phone back to the new look
