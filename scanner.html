@@ -15536,6 +15536,7 @@ window.CertList = {
 'use strict';
 
 var UID = '63d02341-e962-4c06-bede-621c6ffec45c';
+var OWNER_UID = 'd3214c2a-4222-4171-9153-fe7ec466fc24'; // Josh's own owner login (2026-12-08); nobody else, no customers
 var THEME_KEY = 'iopTheme';
 var FLAG_KEY = 'iopUx2';
 var DEFAULT_THEME = 'iced-out';
@@ -15552,10 +15553,11 @@ function esc(s) {
 /** Is the new look on? o: { uid (the signed-in viewer's user id, from the role record the page already holds), flag (localStorage iopUx2), search (location.search) }. */
 function on(o) {
   o = o || {};
-  if (typeof o.uid === 'string' && o.uid === UID) return true;
-  if (o.flag === '1') return true;
   var s = String(o.search || '');
-  return /(?:^|[?&])ux=2(?:&|$)/.test(s);
+  if (/(?:^|[?&])ux=2(?:&|$)/.test(s)) return true; // the link always opens the new look
+  if (o.flag === '0') return false; // 'Use the old look' in Settings: this phone stays on the old look
+  if (typeof o.uid === 'string' && (o.uid === UID || o.uid === OWNER_UID)) return true;
+  return o.flag === '1';
 }
 
 // ── themes ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -16614,6 +16616,7 @@ function settingsHtml(m) {
       '<p class="ux2-note">Moves every offer up or down by this many percent of the market. For example +2% turns an 88% offer into a 90% offer.</p></div>';
   }
   if (m.sheetEntry) h += '<div class="ux2-sec"><h3>Sheet</h3><button type="button" class="ux2-row" data-ux2-act="viewsheet"><span>Open the Sheet<small>Your saved lists, price paid and exports</small></span></button></div>';
+  h += '<div class="ux2-sec"><h3>Look</h3><button type="button" class="ux2-row" data-ux2-act="oldlook"><span>Use the old look<small>Switch this phone back to the previous screens</small></span></button></div>';
   h += '<div class="ux2-sec"><h3>Account</h3>' + (m.who ? '<div class="ux2-row" style="cursor:default"><span>' + esc(m.who) + '</span></div>' : '') +
     '<button type="button" class="ux2-row" data-ux2-act="account"><span>Account and sign out</span></button></div>';
   if (m.more && m.more.length) {
@@ -34877,6 +34880,7 @@ var CompsPane = (function () {
       if (!session) return false;
       var search = '';
       try { search = typeof location !== 'undefined' && location && typeof location.search === 'string' ? location.search : ''; } catch (e) { search = ''; }
+      if (/(?:^|[?&])ux=2(?:&|$)/.test(search)) { try { localStorage.setItem(Ux2.FLAG_KEY, '1'); } catch (e) { /* this load only */ } } // the link also switches this phone back to the new look
       return Ux2.on({ uid: ux2Uid(), flag: ux2Flag(), search: search });
     }
     try { window.IOPUx2 = { on: function () { return ux2Want(); }, active: function () { return ux2.on; } }; } catch (e) { /* a frozen window: the page stays as it is */ }
@@ -35469,6 +35473,7 @@ var CompsPane = (function () {
       if (act === 'brm') { ux2BatchRemove(a.getAttribute('data-key')); return; }
       if (act === 'import') { ux2ImportOpen(); return; }
       if (act === 'viewsheet') { ux2OpenSheet(); return; }
+      if (act === 'oldlook') { try { localStorage.setItem(Ux2.FLAG_KEY, '0'); } catch (e) { /* no storage */ } try { location.reload(); } catch (e) { /* stays */ } return; }
       if (act === 'pile') { ux2.tab = 'pile'; ux2.enter = true; ux2.last = ''; ux2Touch(); return; }
       if (act === 'retry') { try { retryPending(a.getAttribute('data-key')); } catch (e) { /* stays */ } ux2.last = ''; ux2Touch(); return; }
       if (act === 'scan') { ux2SetTab('scan'); return; }
