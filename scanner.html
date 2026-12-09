@@ -39098,7 +39098,7 @@ var CompsPane = (function () {
         the page's history, so while the screen is not Scan ONE history entry of ours is kept; Back takes it and the page steps up one screen
         (a card to where it came from, Search to Home or Sheet, a sub-screen to Settings, any other tab to Scan); Back from Scan is Scan's own
         (below) and then leaves. Only inside the Android app. */
-    var ux3BackPushed = false, ux3BackSkip = 0;
+    var ux3BackN = 0, ux3BackSkip = 0;
     function ux3BackTarget() {
       var t = ux3.tab;
       if (!ux3.on || !t || t === 'scan') return '';
@@ -39107,21 +39107,31 @@ var CompsPane = (function () {
       if (t === 'system') return 'settings';
       return 'scan';
     }
+    /** How many Back presses it takes to reach Scan from a screen (one history entry each, made at the tap that went deeper). */
+    function ux3Depth(t) {
+      if (!ux3.on || !t || t === 'scan') return 0;
+      if (t === 'card-detail') return 1 + ux3Depth(ux3.detail && ux3.detail.back ? ux3.detail.back : 'sheet');
+      if (t === 'search') return 1 + ux3Depth(ux3.searchBack || 'home');
+      if (t === 'system') return 1 + ux3Depth('settings');
+      return 1;
+    }
     function ux3SyncBack() {
       if (platform !== 'androidnative' || !window.history || typeof window.history.pushState !== 'function') return;
-      var want = !!ux3BackTarget();
-      if (want && !ux3BackPushed) {
-        try { window.history.pushState({ iopUx3Back: 1 }, ''); ux3BackPushed = true; } catch (e) { /* no history: Back leaves, as before */ }
-      } else if (!want && ux3BackPushed) {
-        ux3BackPushed = false;
+      var want = ux3Depth(ux3.tab);
+      while (ux3BackN < want) {
+        try { window.history.pushState({ iopUx3Back: ux3BackN + 1 }, ''); ux3BackN++; } catch (e) { break; } // no history: Back leaves, as before
+      }
+      if (ux3BackN > want) {
+        var drop = ux3BackN - want;
+        ux3BackN = want;
         ux3BackSkip++;
-        try { window.history.back(); } catch (e) { ux3BackSkip--; }
+        try { window.history.go(-drop); } catch (e) { ux3BackSkip--; }
       }
     }
     window.addEventListener('popstate', function () {
       if (ux3BackSkip) { ux3BackSkip--; return; }
-      if (!ux3BackPushed) return;
-      ux3BackPushed = false;
+      if (ux3BackN <= 0) return;
+      ux3BackN--;
       var to = ux3BackTarget();
       if (to) ux3SetTab(to);
       setTimeout(ux3SyncBack, 0);
