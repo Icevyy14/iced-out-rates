@@ -4492,6 +4492,33 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .scanner-layout.sc-native-cam.sc-sheet-down .sc-sh-num{font-size:calc(var(--sc-fs-num) + 4px);}
   #tab-scanner .scanner-layout.sc-native-cam.sc-sheet-down .sc-sh-last{grid-area:last;min-width:0;min-height:0;line-height:1.3;text-align:right;}
 
+  /* COLLECTION: every card, what was paid, the market, the transactions under it; and the sync to the owner's own Google Sheet */
+  #tab-scanner .sc-sh-top .sc-sh-coll-open{flex:none;}
+  #tab-scanner .sc-sh-syncline{min-height:1.2em;font-size:var(--sc-fs-label);font-weight:700;line-height:1.35;color:var(--sc-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  #tab-scanner .sc-sh-syncline[hidden]{display:none;}
+  #tab-scanner .sc-sh-syncline.sc-sh-bad{color:var(--sc-err-ink);}
+  #tab-scanner .sc-sh-syncline.sc-sh-good{color:var(--sc-ink);}
+  #tab-scanner .scanner-layout.sc-native-cam.sc-sheet-down .sc-sh-syncline{display:none;}
+  #tab-scanner .sc-sh-sync-card{display:flex;flex-direction:column;gap:10px;margin:0 0 12px;padding:14px;border-radius:var(--sc-r-tile);background:var(--sc-card-bg);box-shadow:var(--sc-sh-card);}
+  #tab-scanner .sc-sh-sync-card[hidden]{display:none;}
+  #tab-scanner .sc-sh-sync-words{margin:0;font-size:var(--sc-fs-body);font-weight:800;line-height:1.4;color:var(--sc-ink);}
+  #tab-scanner .sc-sh-sync-words.sc-sh-bad{color:var(--sc-err-ink);}
+  #tab-scanner .sc-sh-sync-btns{display:flex;flex-wrap:wrap;gap:8px;}
+  #tab-scanner .sc-sh-sync-btns .sc-btn{min-height:44px;}
+  #tab-scanner .sc-sh-sync-btns [hidden]{display:none;}
+  #tab-scanner .sc-sh-coll-cards{display:flex;flex-direction:column;gap:10px;}
+  #tab-scanner .sc-sh-coll-card{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:var(--sc-r-tile);background:var(--sc-card-bg);box-shadow:var(--sc-sh-card);}
+  #tab-scanner .sc-sh-coll-sheet{font-size:var(--sc-fs-label);font-weight:700;color:var(--sc-muted);}
+  #tab-scanner .sc-sh-coll-nums{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:var(--sc-fs-row);font-weight:800;color:var(--sc-ink);font-variant-numeric:tabular-nums;}
+  #tab-scanner .sc-sh-coll-tx{list-style:none;margin:6px 0 0;padding:6px 0 0;border-top:1px solid var(--sc-line);display:flex;flex-direction:column;gap:2px;}
+  #tab-scanner .sc-sh-coll-tx li{display:flex;justify-content:space-between;gap:10px;font-size:var(--sc-fs-label);font-weight:700;color:var(--sc-muted);}
+  #tab-scanner .sc-sh-coll-tx li span:last-child{color:var(--sc-ink);text-align:right;}
+  #tab-scanner .sc-sh-link-steps{margin:0 0 12px;padding-left:20px;font-size:var(--sc-fs-row);font-weight:600;line-height:1.5;color:var(--sc-muted);}
+  #tab-scanner .sc-sh-link-sec[hidden]{display:none;}
+  #tab-scanner .sc-sh-link-note{min-height:1.45em;margin:12px 4px 0;font-size:var(--sc-fs-body);font-weight:800;line-height:1.45;color:var(--sc-ink);}
+  #tab-scanner .sc-sh-link-note.sc-sh-bad{color:var(--sc-err-ink);}
+  #tab-scanner .sc-sh-link-or{margin:6px 0 0;font-size:var(--sc-fs-row);font-weight:700;color:var(--sc-muted);}
+
   @media (prefers-reduced-motion:reduce){
     #tab-scanner .sc-sh-slide,#tab-scanner .sc-sh-del{transition:none;}
   }
@@ -4501,11 +4528,13 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   <section class="sc-card sc-sh-head" id="sc-sh-head">
     <div class="sc-sh-top">
       <button type="button" class="sc-sh-pick" id="sc-sh-pick" aria-haspopup="dialog" aria-controls="sc-sh-sheets" title="Your sheets"><span class="sc-sh-name" id="sc-sh-name">Sheet</span></button>
+      <button type="button" class="sc-btn sc-btn-quiet sc-sh-coll-open" id="sc-sh-coll-open" aria-haspopup="dialog" aria-controls="sc-sh-coll">Collection</button>
       <button type="button" class="sc-btn sc-btn-primary" id="sc-sh-export-open" aria-haspopup="dialog" aria-controls="sc-sh-export" disabled>Export</button>
     </div>
     <div class="sc-sh-count"><span class="sc-sh-num" id="sc-sh-num">0</span><span class="sc-sh-unit" id="sc-sh-unit">slabs</span><span class="sc-sh-cost" id="sc-sh-cost" hidden></span><span class="sc-sh-flag" id="sc-sh-unexported" hidden>Not exported yet</span></div>
     <div class="sc-sh-peek-name" id="sc-sh-peek-name" aria-hidden="true"></div>
     <div class="sc-sh-last" id="sc-sh-last" role="status">Scan a slab's barcode to add it</div>
+    <div class="sc-sh-syncline" id="sc-sh-syncline" role="status" hidden></div>
   </section>
 
   <section class="sc-card sc-sh-list" aria-label="Certs on this sheet">
@@ -4571,6 +4600,57 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
         <button type="button" class="sc-btn sc-btn-quiet" id="sc-sh-edit-cancel">Cancel</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="sc-settings sc-sh-dialog" id="sc-sh-coll" aria-labelledby="sc-sh-coll-title">
+    <div class="sc-settings-head">
+      <h2 class="sc-settings-title" id="sc-sh-coll-title">Collection</h2>
+      <button type="button" class="sc-btn sc-btn-quiet" id="sc-sh-coll-done">Done</button>
+    </div>
+    <p class="sc-sh-export-sub" id="sc-sh-coll-sub"></p>
+    <section class="sc-sh-sync-card" id="sc-sh-coll-sync" aria-label="Google Sheet" hidden>
+      <p class="sc-sh-sync-words" id="sc-sh-coll-words" role="status"></p>
+      <div class="sc-sh-sync-btns">
+        <button type="button" class="sc-btn sc-btn-primary" id="sc-sh-coll-now" hidden>Sync now</button>
+        <button type="button" class="sc-btn sc-btn-quiet" id="sc-sh-coll-sheet" hidden>Open Google Sheet</button>
+        <button type="button" class="sc-btn sc-btn-quiet" id="sc-sh-coll-link">Link Google Sheet</button>
+      </div>
+    </section>
+    <div class="sc-sh-coll-cards" id="sc-sh-coll-cards"></div>
+    <p class="sc-sh-empty" id="sc-sh-coll-empty" hidden>No cards yet. Add slabs to a sheet and they show up here.</p>
+  </dialog>
+
+  <dialog class="sc-settings sc-sh-dialog" id="sc-sh-link" aria-labelledby="sc-sh-link-title">
+    <div class="sc-settings-head">
+      <h2 class="sc-settings-title" id="sc-sh-link-title">Link Google Sheet</h2>
+      <button type="button" class="sc-btn sc-btn-quiet" id="sc-sh-link-done">Done</button>
+    </div>
+    <p class="sc-sh-export-sub" id="sc-sh-link-sub">Every card you add or change is copied to a Google Sheet in your own Google account. One way only: changes you make in the Google Sheet do not come back, nothing is ever deleted from it, and anything you add there is left alone.</p>
+    <form class="sc-sh-form sc-sh-link-sec" id="sc-sh-link-conn" autocomplete="off" hidden>
+      <ol class="sc-sh-link-steps">
+        <li>Paste the Google script (steps are in the guide, docs/sheet-sync.md) and deploy it as a web app.</li>
+        <li>Paste its Web app address and its connection key here.</li>
+      </ol>
+      <label class="sc-field"><span class="sc-label">Web app address</span>
+        <input class="sc-input" id="sc-sh-link-url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec"></label>
+      <label class="sc-field"><span class="sc-label">Connection key</span>
+        <input class="sc-input" id="sc-sh-link-key" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="The key the script showed you"></label>
+      <button type="submit" class="sc-btn sc-btn-primary sc-btn-block" id="sc-sh-link-save">Save connection</button>
+    </form>
+    <div class="sc-sh-form sc-sh-link-sec" id="sc-sh-link-pick" hidden>
+      <button type="button" class="sc-btn sc-btn-primary sc-btn-block" id="sc-sh-link-create">Create my sheet</button>
+      <p class="sc-sh-link-or">Makes a new Google Sheet in your own Drive. Or paste a link to a sheet you already own:</p>
+      <label class="sc-field"><span class="sc-label">Google Sheet link</span>
+        <input class="sc-input" id="sc-sh-link-paste" type="text" inputmode="url" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://docs.google.com/spreadsheets/d/..."></label>
+      <button type="button" class="sc-btn sc-btn-quiet sc-btn-block" id="sc-sh-link-paste-go">Link this sheet</button>
+    </div>
+    <div class="sc-sh-form sc-sh-link-sec" id="sc-sh-link-on" hidden>
+      <p class="sc-sh-sync-words" id="sc-sh-link-words" role="status"></p>
+      <button type="button" class="sc-btn sc-btn-quiet sc-btn-block" id="sc-sh-link-open">Open Google Sheet</button>
+      <button type="button" class="sc-btn sc-btn-quiet sc-btn-block" id="sc-sh-link-resend">Send every card again</button>
+      <button type="button" class="sc-btn sc-btn-danger sc-btn-block" id="sc-sh-link-off">Stop syncing</button>
+    </div>
+    <p class="sc-sh-link-note" id="sc-sh-link-note" role="status"></p>
   </dialog>
 
   <dialog class="sc-settings sc-sh-dialog" id="sc-sh-export" aria-labelledby="sc-sh-export-title">
@@ -17047,8 +17127,8 @@ window.Ux2 = {
 // pile, the batch, the raw tray). Everything in this file is pure (strings in, strings out), so a screen is rebuilt by editing one function and one token.
 //
 // Design source of truth: docs/ux/ux3/SPEC.md (tokens, components, states, motion) and the recommended-*.png mocks. Direction B, dark, with a Bright hall mode.
-// Built so far: Scan (camera first, the pull-up sheet with three stops, the explicit CONFIRM-THIS-MATCH step for a raw card, Batch), Pile, and (group 2) Home, Open
-// and Locks on the page's real lock data. Sheet and Settings are still the inventory placeholders (screenHtml), behind a working tab bar.
+// Built: Scan (camera first, the pull-up sheet with three stops, the explicit CONFIRM-THIS-MATCH step for a raw card, Batch), Pile, Home, Open and Locks on the page's real lock data,
+// and (group 3) the Sheet with its Google sync, Card detail, Search by name, Settings and the system strips. No screen is a placeholder.
 //
 // The gate (on): ?ux=3 in the URL, or localStorage iopUx3 === '1'. Never a customer, never by default. '0' (or ?ux=0) switches it off again.
 // Where the data does not exist (price history, population, the other grades' prices) a card says so and names the source; nothing is drawn from made-up numbers.
@@ -17293,6 +17373,24 @@ function baseCss() {
     '.u3-tools .u3-btn[data-kind=secondary]{flex:0 0 34%}.u3-lsec{padding:6px 12px}.u3-lsec h2{padding:8px 0 4px;font-size:15px}.u3-lsec h2 .n{margin-left:auto;font-size:12.5px;font-weight:700;color:' + C('text2') + '}',
     '.u3-lr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid ' + C('line') + '}.u3-lsec h2+.u3-lr{border-top:0}.u3-lr .l{min-width:0}.u3-lr .set{font-weight:500;color:' + C('text2') + '}.u3-lr .u3-val{max-width:none}.u3-cert{font-size:11.5px;color:' + C('text3') + ';margin-top:4px}',
     '.u3-main[data-enter] .u3-track i{animation:u3-grow 400ms var(--u3-m-out) both}@keyframes u3-grow{from{transform:scaleX(0)}}',
+    // group 3: Sheet, Search, Card detail, Settings, system strips
+    '.u3-main .u3-offline{margin-bottom:6px}.u3-notice{height:auto;min-height:28px;padding:6px 10px;line-height:1.25;align-items:flex-start}.u3-notice span{flex:1;min-width:0}.u3-notice[data-tone=neg]{background:' + C('neg-bg') + ';color:' + C('neg') + '}.u3-notice[data-tone=ice]{background:' + C('ice-bg') + ';color:' + C('ice') + '}',
+    '.u3-srow{width:100%;text-align:left;color:inherit}.u3-srow .u3-val{max-width:48vw}.u3-sline{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:' + C('text2') + '}.u3-sline b{color:' + C('text') + ';font-weight:700}',
+    '.u3-fl{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:' + C('text2') + '}.u3-fl .u3-in{flex:none;width:100%;border-radius:var(--u3-r-md)}.u3-fields{display:flex;flex-direction:column;gap:10px}.u3-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.u3-grid2 .u3-btn{width:100%}',
+    '.u3-sync{display:flex;flex-direction:column;gap:10px}.u3-sync .u3-note[data-bad],.u3-note[data-bad]{color:' + C('neg') + '}.u3-sync .u3-acts .u3-btn{min-width:0;padding:0 10px}.u3-syncline{min-height:44px;width:100%;text-align:left}.u3-syncline[data-sync=bad]{border-color:' + C('neg-line') + '}',
+    '.u3-fchip{flex:none;min-height:44px;padding:0 14px;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:1px solid ' + C('line') + ';color:' + C('text2') + ';font-size:13px;font-weight:700;white-space:nowrap}.u3-fchip[aria-pressed=true]{background:' + C('text') + ';border-color:' + C('text') + ';color:' + C('bg') + '}',
+    '.u3-lists{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.u3-lists::-webkit-scrollbar,.u3-fs::-webkit-scrollbar{display:none}.u3-fr{display:flex;align-items:center;gap:8px}.u3-fr .lab{flex:none;width:32px;font-size:12px;font-weight:700;color:' + C('text2') + '}.u3-fs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;min-width:0}',
+    '.u3-sbar{gap:8px}.u3-gnote{display:flex;gap:6px;align-items:flex-start}.u3-gnote .u3-ic{width:14px;height:14px;margin-top:2px;flex:none}.u3-regions{display:flex;flex-direction:column;gap:8px}',
+    '.u3-rthumb{background:' + C('surface3') + '}.u3-idc{display:flex;gap:12px;align-items:center}.u3-idc .u3-thumb{width:56px;height:78px;flex:none}.u3-idc .t{flex:1;min-width:0}.u3-idc .t b{display:block;font:700 17px/1.2 var(--u3-display);letter-spacing:-.02em}.u3-idc .t small{display:block;font-size:12.5px;color:' + C('text2') + ';margin-top:2px}.u3-idc .u3-meta{margin-top:6px}',
+    '.u3-ranges{display:flex;gap:4px;margin:6px 0 8px;background:' + C('surface2') + ';border-radius:var(--u3-r-pill);padding:3px;border:var(--u3-bw) solid ' + C('line') + '}.u3-ranges button{flex:1;min-height:44px;border-radius:var(--u3-r-pill);font-size:12.5px;font-weight:700;color:' + C('text2') + '}.u3-ranges button[aria-pressed=true]{background:' + C('surface3') + ';color:' + C('text') + '}',
+    '.u3-ver{grid-template-columns:minmax(0,1fr) auto auto}.u3-facts .v{font-size:18px}',
+    // every control on a main screen is 44 px or more (SPEC 7): the small buttons and the segmented pills grow here, nowhere else
+    '.u3-main .u3-btn[data-sm]{height:44px}.u3-main .u3-seg button{min-height:44px}',
+    '.u3-gh{font-size:13px;font-weight:700;color:' + C('text2') + ';margin:8px 0 -2px 4px}.u3-sgrp{padding:0 12px}.u3-prof{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px;color:inherit}.u3-prof .tx{flex:1;min-width:0}.u3-prof .tx b{display:block;font:700 19px/1.2 var(--u3-display);letter-spacing:-.02em}.u3-prof .tx small{display:block;font-size:12.5px;color:' + C('text2') + '}.u3-prof>.u3-ic{color:' + C('text3') + '}',
+    '.u3-srw{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;text-align:left;padding:8px 0;color:inherit}.u3-srw+.u3-srw{border-top:1px solid ' + C('line') + '}.u3-srw .ic{width:36px;height:36px;flex:none;border-radius:var(--u3-r-sm);background:' + C('surface3') + ';color:' + C('ice') + ';display:grid;place-items:center}',
+    '.u3-srw .tx{flex:1;min-width:0}.u3-srw .tx b{display:block;font-size:14.5px;font-weight:600}.u3-srw .tx small{display:block;font-size:12.5px;color:' + C('text2') + ';line-height:1.3;margin-top:1px}.u3-srw .rt{font-weight:700;color:' + C('text2') + '}.u3-srw>.u3-ic{color:' + C('text3') + ';width:18px;height:18px}',
+    '.u3-srw[data-tone=neg] .tx b{color:' + C('neg') + '}.u3-srw[data-tone=neg] .ic{background:' + C('neg-bg') + ';color:' + C('neg') + '}.u3-srw[data-tone=bad] .tx small{color:' + C('neg') + '}.u3-srw[data-tone=good] .tx small{color:' + C('pos') + '}',
+    '.u3-step{display:inline-flex;align-items:center;gap:4px;flex:none}.u3-step button{width:44px;height:44px;border-radius:50%;background:' + C('surface2') + ';border:1px solid ' + C('line') + ';display:grid;place-items:center}.u3-step b{min-width:5ch;text-align:center;font:700 14px var(--u3-display)}.u3-adj{cursor:default}.u3-srw.u3-togrow .tx{flex:1}',
     // motion
     '@keyframes u3-pill-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@keyframes u3-sweep{0%{transform:translateY(0)}80%{transform:translateY(min(360px,44vh))}100%{transform:translateY(min(360px,44vh));opacity:.2}}',
     '@keyframes u3-shim{from{background-position:200% 0}to{background-position:-200% 0}}@keyframes u3-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes u3-rot{to{transform:rotate(360deg)}}',
@@ -17354,7 +17452,8 @@ var ICON_PATHS = {
   bell: '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/>',
   alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
   dot: '<circle cx="12" cy="12" r="4"/>',
-  'wifi-off': '<path d="M3 3l18 18M5 10a12 12 0 013.5-2.3M9 13.5a7 7 0 012-1.3M12.5 7.3A12 12 0 0119 10M15 13.5a7 7 0 01.9.8"/><circle cx="12" cy="18" r="1"/>'
+  cloud: '<path d="M7 18a4 4 0 01-.6-7.95A5.5 5.5 0 0117.2 11 3.5 3.5 0 0117 18z"/>',
+  'wifi-off':'<path d="M3 3l18 18M5 10a12 12 0 013.5-2.3M9 13.5a7 7 0 012-1.3M12.5 7.3A12 12 0 0119 10M15 13.5a7 7 0 01.9.8"/><circle cx="12" cy="18" r="1"/>'
 };
 
 /** The <svg> block to put once in the root; icon() points at it. */
@@ -17482,7 +17581,7 @@ var TABS = [{ id: 'home', label: 'Home', icon: 'home' }, { id: 'open', label: 'O
 /** active: the tab id (Pile counts as Scan). badge: the count on the Sheet tab (unsent pile cards), 0 or null for none. */
 function tabsHtml(active, o) {
   o = o || {};
-  var a = active === 'pile' ? 'scan' : active;
+  var a = active === 'pile' ? 'scan' : active === 'search' ? 'sheet' : active;
   return TABS.map(function (t) {
     var scan = t.id === 'scan';
     return '<button type="button" class="u3-tab" data-u3-tab="' + t.id + '"' + (scan ? ' data-scan="1"' : '') + (a === t.id ? ' aria-current="page"' : '') + '>' +
@@ -17499,13 +17598,13 @@ var SCREENS = [
   { id: 'pile', title: 'Pile page', states: ['empty', 'rows', 'selection'], data: ['rows with offer', 'total', 'send to Sheet'] },
   { id: 'open', title: 'What is open', states: ['loading', 'category tabs', 'group open', 'group full', 'nothing open', 'locking window closed', 'error'], data: ['categories', 'groups: name, ranges, percent, room left, used %', 'status line for the locking window'] },
   { id: 'locks', title: 'My locks', states: ['loading', 'list', 'empty', 'near limit', 'full', 'error'], data: ['locks used of limit', 'each lock: cert, card, grade, percent, status (locked / queued / failed)', 'queued for 3 AM list', 'ticket text and CSV export'] },
-  { id: 'sheet', title: 'Sheet (collection)', states: ['empty', 'rows', 'syncing', 'synced', 'sync failed', 'row detail'], data: ['rows: cert, card, grade, offer, added when, synced flag', 'portfolio total', 'export / share'] },
-  { id: 'search', title: 'Search', states: ['idle', 'results', 'no results', 'filters'], data: ['query, results: card, set, number, image', 'filters: set, year, grader'] },
-  { id: 'card-detail', title: 'Card detail', states: ['loading', 'full', 'thin data', 'no history'], data: ['offer block', 'recent sales list', 'grade ladder', 'price history chart with range chips', 'population', 'share'] },
-  { id: 'settings', title: 'Settings', states: ['default', 'look: new or old', 'account', 'sign out', 'delete account'], data: ['theme, sound, haptics, scan mode', 'account name', 'version'] },
-  { id: 'sign-in', title: 'Sign in', states: ['idle', 'working', 'wrong details', 'locked out (wait)', 'offline'], data: ['username, setup code or password'] },
+  { id: 'sheet', title: 'Sheet (collection)', states: ['empty', 'rows', 'syncing', 'synced', 'sync failed', 'Not connected (address and key fields)', 'row detail'], data: ['rows: cert, grader, price paid, market value, percent of market, added when', 'portfolio total (sum of the offers paid) with percent of market', 'sync status and the Google Sheet link (owner)', 'export / share: copy, CSV, Excel'] },
+  { id: 'search', title: 'Search', states: ['idle', 'loading the card list', 'results', 'no results', 'filters (set, year)', 'card list failed'], data: ['query, results: card, set, number, image, our offer with percent of market', 'filters: set, year (name search finds raw cards, so no grader filter: slabs are found by cert)'] },
+  { id: 'card-detail', title: 'Card detail', states: ['full', 'sales arriving', 'no sales', 'no price history', 'no population', 'sheet row with the price editor'], data: ['offer block: offer or price paid, percent of market value', 'recent sales with range chips (1M, 3M, 6M, 1Y) and the trend', 'price history and population: honest empty states naming the source they need', 'versions (raw cards), transactions (sheet rows)', 'share'] },
+  { id: 'settings', title: 'Settings', states: ['default', 'Bright hall', 'scan mode', 'sound and buzz', 'hide staff numbers', 'sync connection', 'old look', 'sign out (tap twice)', 'delete account (the account window)'], data: ['theme (Bright hall), sound, scan mode, raw scope', 'offers higher or lower, hide staff numbers', 'account name and role, version', 'Google Sheet sync status (owner)'] },
+  { id: 'sign-in', title: 'Sign in', states: ['signed out'], data: ['the sign-in form itself stays the page’s own: v3 only mounts for a signed-in test or owner login'] },
   { id: 'home', title: 'Home', states: ['welcome', 'quick actions', 'week status'], data: ['name, locks used, pile count, what is open summary'] },
-  { id: 'system', title: 'System states', states: ['offline banner', 'Triumph down notice', 'rate limited back-off', 'update available', 'permission prompts'], data: ['plain one-line messages'] }
+  { id: 'system', title: 'System states', states: ['offline banner', 'Triumph not answering', 'card matcher busy (back-off)', 'nothing wrong'], data: ['plain one-line messages from the signals the app really has (the browser being offline, a failed Triumph read, the matcher back-off); an update waiting and permission prompts have no signal to read, so they are not listed'] }
 ];
 var RENDER = {};
 
@@ -17520,17 +17619,8 @@ function screenHtml(id, model) {
   if (RENDER[id]) return RENDER[id](model);
   var s = SCREENS.filter(function (x) { return x.id === id; })[0];
   if (!s) return '<div class="u3-scroll" data-u3-todo="unknown">' + empty('Unknown screen', id, '', { icon: 'info' }) + '</div>';
-  return header(s.title, { back: 'tab:scan' }) + '<div class="u3-scroll" data-u3-todo="' + esc(id) + '">' + card(empty('Not built yet', 'This screen is coming in the new look. The scanner works as before.', '', { icon: 'clock', button: { text: 'Back to Scan', act: 'tab:scan', kind: 'primary' } })) +
-    '<div class="u3-acts" style="justify-content:center">' + button('Use the old look', 'exit', { kind: 'ghost' }) + '</div></div>';
+  return RENDER.scan(model); // scan-raw and batch are states of the Scan sheet, not screens of their own
 }
-
-/** Settings (only the part the Scan group needs): the Bright hall switch and the way back to the old look. m = { hall }. */
-RENDER.settings = function (m) {
-  m = m || {};
-  return header('Settings', { back: 'tab:scan' }) + '<div class="u3-scroll" data-u3="settings">' +
-    card('<h2>Screen</h2>' + toggle(!!m.hall, 'hall', 'Bright hall', 'Higher contrast for glare: brighter text and surfaces, thicker lines.'), { id: 'screen' }) +
-    card('<h2>Account</h2><div class="u3-acts" style="padding:8px 0">' + button('Use the old look', 'exit', { kind: 'secondary', grow: true }) + '</div><p class="u3-note">The new look is a preview. The old app is unchanged.</p>', { id: 'account' }) + '</div>';
-};
 
 // ── Scan: the view model it reads (all fields optional) ──────────────────
 //   m = { phase: 'idle'|'checking'|'failed'|'card'|'batch', kind: 'auto'|'slab'|'raw', rawAllowed, hidden (Hide mode), offline, stop: 'peek'|'half'|'full',
@@ -17794,6 +17884,7 @@ function renderScan(m) {
   else if (m.phase === 'card' && m.card) body = cardPeek(m) + cardMore(m);
   else body = idlePeek(m);
   var off = m.offline ? '<div class="u3-offline" role="status">' + icon('wifi-off', 16) + 'Offline &middot; showing the last prices</div>' : '';
+  arr(m.notices).forEach(function (n) { if (n && n.id && n.text) off += noticeStrip(n); });
   var plan = sheetPlan(m);
   return { cam: camHtml(m) + off, sheet: body, stop: plan.stop, vis: plan.vis };
 }
@@ -17896,7 +17987,7 @@ RENDER.open = function (m) {
   m = m || {};
   var info = '<button type="button" class="u3-disc" data-u3-act="info" aria-label="What these numbers mean" aria-expanded="' + (m.info ? 'true' : 'false') + '">' + icon('info') + '</button>';
   var h = header('Open', { sub: 'Lanes with room this week' + (m.age ? ' · ' + m.age : ''), right: info });
-  if (m.offline) h += offlineStrip();
+  h += strips(m);
   h += '<div class="u3-scroll" data-u3="open">';
   if (m.unavailable) return h + lockOnly('Open ranges') + '</div>';
   var groups = arr(m.groups);
@@ -17932,7 +18023,7 @@ function lockSection(title, rows, kind, hidden, id) {
 RENDER.locks = function (m) {
   m = m || {};
   var h = header('Locks', { sub: m.sub || 'This week, since Friday 8 PM ET' });
-  if (m.offline) h += offlineStrip();
+  h += strips(m);
   h += '<div class="u3-scroll" data-u3="locks">';
   if (m.unavailable) return h + lockOnly('Your locks') + '</div>';
   var hidden = !!m.hidden;
@@ -17978,8 +18069,9 @@ RENDER.home = function (m) {
   m = m || {};
   var hidden = !!m.hidden;
   var h = '<header class="u3-top u3-home"><span class="u3-pen"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></span><div style="flex:1;min-width:0"><h1>' + esc(m.greeting || 'Welcome back') + '</h1><div class="u3-sub">' + esc(m.sub || '') + '</div></div>' +
+    '<button type="button" class="u3-disc" data-u3-act="tab:search" aria-label="Search cards by name">' + icon('search') + '</button>' +
     '<button type="button" class="u3-disc" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button></header>';
-  if (m.offline) h += offlineStrip();
+  h += strips(m);
   h += '<div class="u3-scroll" data-u3="home">';
   var p = m.pile;
   h += '<section class="u3-block" data-u3="visit"><div class="u3-eyebrow">This visit</div><div class="u3-hero">' + heroNumber(p && p.payText ? p.payText : '$0.00', { size: 'md' }) + '<div class="u3-side">' +
@@ -18005,13 +18097,357 @@ RENDER.home = function (m) {
 };
 function homeBar() { return button('Scan a slab', 'tab:scan', { icon: 'scan' }); }
 
+// ── group 3: Sheet (the collection and its Google sync), Settings, Search, Card detail and the system states ───────────────────────────────────────────
+//   Every number comes from the page's own data (the Sheet book, the collection, the sync engine's status, the singles search, the card the pile holds); a thing with no
+//   source (price history, population) says so and names the source. Nothing here prices anything. The sync address and key are typed into two fields and handed to the
+//   sync engine on Save: they are never rendered back, never put in a value attribute, and the key field is a password field.
+
+var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Whole dollars drop the cents ($1,091), anything else keeps both ($178.50). '' for no number. */
+function usd(cents) {
+  if (!isNum(cents)) return '';
+  var neg = cents < 0, c = Math.abs(Math.round(cents));
+  var d = Math.floor(c / 100), r = c % 100;
+  return (neg ? '-' : '') + '$' + String(d).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (r ? '.' + (r < 10 ? '0' : '') + r : '');
+}
+/** a over b as a percent text ("88%", "7.5%"); '' when either is missing or b is not above 0. */
+function pctOf(a, b) {
+  if (!isNum(a) || !isNum(b) || b <= 0) return '';
+  var p = a / b * 100;
+  return (p >= 10 ? Math.round(p) : Math.round(p * 10) / 10) + '%';
+}
+function dayText(ms) {
+  if (!isNum(ms) || ms <= 0) return '';
+  var d = new Date(ms);
+  return MONTHS[d.getMonth()] + ' ' + d.getDate();
+}
+/** The system strips under a header: offline (the page's navigator) and any notice the page raised (Triumph not answering, the card matcher backing off). */
+function noticeStrip(n) {
+  return '<div class="u3-offline u3-notice" role="status" data-u3-notice="' + esc(n.id) + '" data-tone="' + esc(n.tone || 'warn') + '">' + icon(n.icon || 'alert', 16) + '<span>' + esc(n.text) + '</span></div>';
+}
+function strips(m) {
+  m = m || {};
+  var h = '';
+  if (m.offline) h += offlineStrip();
+  arr(m.notices).forEach(function (n) { if (n && n.id && n.text) h += noticeStrip(n); });
+  return h;
+}
+
+// ── Sheet ──────────────────────────────────────────────────────────────────
+//   m = { unavailable, hidden, offline, notices, view: 'visit' | 'coll', visit: { id, name, cards, totals }, coll: { cards, totals }, lists: [{ id, name, count, open }],
+//         sync: { setUp, linked, sheetUrl, words, tone ('off'|'wait'|'busy'|'good'|'bad'), busy, pending, error, lastWords } | null (not the owner),
+//         syncNote: { text, bad } | null, syncWorking, armedStop, exportNote, canExport, costed, titles: { cert: name } }
+//   card = { key, cert, grader, listId, listName, costCents, mvCents, at, last, lot, tx: [{ at, kind, cents }] }; totals = { count, costed, costCents, marketCents, bothCostCents, bothMarketCents, pct }
+
+function sheetBlock(v, hidden, label) {
+  var t = v.totals || { count: 0, costed: 0, costCents: 0, bothMarketCents: 0, marketCents: 0, pct: null };
+  var pct = t.pct !== null && t.pct !== undefined && isNum(t.pct) ? (t.pct >= 10 ? Math.round(t.pct) : Math.round(t.pct * 10) / 10) + '%' : '';
+  var h = '<section class="u3-block" data-u3="sheet-total"><div class="u3-eyebrow">' + esc(label) + '</div><div class="u3-hero">' + heroNumber(usd(t.costed ? t.costCents : 0) || '$0', { size: 'md', label: 'Offers total ' + (usd(t.costCents) || '$0') }) +
+    (!hidden && (pct || t.bothMarketCents) ? '<div class="u3-pctcol">' + (pct ? '<div class="u3-pct u3-num" data-u3-pct="1" style="font-size:26px">' + esc(pct) + '</div>' : '') + (t.bothMarketCents ? '<div class="u3-of">of ' + esc(usd(t.bothMarketCents)) + ' market value</div>' : '') + '</div>' : '') + '</div>' +
+    '<div class="u3-sline"><span><b>' + t.count + '</b> ' + (t.count === 1 ? 'card' : 'cards') + '</span><span><b>' + t.costed + '</b> with a price</span>' + (!hidden && t.marketCents ? '<span>market <b class="u3-num">' + esc(usd(t.marketCents)) + '</b></span>' : '') + '</div></section>';
+  return h;
+}
+function sheetRow(c, hidden, coll, titles) {
+  var nm = titles && titles[c.cert] ? titles[c.cert] : '';
+  var title = nm ? esc(nm) : esc((c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert);
+  var paid = c.costCents;
+  var pct = paid !== null && paid !== undefined && c.mvCents ? pctOf(paid, c.mvCents) : '';
+  var sub = '';
+  if (!hidden) sub = pct ? esc(pct) + ' of ' + esc(usd(c.mvCents)) + ' market' : c.mvCents ? 'Market ' + esc(usd(c.mvCents)) : '';
+  var right = '<div class="u3-val"><div class="v u3-num"' + (paid === null || paid === undefined ? ' data-tone="warn"' : '') + '>' + (paid === null || paid === undefined ? 'No price' : esc(usd(paid))) + '</div>' + (sub ? '<div class="p">' + sub + '</div>' : '') + '</div>';
+  return '<button type="button" class="u3-row u3-srow" data-u3-act="detail" data-key="' + esc(c.key) + '" data-u3-row="' + esc(c.key) + '" aria-label="Open ' + esc(nm || 'cert ' + c.cert) + '">' + thumbHtml('', c.grader) +
+    '<div><div class="u3-name">' + title + '</div><div class="u3-meta">' + (c.grader ? chip(String(c.grader).toUpperCase(), { kind: 'quiet' }) : '') + (coll && c.listName ? chip(c.listName, { kind: 'quiet' }) : '') + '<span>Added ' + esc(dayText(c.at)) + '</span></div></div>' + right + '</button>';
+}
+var SYNC_LOOK = { good: ['pos', 'check', 'Synced'], busy: ['ice', 'clock', 'Syncing'], wait: ['warn', 'clock', 'Waiting to sync'], bad: ['neg', 'alert', 'Sync failed'], off: ['ice', 'info', 'Not connected'] };
+function fieldHtml(label, name, o) {
+  o = o || {};
+  return '<label class="u3-fl"><span>' + esc(label) + '</span><input class="u3-in" name="' + esc(name) + '" data-u3-keep="' + esc(name) + '" type="' + esc(o.type || 'text') + '" inputmode="' + esc(o.mode || 'text') + '" enterkeyhint="go" autocomplete="' + esc(o.auto || 'off') + '" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="' + esc(o.ph || '') + '" aria-label="' + esc(label) + '"></label>';
+}
+/** The owner's Google Sheet card: Not connected (two fields), connected but not linked (Create my sheet / paste a link), linked (status, Sync now, Open, resend, stop). */
+function syncCard(m) {
+  var s = m.sync;
+  if (!s) return '';
+  var work = !!m.syncWorking;
+  var tone = !s.setUp || !s.linked ? 'off' : s.tone === 'good' || s.tone === 'busy' || s.tone === 'wait' || s.tone === 'bad' ? s.tone : 'off';
+  var look = SYNC_LOOK[tone];
+  var h = '<h2>' + icon('cloud', 16) + 'Google Sheet</h2><div class="u3-statrow">' + pill(look[2], look[0], look[1]) + '</div>';
+  if (!s.setUp) {
+    h += '<p class="u3-note">Keep this collection in your own Google Sheet. Paste the web app address and the connection key from your Apps Script. They stay on this phone only.</p>' +
+      '<form class="u3-fields" data-u3-sform="connect" aria-label="Connect your Google Sheet">' + fieldHtml('Web app address', 'syncurl', { type: 'url', mode: 'url', ph: 'Address that ends in /exec' }) + fieldHtml('Connection key', 'synckey', { type: 'password', auto: 'new-password', ph: 'Paste the key' }) +
+      '<button type="submit" class="u3-btn" data-kind="primary" data-sm="1"' + (work ? ' disabled' : '') + '>' + (work ? 'Connecting' : 'Save connection') + '</button></form>';
+  } else if (!s.linked) {
+    h += '<p class="u3-note">Connected. Make your sheet in your own Google account, or link one you already own.</p><div class="u3-acts">' + button(work ? 'Creating' : 'Create my sheet', 'sync-create', { sm: true, grow: true, disabled: work }) + '</div>' +
+      '<form class="u3-fields" data-u3-sform="link" aria-label="Link a sheet you own">' + fieldHtml('Or paste a link to a sheet you own', 'synclink', { type: 'url', mode: 'url', ph: 'Link to your Google Sheet' }) +
+      '<button type="submit" class="u3-btn" data-kind="secondary" data-sm="1"' + (work ? ' disabled' : '') + '>Link this sheet</button></form>';
+  } else {
+    h += '<p class="u3-note" data-u3="syncwords"' + (tone === 'bad' ? ' data-bad="1"' : '') + '>' + esc(s.words) + '</p>' +
+      '<div class="u3-acts">' + button(tone === 'bad' ? 'Try again' : 'Sync now', 'sync-now', { sm: true, grow: true, disabled: !!s.busy || work, kind: tone === 'bad' ? 'primary' : 'secondary' }) + button('Open sheet', 'sync-open', { sm: true, grow: true, kind: 'secondary', icon: 'share' }) + '</div>' +
+      '<div class="u3-acts">' + button('Send every card again', 'sync-resend', { sm: true, kind: 'ghost', grow: true, disabled: !!s.busy || work }) + button(m.armedStop ? 'Tap again to stop' : 'Stop syncing', 'sync-stop', { sm: true, kind: 'ghost', grow: true }) + '</div>';
+  }
+  if (m.syncNote && m.syncNote.text && !(s.linked && m.syncNote.text === s.words)) h +='<p class="u3-note" role="status" data-u3="syncnote"' + (m.syncNote.bad ? ' data-bad="1"' : '') + '>' + esc(m.syncNote.text) + '</p>';
+  return '<section class="u3-card u3-sync" data-u3="sync" data-sync="' + tone + '">' + h + '</section>';
+}
+function exportCard(m) {
+  if (!m.canExport) return '';
+  return card('<h2>' + icon('share', 16) + 'Export this sheet</h2><div class="u3-grid2">' + button('Copy certs', 'xp:copy', { kind: 'secondary', sm: true, icon: 'copy' }) +
+    (m.costed ? button('Copy with cost', 'xp:copycost', { kind: 'secondary', sm: true, icon: 'copy' }) : '') + button('CSV', 'xp:csv', { kind: 'secondary', sm: true, icon: 'sheet' }) + button('Excel', 'xp:xlsx', { kind: 'secondary', sm: true, icon: 'sheet' }) + '</div>' +
+    (m.exportNote ? '<p class="u3-note" role="status" data-u3="exportnote">' + esc(m.exportNote) + '</p>' : ''), { id: 'export' });
+}
+
+RENDER.sheet = function (m) {
+  m = m || {};
+  var hidden = !!m.hidden;
+  var h = header('Sheet', { sub: 'Everything you added from the app', right: '<button type="button" class="u3-disc" data-u3-act="tab:search" aria-label="Search cards by name">' + icon('search') + '</button>' });
+  h += strips(m);
+  h += '<div class="u3-scroll" data-u3="sheet">';
+  if (m.unavailable) return h + card(empty('The Sheet is not on for this login', 'Ask the owner to turn the Sheet on for this account.', 'the Sheet switch on the account', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'off' }) + '</div>';
+  var view = m.view === 'coll' ? 'coll' : 'visit';
+  var visit = m.visit || { name: '', cards: [], totals: { count: 0 } }, coll = m.coll || { cards: [], totals: { count: 0 } };
+  var nv = arr(visit.cards).length, nc = arr(coll.cards).length;
+  h += '<div class="u3-seg" role="group" aria-label="Sheet view"><button type="button" data-u3-act="sview:visit" aria-pressed="' + (view === 'visit' ? 'true' : 'false') + '">This visit &middot; ' + nv + '</button><button type="button" data-u3-act="sview:coll" aria-pressed="' + (view === 'coll' ? 'true' : 'false') + '">Collection &middot; ' + nc + '</button></div>';
+  var v = view === 'coll' ? coll : visit;
+  var cards = arr(v.cards);
+  if (view === 'visit' && arr(m.lists).length > 1) h += '<div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + m.lists.map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') + '</div>';
+  if (!cards.length) {
+    h += view === 'coll'
+      ? card(empty('Your first card goes here', 'Every card you add to the sheet is kept with what you paid and what it was worth.', '', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan' } }), { id: 'empty' })
+      : card(empty('Nothing on this sheet yet', 'Scan a slab, then tap Add to Sheet and it shows up here with your offer.', '', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan' } }), { id: 'empty' });
+  } else {
+    h += sheetBlock(v, hidden, view === 'coll' ? 'Portfolio total' : 'This visit' + (v.name ? ' · ' + v.name : ''));
+    if (view === 'coll' && m.sync) h += syncCard(m); // under the total, before the rows: a long collection never pushes the connection out of sight
+    h += '<section class="u3-card" style="padding:2px 12px" data-u3="sheet-list">' + cards.map(function (c) { return sheetRow(c, hidden, view === 'coll', m.titles); }).join('') + '</section>';
+  }
+  if (m.sync) {
+    if (view === 'coll') { if (!cards.length) h += syncCard(m); }
+    else {
+      var s = m.sync, tone = !s.setUp || !s.linked ? 'off' : s.tone;
+      var look = SYNC_LOOK[SYNC_LOOK[tone] ? tone : 'off'];
+      h += '<button type="button" class="u3-strip u3-card u3-syncline" data-u3-act="sview:coll" data-u3="syncline" data-sync="' + esc(tone) + '">' + icon('cloud', 16) + '<span>Google Sheet &middot; <b>' + esc(!s.setUp ? 'Not connected' : !s.linked ? 'Not linked yet' : s.tone === 'good' && s.lastWords ? s.lastWords : look[2]) + '</b></span>' + icon('chevron', 16) + '</button>';
+    }
+  }
+  if (view === 'visit') h += exportCard(m);
+  return h + '</div>';
+};
+
+// ── Card detail ────────────────────────────────────────────────────────────
+//   m = { src: 'sheet' | 'search', backTab, kind: 'slab' | 'raw', title, set, number, grader, grade, cert, imageUrl, hidden, offline, notices, range: '1M'|'3M'|'6M'|'1Y',
+//         head: { label, text ('$1,091'), pct, of } | null, facts: [{ label, value, sub }], sales: [{ date, price, cents, days, avg, out }] | null, salesState: 'ok'|'pending'|'none', salesSrc, clvCents,
+//         variants: [{ label, marketCents, payCents, buying }], note, tx: [{ at, kind, cents }], editor: { key, costText } | null, editNote: { text, bad } | null, shareText }
+var RANGES = [['1M', 30, 'month'], ['3M', 91, '3 months'], ['6M', 183, '6 months'], ['1Y', 366, 'year']];
+/** The sales inside a range, newest first (a sale with no date is left out of every range and counted apart). { rows, undated }. */
+function salesInRange(sales, key) {
+  var r = RANGES.filter(function (x) { return x[0] === key; })[0] || RANGES[2];
+  var rows = arr(sales).filter(function (s) { return isNum(s.days) && s.days >= 0 && s.days <= r[1]; });
+  return { rows: rows, undated: arr(sales).filter(function (s) { return !isNum(s.days) || s.days < 0; }).length, label: r[2] };
+}
+/** The trend of the sales in range (oldest left, x by day when every sale has one), skipping a sale left out of the average. */
+function trendOf(rows, clvCents) {
+  var use = arr(rows).filter(function (s) { return !s.out && isNum(s.cents); }).slice().reverse();
+  if (use.length < 2) return { line: [], clvY: null };
+  var vals = use.map(function (s) { return s.cents; }).concat(isNum(clvCents) && clvCents > 0 ? [clvCents] : []);
+  var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+  var pad = (hi - lo) * 0.12 || hi * 0.05 || 1;
+  lo -= pad; hi += pad;
+  var yOf = function (c) { return Math.round((1 - (c - lo) / (hi - lo)) * 1000) / 1000; };
+  var maxD = Math.max.apply(null, use.map(function (s) { return s.days; })), minD = Math.min.apply(null, use.map(function (s) { return s.days; }));
+  var byDay = use.every(function (s) { return isNum(s.days); }) && maxD > minD;
+  var line = use.map(function (s, i) { return { x: Math.round((byDay ? (maxD - s.days) / (maxD - minD) : i / (use.length - 1)) * 1000) / 1000, y: yOf(s.cents) }; });
+  return { line: line, clvY: isNum(clvCents) && clvCents > 0 ? yOf(clvCents) : null };
+}
+function trendWords(rows) {
+  var use = arr(rows).filter(function (s) { return !s.out && isNum(s.cents); });
+  if (use.length < 2) return '';
+  var newest = use[0].cents, oldest = use[use.length - 1].cents;
+  var p = oldest > 0 ? Math.round((newest - oldest) / oldest * 100) : 0;
+  return p === 0 ? 'flat' : (p > 0 ? 'up ' : 'down ') + Math.abs(p) + ' percent';
+}
+function shareTextOf(m) {
+  m = m || {};
+  var bits = [];
+  var nm = [m.title, m.number].filter(Boolean).join(' ');
+  if (nm) bits.push(nm);
+  if (m.set) bits.push(m.set);
+  if (m.grader && m.grade) bits.push(String(m.grader).toUpperCase() + ' ' + m.grade);
+  if (m.cert) bits.push('cert ' + m.cert);
+  if (m.head && m.head.text) bits.push(m.head.label + ' ' + m.head.text + (!m.hidden && m.head.pct ? ' (' + m.head.pct + (m.head.market ? ' of ' + m.head.market + ' market value' : '') + ')' : ''));
+  return bits.join(' · ');
+}
+function rawThumb(url) { return '<div class="u3-thumb u3-rthumb">' + (url ? '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>'; }
+function salesRangeCard(m) {
+  var key = RANGES.some(function (x) { return x[0] === m.range; }) ? m.range : '6M';
+  var head = '<h2>' + icon('sales', 16) + 'Recent sales</h2>';
+  var chips = '<div class="u3-ranges" role="group" aria-label="Range">' + RANGES.map(function (x) { return '<button type="button" data-u3-act="range:' + x[0] + '" aria-pressed="' + (x[0] === key ? 'true' : 'false') + '">' + x[0] + '</button>'; }).join('') + '</div>';
+  if (m.salesState === 'pending') return card(head + '<div class="u3-empty" data-inline="1">' + empty('', 'The sales are still arriving.', '', { bare: true }) + '</div>' + skeleton(2), { id: 'sales' }).replace('class="u3-card"', 'class="u3-card u3-sales"');
+  if (m.salesState === 'none' || !arr(m.sales).length) return card(head + empty('No sales to show yet', m.salesText || 'No verified sales came back for this card.', m.salesSrc || 'Card Ladder recent sales', { icon: 'sales' }).replace('class="u3-empty"', 'class="u3-empty" data-inline="1"'), { id: 'sales' }).replace('class="u3-card"', 'class="u3-card u3-sales"');
+  var r = salesInRange(m.sales, key);
+  var t = trendOf(r.rows, m.clvCents);
+  var summary = r.rows.length ? r.rows.length + (r.rows.length === 1 ? ' sale' : ' sales') + ' in the last ' + r.label + (trendWords(r.rows) ? ', ' + trendWords(r.rows) : '') : 'No sales in the last ' + r.label + '. Try a longer range.';
+  var inner = head + chips + '<div class="u3-note" data-u3="salesummary">' + esc(summary) + (r.undated ? ' ' + r.undated + ' with no date are not counted.' : '') + '</div>' +
+    spark(t.line, { clvY: t.clvY, label: 'Trend of ' + r.rows.length + ' sales in the last ' + r.label + (trendWords(r.rows) ? ', ' + trendWords(r.rows) : ''), empty: r.rows.length ? 'Too few sales to draw a trend' : '', src: '' }) +
+    r.rows.map(function (s) {
+      var tag = s.out ? chip('Left out', { tone: 'warn' }) : s.avg ? chip('In average', { tone: 'pos' }) : chip('Older', { kind: 'quiet' });
+      return '<div class="u3-sale" data-u3-sale="' + (s.out ? 'out' : s.avg ? 'in' : 'older') + '"><span class="d">' + esc(s.date || 'No date') + '</span><span>' + tag + '</span><span class="p u3-num">' + esc(s.price) + '</span></div>';
+    }).join('');
+  return card(inner, { id: 'sales' }).replace('class="u3-card"', 'class="u3-card u3-sales"');
+}
+function historyCard(m) {
+  return card('<h2>' + icon('clock', 16) + 'Price history</h2>' + empty('No price history yet', m.kind === 'raw' ? 'This app does not keep a long price history for raw cards.' : 'This app does not fetch a long price history for a card yet.', m.kind === 'raw' ? 'TCGplayer price history by product' : 'Card Ladder price history by cert', { icon: 'clock' }).replace('class="u3-empty"', 'class="u3-empty" data-inline="1"'), { id: 'history' });
+}
+function populationCard(m) {
+  if (m.kind === 'raw') return '';
+  return card('<h2>' + icon('box', 16) + 'Population</h2>' + empty('No population count yet', 'How many copies exist at each grade is not in this app yet.', 'the grader population report by cert (PSA, CGC)', { icon: 'box' }).replace('class="u3-empty"', 'class="u3-empty" data-inline="1"'), { id: 'population' });
+}
+RENDER['card-detail'] = function (m) {
+  m = m || {};
+  var hidden = !!m.hidden;
+  var h = header(m.kind === 'raw' ? 'Raw card' : 'Card', { back: 'detail-back', sub: m.src === 'sheet' ? 'From your Sheet' : m.src === 'search' ? 'From Search' : '', right: m.title ? '<button type="button" class="u3-disc" data-u3-act="share" aria-label="Share this card">' + icon('share') + '</button>' : '' });
+  h += strips(m);
+  h += '<div class="u3-scroll" data-u3="card-detail" data-src="' + esc(m.src || '') + '">';
+  if (!m.title && !m.cert) return h + card(empty('That card is not here any more', 'It may have been taken off the sheet.', '', { icon: 'info', button: { text: 'Back', act: 'detail-back', kind: 'secondary' } }), { id: 'gone' }) + '</div>';
+  var gradeNum = m.grade ? String(m.grade) : '';
+  h += '<section class="u3-card u3-idc" data-u3="identity">' + (m.kind === 'raw' ? rawThumb(m.imageUrl) : thumbHtml(m.imageUrl, m.grader)) + '<div class="t"><b>' + esc(m.title || (m.grader ? String(m.grader).toUpperCase() + ' ' : '') + 'cert ' + m.cert) + (m.number ? ' ' + esc(m.number) : '') + '</b>' +
+    (m.set ? '<small>' + esc(m.set) + '</small>' : '') + '<div class="u3-meta">' + (gradeNum ? gradeChip(m.grader, gradeNum, '') : m.grader ? chip(String(m.grader).toUpperCase(), { kind: 'quiet' }) : '') + (m.kind === 'raw' ? chip('Raw', { kind: 'quiet' }) : '') + (m.cert ? '<span class="u3-cert" style="margin:0">cert ' + esc(m.cert) + '</span>' : '') + '</div></div></section>';
+  var hd = m.head;
+  if (hd) {
+    var text = hd.text || '';
+    h += '<section class="u3-block" data-u3="offer"><div class="u3-eyebrow">' + esc(hd.label || 'Offer') + '</div><div class="u3-hero">' + (moneyParts(text) ? heroNumber(text, { size: 'md' }) : '<div class="u3-peekrow" style="padding:6px 0 4px">' + (/^Not buying/.test(text) ? pill(text, 'neg', 'close') : pill(text, 'warn', 'info')) + '</div>') +
+      (!hidden && (hd.pct || hd.market) ? '<div class="u3-pctcol">' + (hd.pct ? '<div class="u3-pct u3-num" data-u3-pct="1" style="font-size:26px">' + esc(hd.pct) + '</div>' : '') + (hd.market ? '<div class="u3-of">of ' + esc(hd.market) + ' market value</div>' : '') + '</div>' : '') + '</div></section>';
+  }
+  if (!hidden && arr(m.facts).length) h += '<div class="u3-stats u3-facts" data-u3="facts" style="grid-template-columns:repeat(' + Math.min(3, m.facts.length) + ',1fr)">' + m.facts.slice(0, 3).map(function (f) { return '<div><div class="l">' + esc(f.label) + '</div><div class="v">' + esc(f.value || 'None') + '</div><div class="d">' + esc(f.sub || '') + '</div></div>'; }).join('') + '</div>';
+  if (arr(m.variants).length) {
+    h += card('<h2>' + icon('box', 16) + 'Versions</h2>' + m.variants.map(function (v) {
+      var pc = v.buying && !hidden ? pctOf(v.payCents, v.marketCents) : '';
+      return '<div class="u3-sale u3-ver" data-u3-ver="' + (v.buying ? 'pay' : 'no') + '"><span class="d" style="color:var(--u3-c-text)">' + esc(v.label) + '</span><span class="d">' + (v.marketCents && !hidden ? 'market ' + esc(usd(v.marketCents)) : '') + (pc ? ' &middot; ' + esc(pc) : '') + '</span><span class="p u3-num"' + (v.buying ? '' : ' style="color:var(--u3-c-neg);font-size:13.5px"') + '>' + (v.buying ? esc(usd(v.payCents)) : 'Not buying') + '</span></div>';
+    }).join('') + (m.note ? '<div class="u3-note" style="margin-top:6px" data-u3="pricenote">' + esc(m.note) + '</div>' : ''), { id: 'versions' });
+  }
+  var editorH = '';
+  if (m.editor) {
+    editorH = card('<h2>' + icon('sheet', 16) + 'Price paid</h2><form class="u3-fields" data-u3-sform="cost" data-key="' + esc(m.editor.key) + '">' + fieldHtml('Price paid ($)', 'cost', { mode: 'decimal', ph: 'Like 1250.50' }) +
+      '<div class="u3-acts"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1" data-grow="1">Save price</button>' + button('Clear', 'cost-clear', { kind: 'secondary', sm: true, data: { key: m.editor.key } }) + '</div></form>' +
+      (m.editNote && m.editNote.text ? '<p class="u3-note" role="status" data-u3="editnote"' + (m.editNote.bad ? ' data-bad="1"' : '') + '>' + esc(m.editNote.text) + '</p>' : '') + (m.editor.lot ? '<p class="u3-note">This card is part of a lot. Typing a price re-splits the rest of the lot.</p>' : ''), { id: 'editor' });
+  }
+  if (m.kind !== 'raw' || m.salesState) h += salesRangeCard(m);
+  h += historyCard(m) + populationCard(m);
+  if (arr(m.tx).length) h += card('<h2>' + icon('clock', 16) + 'On the Sheet</h2>' + m.tx.map(function (t) {
+    return '<div class="u3-sale" data-u3-tx="' + esc(t.kind) + '"><span class="d">' + esc(dayText(t.at)) + '</span><span class="d" style="color:var(--u3-c-text)">' + esc(t.kind === 'added' ? 'Added to ' + (m.listName || 'a sheet') : t.kind === 'paid' ? 'Price paid' : 'Price cleared') + '</span><span class="p u3-num">' + (t.kind === 'paid' ? esc(usd(t.cents)) : '') + '</span></div>';
+  }).join(''), { id: 'tx' });
+  h += editorH;
+  h += '<div class="u3-acts" style="margin-top:4px">' + button('Share', 'share', { kind: 'secondary', icon: 'share', grow: true }) + '</div>';
+  return h + '</div>';
+};
+
+// ── Search by name ─────────────────────────────────────────────────────────
+//   m = { q, state: 'idle' | 'loading' | 'failed' | 'results' | 'none', prices, pricesState, cards: [{ id, name, num, setName, year, imageUrl, offer: { status: 'pay' | 'pick' | 'not' | 'hidden', payCents, upToCents, marketCents, printing } }],
+//         more, total, sets: [{ id, name, n }], years: [{ year, n }], setId, year, asOf, hidden, offline, notices, backTab }
+function searchRow(c, m) {
+  var o = c.offer || {};
+  var hidden = !!m.hidden;
+  var right = '';
+  if (o.status === 'pay') right = '<div class="u3-val"><div class="v u3-num">' + esc(usd(o.payCents)) + '</div>' + (!hidden && o.marketCents ? '<div class="p">' + esc(pctOf(o.payCents, o.marketCents)) + ' of ' + esc(usd(o.marketCents)) + ' market</div>' : '') + '</div>';
+  else if (o.status === 'pick') right = '<div class="u3-val"><div class="v u3-num">' + esc('Up to ' + usd(o.upToCents)) + '</div><div class="p">pick a version</div></div>';
+  else if (o.status === 'not') right = '<div class="u3-val"><div class="v" data-tone="neg">Not buying</div></div>';
+  else if (m.prices) right = '<div class="u3-val"><div class="p">Getting prices</div></div>';
+  return '<button type="button" class="u3-row u3-srow" data-u3-act="sdetail" data-id="' + esc(c.id) + '" data-u3-row="' + esc(c.id) + '" aria-label="Open ' + esc(c.name) + '">' + rawThumb(c.imageUrl) +
+    '<div><div class="u3-name">' + esc(c.name) + (c.num ? ' ' + esc(c.num) : '') + '</div><div class="u3-meta"><span>' + esc(c.setName || '') + (c.year ? ' &middot; ' + c.year : '') + '</span></div></div>' + right + '</button>';
+}
+function searchFilters(m) {
+  var gnote = '<p class="u3-note u3-gnote" data-u3="gradernote">' + icon('info', 14) + 'Grader: name search finds raw cards. Find a graded slab by its cert number on Scan.</p>';
+  if (m.state === 'idle') return gnote;
+  if (m.state !== 'results' && m.state !== 'none') return '';
+  var h = '';
+  if (arr(m.sets).length > 1 || m.setId !== null && m.setId !== undefined) h += '<div class="u3-fr" role="group" aria-label="Set"><span class="lab">Set</span><div class="u3-fs"><button type="button" class="u3-fchip" data-u3-act="fset:all" aria-pressed="' + (m.setId === null || m.setId === undefined ? 'true' : 'false') + '">All sets</button>' +
+    arr(m.sets).map(function (s) { return '<button type="button" class="u3-fchip" data-u3-act="fset:' + esc(s.id) + '" aria-pressed="' + (String(m.setId) === String(s.id) ? 'true' : 'false') + '">' + esc(s.name) + ' &middot; ' + s.n + '</button>'; }).join('') + '</div></div>';
+  if (arr(m.years).length > 1 || m.year !== null && m.year !== undefined) h += '<div class="u3-fr" role="group" aria-label="Year"><span class="lab">Year</span><div class="u3-fs"><button type="button" class="u3-fchip" data-u3-act="fyear:all" aria-pressed="' + (m.year === null || m.year === undefined ? 'true' : 'false') + '">Any year</button>' +
+    arr(m.years).map(function (y) { return '<button type="button" class="u3-fchip" data-u3-act="fyear:' + y.year + '" aria-pressed="' + (Number(m.year) === y.year ? 'true' : 'false') + '">' + y.year + '</button>'; }).join('') + '</div></div>';
+  h += gnote;
+  return h;
+}
+function searchResults(m) {
+  var st = m.state;
+  if (st === 'loading') return '<section class="u3-card" aria-busy="true" data-u3="loading"><h2>' + icon('clock', 16) + 'Loading the card list</h2>' + skeleton(3) + '</section>';
+  if (st === 'failed') return card(empty('Could not load the card list', m.offline ? 'You are offline and the list is not saved on this phone yet.' : 'The card list did not arrive. Try again in a moment.', 'the card list (singles-book.json)', { icon: 'alert', button: { text: 'Try again', act: 'search-retry', kind: 'secondary' } }), { id: 'failed' });
+  if (st === 'idle') return card(empty('Search by name', 'Type a card name, or a name and number, like Gengar 94.' + (m.asOf ? ' Card list from ' + m.asOf + '.' : ''), '', { icon: 'search' }), { id: 'idle' });
+  if (st === 'none') return card(empty('Nothing matches ' + (m.q ? '“' + m.q + '”' : ''), m.setId !== null && m.setId !== undefined || m.year !== null && m.year !== undefined ? 'Try All sets or Any year.' : 'Check the spelling or try fewer words.', '', { icon: 'search' }), { id: 'none' });
+  var h = '<p class="u3-note" data-u3="count" role="status">' + (m.total === 1 ? '1 card' : m.total + ' cards') + (m.more ? ', showing ' + arr(m.cards).length + '. Narrow it with a set or a year.' : '') + (m.prices && m.pricesState !== 'live' && m.pricesState !== undefined ? ' Getting our prices...' : '') + '</p>';
+  h += '<section class="u3-card" style="padding:2px 12px" data-u3="results">' + arr(m.cards).map(function (c) { return searchRow(c, m); }).join('') + '</section>';
+  if (m.more) h += '<div class="u3-acts">' + button('Show more', 'smore', { kind: 'secondary', grow: true }) + '</div>';
+  return h;
+}
+RENDER.search = function (m) {
+  m = m || {};
+  var h = header('Search', { back: 'tab:' + (m.backTab || 'sheet'), sub: 'Find a card by name' });
+  h += '<div data-u3-region="strips">' + strips(m) + '</div>';
+  h += '<div class="u3-scroll" data-u3="search"><form class="u3-form u3-sbar" data-u3-sform="search" role="search"><input class="u3-in" type="search" name="q" data-u3-keep="q" data-u3-q="1" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Card name, like Charizard ex 199" aria-label="Search cards by name" value="' + esc(m.q || '') + '">' +
+    '<button type="submit" class="u3-disc" aria-label="Search">' + icon('search') + '</button></form>' +
+    '<div data-u3-region="filters">' + searchFilters(m) + '</div><div class="u3-regions" data-u3-region="results">' + searchResults(m) + '</div></div>';
+  return h;
+};
+
+// ── Settings ───────────────────────────────────────────────────────────────
+//   m = { name, role, logo, offline, notices, scanModes: { mode, list } | null, sound (bool|null), rawScope: [{ id, name, on, locked }] | null, hidden, adjust (number|null), adjustText, hall,
+//         sync: { words, tone, setUp, linked } | null (owner only), version, armedOut }
+function srw(iconName, title, sub, right, act, o) {
+  o = o || {};
+  return '<button type="button" class="u3-srw"' + (o.tone ? ' data-tone="' + esc(o.tone) + '"' : '') + ' data-u3-act="' + esc(act) + '"><span class="ic">' + icon(iconName, 20) + '</span><span class="tx"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' + (right ? '<span class="rt">' + esc(right) + '</span>' : '') + (o.noChev ? '' : icon('chevron', 18)) + '</button>';
+}
+function srwToggle(iconName, on, act, title, sub) {
+  return '<button type="button" class="u3-srw u3-togrow" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-u3-act="' + esc(act) + '"><span class="ic">' + icon(iconName, 20) + '</span><span class="tx"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><i class="u3-tog"><u></u></i></button>';
+}
+function setGroup(title, inner, id) { return inner ? '<h3 class="u3-gh">' + esc(title) + '</h3><section class="u3-card u3-sgrp" data-u3="' + id + '">' + inner + '</section>' : ''; }
+RENDER.settings = function (m) {
+  m = m || {};
+  var h = header('Settings', { back: 'tab:scan' }) + strips(m) + '<div class="u3-scroll" data-u3="settings">';
+  h += '<button type="button" class="u3-card u3-prof" data-u3-act="account" data-u3="profile"><span class="u3-pen"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></span><span class="tx"><b>' + esc(m.name || 'Your account') + '</b><small>' + esc(m.role || 'Signed in') + '</small></span>' + icon('chevron', 18) + '</button>';
+  var cam = '';
+  if (m.scanModes && arr(m.scanModes.list).length) {
+    var auto = m.scanModes.mode === 'auto';
+    cam += srwToggle('scan', auto, 'scanmode:' + (auto ? 'tap' : 'auto'), 'Scan automatically', auto ? 'Point at a label and it reads itself' : 'Off: tap a label to scan it');
+  }
+  if (m.sound !== null && m.sound !== undefined) cam += srwToggle('bell', !!m.sound, 'sound', 'Sound and buzz on a read', 'Loud rooms: keep the buzz on');
+  arr(m.rawScope).forEach(function (s) { cam += srwToggle('box', !!s.on, 'rawscope:' + s.id, s.name, s.locked ? (s.on ? 'On, the only one you can scan' : 'Not bought right now') : 'Cards a photo may match'); });
+  h += setGroup('Camera', cam, 'camera');
+  var pr = srwToggle('eye-off', !!m.hidden, 'hide', 'Hide staff numbers', 'Market value and percent leave the screen');
+  if (m.adjust !== null && m.adjust !== undefined) pr += '<div class="u3-srw u3-adj" data-u3="adjust"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Offers up or down</b><small>Points of market</small></span><span class="u3-step"><button type="button" data-u3-act="adj:-0.5" aria-label="Lower every offer by half a point">' + icon('minus', 18) + '</button><b class="u3-num" data-u3="adjv">' + esc(m.adjustText || 'No change') + '</b><button type="button" data-u3-act="adj:0.5" aria-label="Raise every offer by half a point">' + icon('plus', 18) + '</button></span></div>';
+  h += setGroup('Pricing', pr, 'pricing');
+  h += setGroup('Screen', srwToggle('flash', !!m.hall, 'hall', 'Bright hall', 'Whiter text, lighter panels, bigger offer'), 'screen');
+  var more = '';
+  if (m.sync) more += srw('cloud', 'Google Sheet sync', m.sync.words, '', 'sync-open-settings', { tone: m.sync.tone });
+  more += srw(m.offline ? 'wifi-off' : 'info', 'Connection status', 'What the app is telling you right now', '', 'tab:system');
+  h += setGroup('Sheet and status', more, 'more');
+  h += setGroup('Look', srw('home', 'Use the old look', 'Switch this phone back to the previous screens', '', 'exit'), 'look');
+  var acct = srw('close', m.armedOut ? 'Tap again to sign out' : 'Sign out', m.version || '', '', 'signout', { tone: 'neg', noChev: true }) + srw('trash', 'Delete account', 'Opens the account window. You confirm with your password there.', '', 'delete', { tone: 'neg' });
+  h += setGroup('Account', acct, 'account');
+  return h + '</div>';
+};
+
+// ── System states ──────────────────────────────────────────────────────────
+//   m = { offline, notices: [{ id, tone, icon, text }] }: the same strips every screen shows, listed with a plain line of what to do. A state with no signal in the app
+//   (an update waiting, a permission prompt) is not listed: the app has nothing to tell it from.
+RENDER.system = function (m) {
+  m = m || {};
+  var items = [];
+  if (m.offline) items.push({ id: 'offline', icon: 'wifi-off', title: 'You are offline', text: 'The last prices stay on screen. Adds to the Sheet are kept on this phone and go up when you are back online.' });
+  arr(m.notices).forEach(function (n) { if (n && n.id) items.push({ id: n.id, icon: n.icon || 'alert', title: n.text, text: n.more || '' }); });
+  var h = header('Connection', { back: 'tab:settings', sub: 'What the app is telling you' }) + '<div class="u3-scroll" data-u3="system">';
+  if (!items.length) return h + card(empty('Everything is working', 'The app is online and Triumph and the card matcher are answering.', '', { icon: 'check' }), { id: 'ok' }) + '</div>';
+  return h + items.map(function (n) { return card('<h2>' + icon(n.icon, 16) + esc(n.title) + '</h2>' + (n.text ? '<p class="u3-note" style="margin-top:6px">' + esc(n.text) + '</p>' : ''), { id: 'sys-' + n.id }); }).join('') + '</div>';
+};
+
+// ── Sign in ────────────────────────────────────────────────────────────────
+//   The sign-in form belongs to the page, not to v3: v3 mounts only for a signed-in test or owner login (the gate), so a signed-out phone shows the page's own form. This
+//   screen is what v3 shows for the one moment between a lapsed session and the page taking the screen back.
+RENDER['sign-in'] = function (m) {
+  m = m || {};
+  return header('Sign in') + strips(m) + '<div class="u3-scroll" data-u3="sign-in">' + card(empty('You are signed out', m.text || 'Sign in again to keep pricing. Your pile and your Sheet stay on this phone.', '', { icon: 'info', button: { text: 'Sign in', act: 'signin' } }), { id: 'signed-out' }) + '</div>';
+};
+
 RENDER.scan = function (m) { var p = renderScan(m || {}); return p.cam + p.sheet; };
 
 /** Every part of the v3 shell for a tab: { main (the non-scan screen), bar, tabs, scan: renderScan() } so the page sets the parts it owns (the sheet persists, so it can animate). */
 function render(tab, m, o) {
   o = o || {};
   var isScan = tab === 'scan';
-  var out = { tab: tab, tabs: tabsHtml(tab, { badge: o.badge }), main: '', bar: '', scan: null };
+  var out = { tab: tab, tabs: tabsHtml(o.active || tab, { badge: o.badge }), main: '', bar: '', scan: null };
   if (isScan) { out.scan = renderScan(m); return out; }
   out.main = screenHtml(tab, m);
   if (tab === 'pile') out.bar = pileBar(m);
@@ -18098,6 +18534,18 @@ window.Ux3 = {
   greetingText: greetingText,
   homeBar: homeBar,
   openLane: openLane,
+  usd: usd,
+  pctOf: pctOf,
+  dayText: dayText,
+  strips: strips,
+  noticeStrip: noticeStrip,
+  syncCard: syncCard,
+  sheetBlock: sheetBlock,
+  sheetRow: sheetRow,
+  salesInRange: salesInRange,
+  trendOf: trendOf,
+  shareTextOf: shareTextOf,
+  RANGES: RANGES,
 };
 })();
 /* SCANNER-CORE:END */
@@ -26738,6 +27186,8 @@ window.SinglesPrice = {
       rawCount: rawCount, trayShows: trayShows, isUp: rawIsUp,
       // UX v3: v3() is the tray as data, v3(slideId, act, val) a tap on one of its cards
       v3: function (sid, act, val) { return act === undefined ? v3Model() : v3Act(sid, act, val); },
+      // UX v3: when the card matcher is in a short load back-off (epoch ms), else null
+      backoff: function () { try { return live && live.photoBackoffUntil ? live.photoBackoffUntil() : null; } catch (e) { return null; } },
     };
   })();
 /* SINGLES-PANE-JS:END */
@@ -26836,7 +27286,7 @@ function splitCents(total, weights) {
   return out;
 }
 
-/** One saved row read back: { cert, key, grader, at, cost, mv, lotId, lotTotal, pin }. Anything else on it (an older version's `look`) is dropped. */
+/** One saved row read back: { cert, key, grader, at, cost, mv, lotId, lotTotal, pin, hist }. Anything else on it (an older version's `look`) is dropped. */
 function rowOf(raw) {
   if (!raw || typeof raw !== 'object') return null;
   var cert = String(raw.cert == null ? '' : raw.cert);
@@ -26852,7 +27302,31 @@ function rowOf(raw) {
   if (cost != null) row.cost = cost;
   if (mv) row.mv = mv;
   if (lotId) { row.lotId = lotId; row.lotTotal = lotTotal; if (raw.pin === true) row.pin = true; }
+  var hist = histOf(raw.hist);
+  if (hist.length) row.hist = hist;
   return row;
+}
+
+var MAX_HIST = 30;
+/** The price-paid history a row keeps (COLLECTION, Josh 12/8): [{ at, cost }] oldest first, cost in whole cents or null (cleared). Only present once a price was set. */
+function histOf(raw) {
+  var out = [];
+  (Array.isArray(raw) ? raw : []).forEach(function (h) {
+    if (!h || typeof h !== 'object') return;
+    var at = Number(h.at);
+    var c = h.cost == null ? null : cents(h.cost);
+    if (!isFinite(at) || at <= 0 || (h.cost != null && c == null)) return;
+    out.push({ at: at, cost: c });
+  });
+  return out.slice(-MAX_HIST);
+}
+/** Notes a price change on the row's history (nothing when it is the same price as the last note; a row with no history is "no price"). */
+function noteCost(row, cost, at) {
+  var h = row.hist || [];
+  var last = h.length ? h[h.length - 1].cost : null;
+  if (last === cost) return;
+  h.push({ at: at, cost: cost });
+  row.hist = h.slice(-MAX_HIST);
 }
 
 var MAX_LOCKED_SEEN = 3000;
@@ -26897,11 +27371,14 @@ function parseState(raw) {
 function createSheetBook(opts) {
   var storage = opts && opts.storage ? opts.storage : null;
   var now = opts && typeof opts.now === 'function' ? opts.now : function () { return Date.now(); };
+  var onSave = opts && typeof opts.onSave === 'function' ? opts.onSave : null;
   var seq = 0;
   var state = emptyState();
   try { state = parseState(storage ? storage.getItem(SHEETS_KEY) : null); } catch (e) { state = emptyState(); }
 
   function save() {
+    // the collection's sync (scanner/sheetSync.js) hears every change here; its own faults never stop a save
+    if (onSave) { try { onSave(); } catch (e) { /* the sync is optional */ } }
     if (!storage) return false;
     try { storage.setItem(SHEETS_KEY, JSON.stringify(state)); return true; } catch (e) { return false; }
   }
@@ -26937,7 +27414,7 @@ function createSheetBook(opts) {
     rows.forEach(function (r) { if (r.pin && r.cost != null) pinned += r.cost; });
     var free = rows.filter(function (r) { return !r.pin; });
     var parts = splitCents(Math.max(0, total - pinned), free.map(function (r) { return r.mv; }));
-    free.forEach(function (r, i) { if (parts[i] == null) delete r.cost; else r.cost = parts[i]; });
+    free.forEach(function (r, i) { if (parts[i] == null) delete r.cost; else r.cost = parts[i]; noteCost(r, parts[i] == null ? null : parts[i], now()); });
   }
   function lotStats(rows, total, lotId) {
     var priced = rows.filter(function (r) { return r.mv; });
@@ -27001,6 +27478,7 @@ function createSheetBook(opts) {
       var there = whereIs(key);
       if (there) return { ok: false, dup: there.sheet, row: there.row };
       var row = rowOf({ cert: cert, grader: parsed.grader || null, at: now(), cost: extra && extra.cost, mv: extra && extra.mv });
+      if (row.cost != null) noteCost(row, row.cost, row.at || now());
       s.rows.push(row);
       s.dirty = true;
       save();
@@ -27063,10 +27541,12 @@ function createSheetBook(opts) {
       if (!row || (costCents != null && c == null)) return false;
       if (row.lotId && c != null) {
         row.cost = c; row.pin = true;
+        noteCost(row, c, now());
         resplit(s, row.lotId);
       } else if (row.lotId) {
         delete row.cost; delete row.lotId; delete row.lotTotal; delete row.pin; // out of the lot; the others stay as they are
-      } else if (c != null) row.cost = c; else delete row.cost;
+        noteCost(row, null, now());
+      } else if (c != null) { row.cost = c; noteCost(row, c, now()); } else { delete row.cost; noteCost(row, null, now()); }
       if (s.exportedAt != null) s.dirty = true;
       save();
       return true;
@@ -27384,6 +27864,468 @@ window.SheetFiles = {
   xlsxBytes: xlsxBytes,
 };
 })();
+
+(function () {
+'use strict';
+// The Sheet as a COLLECTION (Josh, 12/8): every card ever added to a sheet on this phone, with what was paid per card, the market per card and
+// the transactions under it (newest first), plus the rows the one-way sync to the owner's own Google Sheet writes.
+//
+// Pure, like every scanner/ sibling (embedded whole into the page as window.SheetCollection by rates-portal/build-portal.js): the sheets come
+// in as SheetBook's state (scanner/sheetBook.js), nothing is read or written here. Tested in scanner/sheetCollection.test.js.
+//
+// What a card is: one row of a sheet. Its ROW ID is fixed for life: "IOP-" and the cert's zero-stripped key (a cert can be on only one sheet
+// on a phone, so the id never collides, and a cert that is taken off and put back later is the SAME row in the Google Sheet).
+// Its transactions: "Added to <sheet>" at the time it went on, then every price paid / cleared, from the history SheetBook keeps on the row.
+//
+// What goes to the Google Sheet (one tab, SYNC_COLUMNS below, matched by their header words, so the owner may move them or put their own
+// columns anywhere): ONE row per card, appended the first time and updated in place after that. A card taken off a sheet is NOT deleted
+// there: its Status becomes "Removed". Nothing in this file ever asks for a delete.
+'use strict';
+
+var SYNC_COLUMNS = ['Row ID', 'Cert', 'Grader', 'List', 'Market ($)', 'Paid ($)', 'Status', 'Added', 'Updated'];
+var COL_STATUS = 6;
+var COL_UPDATED = 8;
+var RID_PREFIX = 'IOP-';
+var ON_SHEET = 'On sheet';
+var REMOVED = 'Removed';
+var CHUNK = 40; // rows in one call to the sheet
+
+/** The row id of a cert (its zero-stripped key). */
+function ridOf(key) { return RID_PREFIX + String(key); }
+function isRid(s) { return typeof s === 'string' && /^IOP-\d{1,20}$/.test(s); }
+
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+/** "2026-12-08 15:42" in the phone's own clock (what the owner reads in the Google Sheet). */
+function stamp(ms) {
+  var d = new Date(ms);
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+
+/** Every card on every sheet: [{ rid, key, cert, grader, sheetId, sheetName, mvCents, costCents, lotId, at, last, tx }].
+    tx is newest first: { at, kind: 'paid' | 'cleared' | 'added', cents? }. */
+function cardsOf(state) {
+  var out = [];
+  ((state && state.sheets) || []).forEach(function (s) {
+    (s.rows || []).forEach(function (r) {
+      var chrono = [{ at: r.at || 0, kind: 'added' }];
+      (r.hist || []).forEach(function (h) { chrono.push({ at: h.at, kind: h.cost == null ? 'cleared' : 'paid', cents: h.cost == null ? undefined : h.cost }); });
+      var tx = chrono.map(function (t, i) { return { t: t, i: i }; })
+        .sort(function (a, b) { return a.t.at - b.t.at || a.i - b.i; })
+        .map(function (x) { return x.t; })
+        .reverse();
+      var last = 0;
+      tx.forEach(function (t) { if (t.at > last) last = t.at; });
+      out.push({
+        rid: ridOf(r.key), key: r.key, cert: r.cert, grader: r.grader || null,
+        sheetId: s.id, sheetName: s.name,
+        mvCents: r.mv ? r.mv : null, costCents: r.cost == null ? null : r.cost,
+        lotId: r.lotId || null, at: r.at || 0, last: last, tx: tx,
+      });
+    });
+  });
+  return out;
+}
+
+/** The collection screen's data: every card, most recently touched first, and the totals.
+    totals: { count, costed (cards with a price paid), costCents (paid, all), marketCents (market, all cards that have one),
+              bothCostCents / bothMarketCents (the cards that have BOTH, so the percentage compares like with like), pct (or null) }. */
+function groupCollection(state) {
+  var cards = cardsOf(state).sort(function (a, b) { return b.last - a.last || (a.cert < b.cert ? -1 : a.cert > b.cert ? 1 : 0); });
+  var t = { count: cards.length, costed: 0, costCents: 0, marketCents: 0, bothCostCents: 0, bothMarketCents: 0, pct: null };
+  cards.forEach(function (c) {
+    if (c.costCents != null) { t.costed++; t.costCents += c.costCents; }
+    if (c.mvCents != null) t.marketCents += c.mvCents;
+    if (c.costCents != null && c.mvCents != null) { t.bothCostCents += c.costCents; t.bothMarketCents += c.mvCents; }
+  });
+  if (t.bothMarketCents > 0) t.pct = (t.bothCostCents / t.bothMarketCents) * 100;
+  return { cards: cards, totals: t };
+}
+
+/** One card as the cells of its Google Sheet row (SYNC_COLUMNS order). Money is in dollars (a number), '' when not set. */
+function cellsOf(card, status, updatedMs) {
+  return [
+    card.rid, String(card.cert), card.grader ? String(card.grader).toUpperCase() : '', String(card.sheetName || ''),
+    card.mvCents == null ? '' : card.mvCents / 100, card.costCents == null ? '' : card.costCents / 100,
+    status || ON_SHEET, stamp(card.at), stamp(updatedMs),
+  ];
+}
+/** What a row says apart from when it was last written: two cells lists with the same fingerprint need no write. */
+function fingerprint(cells) { return JSON.stringify(cells.slice(0, COL_UPDATED)); }
+
+/**
+ * What the Google Sheet needs next, given what it was last told. `index` is { rid: { fp, cells, removed? } } (what was planned before; {} the
+ * first time, which plans every card), `state` is SheetBook's state. -> { ops, index } where ops = [{ rid, cells, at }] (oldest card first, so the
+ * Google Sheet's rows are in the order the cards went on; Removed ones last) and index is the new one. Neither argument is changed.
+ * A card gone from every sheet becomes a Removed op (its last known cells, Status changed): never a delete.
+ */
+function planOps(index, state, nowMs) {
+  var prev = index || {};
+  var next = {};
+  var cards = cardsOf(state).sort(function (a, b) { return a.at - b.at || (a.rid < b.rid ? -1 : a.rid > b.rid ? 1 : 0); });
+  var ops = [];
+  var seen = {};
+  cards.forEach(function (c) {
+    seen[c.rid] = true;
+    var cells = cellsOf(c, ON_SHEET, nowMs);
+    var fp = fingerprint(cells);
+    var old = prev[c.rid];
+    if (old && !old.removed && old.fp === fp) { next[c.rid] = old; return; }
+    next[c.rid] = { fp: fp, cells: cells };
+    ops.push({ rid: c.rid, cells: cells, at: nowMs });
+  });
+  Object.keys(prev).forEach(function (rid) {
+    var old = prev[rid];
+    if (seen[rid]) return;
+    if (old.removed) { next[rid] = old; return; }
+    var cells = old.cells.slice();
+    cells[COL_STATUS] = REMOVED;
+    cells[COL_UPDATED] = stamp(nowMs);
+    next[rid] = { fp: fingerprint(cells), cells: cells, removed: true };
+    ops.push({ rid: rid, cells: cells, at: nowMs });
+  });
+  return { ops: ops, index: next };
+}
+
+/** Puts new ops in a queue: an op for a row already waiting REPLACES it in place (the newest word on a row wins; the order of first arrival is kept).
+    -> a new queue. */
+function enqueue(queue, ops) {
+  var q = (queue || []).slice();
+  var at = {};
+  q.forEach(function (o, i) { at[o.rid] = i; });
+  (ops || []).forEach(function (o) {
+    if (at[o.rid] != null) q[at[o.rid]] = o;
+    else { at[o.rid] = q.length; q.push(o); }
+  });
+  return q;
+}
+
+/** Takes the ops that were just written off the queue. An op that was replaced by a newer one while it was on its way stays. -> a new queue. */
+function settle(queue, sent) {
+  var done = {};
+  (sent || []).forEach(function (o) { done[o.rid] = o; });
+  return (queue || []).filter(function (o) { return done[o.rid] !== o; });
+}
+
+/** The Google Sheet link or id a person pasted -> { id } | { error: 'empty' | 'not-sheet' }. Only a docs.google.com spreadsheet address or a bare id. */
+function parseSheetRef(text) {
+  var t = String(text == null ? '' : text).trim();
+  if (!t) return { error: 'empty' };
+  var m = /^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{25,80})(?:[\/?#].*)?$/.exec(t);
+  if (m) return { id: m[1] };
+  if (/^[A-Za-z0-9_-]{25,80}$/.test(t)) return { id: t };
+  return { error: 'not-sheet' };
+}
+
+/** The Web app address a person pasted -> the clean address, or null. Only Google's own script address, ending /exec. */
+function parseScriptUrl(text) {
+  var t = String(text == null ? '' : text).trim();
+  var m = /^(https:\/\/script\.google\.com\/(?:a\/macros\/[A-Za-z0-9.-]{1,80}\/|macros\/)s\/[A-Za-z0-9_-]{20,200}\/exec)(?:[?#].*)?$/.exec(t);
+  return m ? m[1] : null;
+}
+
+/** A connection key as typed (stray spaces and line breaks off) -> the key, or null when it can't be one. */
+function parseKey(text) {
+  var t = String(text == null ? '' : text).replace(/\s+/g, '');
+  return /^[A-Za-z0-9_-]{24,128}$/.test(t) ? t : null;
+}
+
+window.SheetCollection = {
+  SYNC_COLUMNS: SYNC_COLUMNS,
+  COL_STATUS: COL_STATUS,
+  COL_UPDATED: COL_UPDATED,
+  RID_PREFIX: RID_PREFIX,
+  ON_SHEET: ON_SHEET,
+  REMOVED: REMOVED,
+  CHUNK: CHUNK,
+  ridOf: ridOf,
+  isRid: isRid,
+  stamp: stamp,
+  cardsOf: cardsOf,
+  groupCollection: groupCollection,
+  cellsOf: cellsOf,
+  fingerprint: fingerprint,
+  planOps: planOps,
+  enqueue: enqueue,
+  settle: settle,
+  parseSheetRef: parseSheetRef,
+  parseScriptUrl: parseScriptUrl,
+  parseKey: parseKey,
+};
+})();
+
+(function () {
+'use strict';
+// The Sheet's one-way sync to the OWNER'S OWN Google Sheet (Josh, 12/8). The app is the source of truth: every card on every sheet becomes one row
+// in a tab of a Google Sheet the owner owns (appended the first time, updated in place after that, keyed by a stable row id). Nothing is ever
+// deleted from the Google Sheet and nothing the owner added there (other columns, other rows, other tabs) is touched: a card taken off a sheet
+// becomes Status "Removed". Edits made in the Google Sheet do not come back (see docs/sheet-sync.md for the plan and its risks).
+//
+// How it reaches Google: the owner's own Apps Script web app (collection-sync/Code.gs), the same road the bot's comp sheets already take
+// (google-sheets-script.gs). It runs as the owner, so it can only ever touch what the owner's account owns; it keeps ONE sheet id and only
+// ever writes there. The page holds the script's address and its connection key on THIS phone only (localStorage, owner only), never in a file.
+//
+// Pure, like every scanner/ sibling (embedded whole as window.SheetSync): the storage, the clock, the timers and fetch come in. Nothing is lost
+// offline: every change is a queued op (saved with the rest), sent in order, retried with a growing wait until the sheet answers. Tested in
+// scanner/sheetSync.test.js against the real Apps Script code (collection-sync/Code.gs) over a fake Google.
+'use strict';
+
+var SYNC_KEY = 'iopSheetSync';
+var DEBOUNCE_MS = 1500;       // after the last change: plan and send
+var TIMEOUT_MS = 25000;       // one call to the script (Google can be slow to wake it)
+var BACKOFF_MS = [5000, 15000, 45000, 120000, 300000];
+var MAX_QUEUE = 5000;
+var SHEET_URL = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]{25,80}/;
+
+// what each answer from the script (or the road to it) means, in plain words, and whether trying again can help
+var ERRORS = {
+  unreachable: { retry: true, words: "Couldn't reach your Google Sheet. Your changes are saved and will go up when it's back." },
+  offline: { retry: true, words: "No connection. Your changes are saved and will go up when you're back online." },
+  busy: { retry: true, words: 'Your Google Sheet is busy. Trying again in a moment.' },
+  server: { retry: true, words: 'Google had a problem. Your changes are saved; trying again soon.' },
+  'not-script': { retry: false, words: "That address isn't the Google Sheet connection. Check the Web app address in Link Google Sheet." },
+  'bad-key': { retry: false, words: "The connection key isn't right. Check it in Link Google Sheet." },
+  'not-owner': { retry: false, words: "That sheet isn't in your own Google account, so it can't be linked. Use Create my sheet, or paste a sheet you own." },
+  blocked: { retry: false, words: "That sheet is used for something else and can't be linked. Use Create my sheet." },
+  'bad-id': { retry: false, words: "That doesn't look like a Google Sheet link." },
+  'no-sheet': { retry: false, words: "The linked Google Sheet can't be found any more (deleted or no access). Create my sheet, or link another." },
+  'bad-request': { retry: false, words: 'The sheet connection answered something unexpected. Update the Google script (steps in the guide).' },
+  'old-script': { retry: false, words: 'The Google script is out of date. Paste the new version and deploy it again (steps in the guide).' },
+};
+function errorWords(code) { return (ERRORS[code] || ERRORS.server).words; }
+function canRetry(code) { return !!(ERRORS[code] ? ERRORS[code].retry : true); }
+
+/** "3:42 PM" today, "Dec 8, 3:42 PM" another day, in the phone's own clock. */
+function timeWords(ms, nowMs) {
+  var d = new Date(ms), n = new Date(nowMs);
+  var h = d.getHours(), m = d.getMinutes();
+  var t = (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'AM' : 'PM');
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()) return t;
+  return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + d.getDate() + ', ' + t;
+}
+
+function emptyState() { return { v: 1, url: '', key: '', sheetUrl: '', linkedAt: 0, index: {}, queue: [], lastSyncedAt: 0, error: null, tries: 0 }; }
+
+function parseState(raw, C) {
+  var j = raw;
+  if (typeof raw === 'string') { try { j = JSON.parse(raw); } catch (e) { j = null; } }
+  var st = emptyState();
+  if (!j || typeof j !== 'object') return st;
+  if (C.parseScriptUrl(j.url)) st.url = C.parseScriptUrl(j.url);
+  if (C.parseKey(j.key)) st.key = C.parseKey(j.key);
+  if (st.url && st.key && typeof j.sheetUrl === 'string' && SHEET_URL.test(j.sheetUrl)) st.sheetUrl = j.sheetUrl.slice(0, 300);
+  if (st.sheetUrl) {
+    st.linkedAt = Number(j.linkedAt) > 0 ? Number(j.linkedAt) : 0;
+    st.lastSyncedAt = Number(j.lastSyncedAt) > 0 ? Number(j.lastSyncedAt) : 0;
+    if (j.index && typeof j.index === 'object') {
+      Object.keys(j.index).forEach(function (rid) {
+        var e = j.index[rid];
+        if (C.isRid(rid) && e && typeof e.fp === 'string' && Array.isArray(e.cells) && e.cells.length === C.SYNC_COLUMNS.length) st.index[rid] = e.removed ? { fp: e.fp, cells: e.cells, removed: true } : { fp: e.fp, cells: e.cells };
+      });
+    }
+    (Array.isArray(j.queue) ? j.queue : []).forEach(function (o) {
+      if (o && C.isRid(o.rid) && Array.isArray(o.cells) && o.cells.length === C.SYNC_COLUMNS.length && Number(o.at) > 0) st.queue.push({ rid: o.rid, cells: o.cells, at: Number(o.at) });
+    });
+    st.queue = st.queue.slice(0, MAX_QUEUE);
+    if (j.error && typeof j.error === 'string' && ERRORS[j.error]) st.error = j.error;
+  }
+  return st;
+}
+
+/**
+ * createSheetSync({ collection (window.SheetCollection), storage, send (the page's fetch), now, setTimeout, clearTimeout, book (-> SheetBook's state), online (-> bool), changed (the screen redraws) })
+ * -> the sync. Nothing is sent until a Google Sheet is linked.
+ */
+function createSheetSync(o) {
+  var C = o.collection;
+  var storage = o.storage || null;
+  var doSend = o.send;
+  var now = typeof o.now === 'function' ? o.now : function () { return Date.now(); };
+  var setT = o.setTimeout || setTimeout, clearT = o.clearTimeout || clearTimeout;
+  var bookState = typeof o.book === 'function' ? o.book : function () { return { sheets: [] }; };
+  var isOnline = typeof o.online === 'function' ? o.online : function () { return true; };
+  var tell = typeof o.changed === 'function' ? o.changed : function () {};
+  var st;
+  try { st = parseState(storage ? storage.getItem(SYNC_KEY) : null, C); } catch (e) { st = emptyState(); }
+  var busy = false, timer = null, retryTimer = null, working = null;
+
+  function save() {
+    if (!storage) return;
+    try {
+      if (!st.url && !st.key) storage.removeItem(SYNC_KEY); else storage.setItem(SYNC_KEY, JSON.stringify(st));
+    } catch (e) { /* a full phone: the queue lives on in memory this visit */ }
+  }
+  function setUp() { return !!(st.url && st.key); }
+  function linked() { return setUp() && !!st.sheetUrl; }
+  function fail(code) { st.error = code; save(); tell(); return code; }
+
+  /** One call to the script. -> Promise of the script's answer { ok, ... } (a failure is { ok: false, code }). Never rejects. */
+  function call(body) {
+    if (!isOnline()) return Promise.resolve({ ok: false, code: 'offline' });
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var to = ctl ? setT(function () { try { ctl.abort(); } catch (e) { /* done */ } }, TIMEOUT_MS) : null;
+    var done = function (r) { if (to != null) clearT(to); return r; };
+    var req = { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ key: st.key }, body)), redirect: 'follow' };
+    if (ctl) req.signal = ctl.signal;
+    var p;
+    try { p = Promise.resolve(doSend(st.url, req)); } catch (e) { return Promise.resolve(done({ ok: false, code: 'unreachable' })); }
+    return p.then(function (res) {
+      if (!res || typeof res.text !== 'function') return done({ ok: false, code: 'unreachable' });
+      if (res.status >= 500) return done({ ok: false, code: 'server' });
+      return res.text().then(function (txt) {
+        var j = null;
+        try { j = JSON.parse(txt); } catch (e) { j = null; }
+        if (!j || typeof j !== 'object') return done({ ok: false, code: 'not-script' }); // a Google sign-in page, an error page
+        if (j.ok === true) return done(j);
+        var code = typeof j.code === 'string' && ERRORS[j.code] ? j.code : 'server';
+        return done({ ok: false, code: code });
+      });
+    }, function () { return done({ ok: false, code: 'unreachable' }); });
+  }
+
+  // ── what is waiting, and sending it ────────────────────────────────────────────────────────────
+  function plan() {
+    if (!linked()) return;
+    var r = C.planOps(st.index, bookState(), now());
+    st.index = r.index;
+    if (!r.ops.length) { save(); return; }
+    st.queue = C.enqueue(st.queue, r.ops).slice(0, MAX_QUEUE);
+    save();
+  }
+  function schedule(ms) {
+    clearT(retryTimer);
+    retryTimer = setT(function () { retryTimer = null; flush(); }, ms);
+  }
+  /** Sends everything that is waiting, a chunk at a time, in order. -> Promise (resolves when the queue is empty or a call failed). */
+  function flush() {
+    if (!linked() || busy) return working || Promise.resolve();
+    if (!st.queue.length) { if (st.error && canRetry(st.error)) { st.error = null; save(); tell(); } return Promise.resolve(); }
+    busy = true; tell();
+    clearT(retryTimer); retryTimer = null;
+    working = (function next() {
+      if (!st.queue.length) return Promise.resolve(true);
+      var chunk = st.queue.slice(0, C.CHUNK);
+      return call({ op: 'upsert', rows: chunk.map(function (op) { return { rid: op.rid, cells: op.cells }; }) }).then(function (r) {
+        if (!r.ok) { st.tries++; fail(r.code); if (canRetry(r.code)) schedule(BACKOFF_MS[Math.min(st.tries - 1, BACKOFF_MS.length - 1)]); return false; }
+        st.queue = C.settle(st.queue, chunk);
+        st.lastSyncedAt = now(); st.error = null; st.tries = 0; save(); tell();
+        return next();
+      });
+    })().then(function () { busy = false; working = null; tell(); }, function () { busy = false; working = null; fail('unreachable'); });
+    return working;
+  }
+
+  // ── what the person does ────────────────────────────────────────────────────────────────────────
+  /** The sheets changed (called from SheetBook's save): plan and send a moment after the last change. */
+  function notify() {
+    if (!linked()) return;
+    clearT(timer);
+    timer = setT(function () { timer = null; plan(); flush(); }, DEBOUNCE_MS);
+  }
+  function syncNow() {
+    clearT(timer); timer = null;
+    if (!linked()) return Promise.resolve(status());
+    st.tries = 0;
+    plan();
+    return flush().then(status);
+  }
+  /** Writes every card again (the person deleted rows in the Google Sheet by hand, or wants to be sure). Updates in place: no duplicates. */
+  function resend() {
+    if (!linked()) return Promise.resolve(status());
+    st.index = {}; st.tries = 0;
+    return syncNow();
+  }
+  /** Stores the script's address and key (the person pasted them) and asks it who it is. -> Promise of { ok, code?, linked, sheetUrl? }. */
+  function connect(urlText, keyText) {
+    var url = C.parseScriptUrl(urlText), key = C.parseKey(keyText);
+    if (!url) return Promise.resolve({ ok: false, code: 'not-script' });
+    if (!key) return Promise.resolve({ ok: false, code: 'bad-key' });
+    var before = { url: st.url, key: st.key };
+    st.url = url; st.key = key;
+    return call({ op: 'status' }).then(function (r) {
+      if (!r.ok) { st.url = before.url; st.key = before.key; return r; }
+      if (r.version == null || Number(r.version) < 1) { st.url = before.url; st.key = before.key; return { ok: false, code: 'old-script' }; }
+      if (before.url !== url) { st.sheetUrl = ''; st.index = {}; st.queue = []; st.lastSyncedAt = 0; }
+      st.error = null;
+      if (r.linked && SHEET_URL.test(String(r.sheetUrl || ''))) { st.sheetUrl = r.sheetUrl; st.linkedAt = st.linkedAt || now(); }
+      save(); tell();
+      var out = { ok: true, linked: !!st.sheetUrl, sheetUrl: st.sheetUrl };
+      if (st.sheetUrl) { plan(); flush(); }
+      return out;
+    });
+  }
+  function adopt(r) {
+    st.sheetUrl = r.sheetUrl; st.linkedAt = now(); st.index = {}; st.queue = []; st.lastSyncedAt = 0; st.error = null; st.tries = 0;
+    save(); tell();
+    plan(); flush(); // every card goes up
+    return { ok: true, sheetUrl: st.sheetUrl };
+  }
+  /** "Create my sheet": the script makes the Google Sheet in the owner's own Drive (the way that always passes the ownership rule). */
+  function createSheet(title) {
+    if (!setUp()) return Promise.resolve({ ok: false, code: 'not-script' });
+    return call({ op: 'create', title: String(title || 'IOP Collection').slice(0, 100) }).then(function (r) {
+      if (!r.ok) return r;
+      if (!SHEET_URL.test(String(r.sheetUrl || ''))) return { ok: false, code: 'bad-request' };
+      return adopt(r);
+    });
+  }
+  /** "Paste a link": the script checks the owner's account owns it (and that it is not one the bot writes to) before it is ever written. */
+  function linkSheet(text) {
+    if (!setUp()) return Promise.resolve({ ok: false, code: 'not-script' });
+    var ref = C.parseSheetRef(text);
+    if (!ref.id) return Promise.resolve({ ok: false, code: 'bad-id' });
+    return call({ op: 'link', sheet: ref.id }).then(function (r) {
+      if (!r.ok) return r;
+      if (!SHEET_URL.test(String(r.sheetUrl || ''))) return { ok: false, code: 'bad-request' };
+      return adopt(r);
+    });
+  }
+  /** Stops syncing from this phone. The Google Sheet is left exactly as it is. */
+  function unlink() {
+    var had = linked();
+    clearT(timer); clearT(retryTimer); timer = null; retryTimer = null;
+    var p = had ? call({ op: 'unlink' }) : Promise.resolve({ ok: true });
+    st = emptyState();
+    save(); tell();
+    return p.then(function () { return status(); });
+  }
+
+  /** What the screen shows. */
+  function status() {
+    var pending = st.queue.length;
+    var words, tone;
+    if (!setUp()) { words = 'Sync not set up yet'; tone = 'off'; }
+    else if (!st.sheetUrl) { words = 'Not linked to a Google Sheet yet'; tone = 'off'; }
+    else if (st.error) { words = errorWords(st.error); tone = 'bad'; }
+    else if (busy) { words = 'Syncing...'; tone = 'busy'; }
+    else if (pending) { words = pending === 1 ? '1 change waiting to sync' : pending + ' changes waiting to sync'; tone = 'wait'; }
+    else if (st.lastSyncedAt) { words = 'Last synced ' + timeWords(st.lastSyncedAt, now()); tone = 'good'; }
+    else { words = 'Not synced yet'; tone = 'wait'; }
+    return {
+      setUp: setUp(), linked: linked(), sheetUrl: st.sheetUrl || '', lastSyncedAt: st.lastSyncedAt || 0, pending: pending, busy: busy,
+      error: st.error, words: words, tone: tone,
+      lastWords: st.lastSyncedAt ? 'Last synced ' + timeWords(st.lastSyncedAt, now()) : '',
+    };
+  }
+
+  // a connection that came back, or a start-up with changes still waiting: send them
+  function start() { if (linked() && (st.queue.length || st.error)) { plan(); flush(); } else if (linked()) { notify(); } }
+
+  return { KEY: SYNC_KEY, status: status, notify: notify, syncNow: syncNow, resend: resend, connect: connect, createSheet: createSheet, linkSheet: linkSheet, unlink: unlink, start: start, online: function () { if (linked() && (st.queue.length || st.error)) { st.tries = 0; flush(); } } };
+}
+
+window.SheetSync = {
+  SYNC_KEY: SYNC_KEY,
+  DEBOUNCE_MS: DEBOUNCE_MS,
+  BACKOFF_MS: BACKOFF_MS,
+  TIMEOUT_MS: TIMEOUT_MS,
+  ERRORS: ERRORS,
+  errorWords: errorWords,
+  canRetry: canRetry,
+  timeWords: timeWords,
+  parseState: parseState,
+  createSheetSync: createSheetSync,
+};
+})();
 /* SHEET-CORE:END */
 </script>
 
@@ -27407,6 +28349,7 @@ window.SheetFiles = {
     var swipe = null, swipeEatUntil = 0, touchAt = null, renderLater = false;
     var nameMode = 'new';
     var editKey = null; // the cert whose price paid is open in the editor
+    var sync = null, offTimer = null; // the owner's Google Sheet sync (made once an owner uses the Sheet), and the "tap again to stop" window
     var toPending = null, toToastTimer = null; // "Add to sheet" from the Slabs pile: the certs the picker is open for, and its note's timer
 
     function now() { return Date.now(); }
@@ -27435,14 +28378,45 @@ window.SheetFiles = {
         'sc-sh-export-btns', 'sc-sh-export-note', 'sc-sh-export-copycost', 'sc-sh-cost',
         'sc-sh-edit', 'sc-sh-edit-form', 'sc-sh-edit-sub', 'sc-sh-edit-input', 'sc-sh-edit-note', 'sc-sh-edit-clear', 'sc-sh-edit-cancel',
         'sc-sh-to', 'sc-sh-to-cancel', 'sc-sh-to-sub', 'sc-sh-to-list', 'sc-sh-to-form', 'sc-sh-to-name', 'sc-sh-to-toast', 'sc-sh-to-toast-text',
-        'sc-sh-to-paid-wrap', 'sc-sh-to-paid-label', 'sc-sh-to-paid', 'sc-sh-to-preview'
+        'sc-sh-to-paid-wrap', 'sc-sh-to-paid-label', 'sc-sh-to-paid', 'sc-sh-to-preview',
+        'sc-sh-syncline', 'sc-sh-coll', 'sc-sh-coll-open', 'sc-sh-coll-done', 'sc-sh-coll-sub', 'sc-sh-coll-sync', 'sc-sh-coll-words', 'sc-sh-coll-now',
+        'sc-sh-coll-sheet', 'sc-sh-coll-link', 'sc-sh-coll-cards', 'sc-sh-coll-empty',
+        'sc-sh-link', 'sc-sh-link-done', 'sc-sh-link-conn', 'sc-sh-link-url', 'sc-sh-link-key', 'sc-sh-link-pick', 'sc-sh-link-create', 'sc-sh-link-paste',
+        'sc-sh-link-paste-go', 'sc-sh-link-on', 'sc-sh-link-words', 'sc-sh-link-open', 'sc-sh-link-resend', 'sc-sh-link-off', 'sc-sh-link-note'
       ].forEach(function (id) { el[id.replace(/^sc-sh-?/, '') || 'root'] = document.getElementById(id); });
       el.root = root;
       wire();
     }
     function ensureBook() {
-      if (!book) book = window.SheetBook.createSheetBook({ storage: host.storage ? host.storage() : null, now: now });
+      if (!book) {
+        book = window.SheetBook.createSheetBook({ storage: host.storage ? host.storage() : null, now: now, onSave: function () { if (sync) sync.notify(); } });
+        ensureSync();
+      }
       return book;
+    }
+
+    // ── the Google Sheet sync (OWNER only; nothing here runs, and no call is made, until the owner links a sheet) ──────────────────
+    function ownerHere() { try { return !!(host && typeof host.isOwner === 'function' && host.isOwner()); } catch (e) { return false; } }
+    /** The engine, made once for an owner on a page that has its core and the page's send. Its own saved state decides whether it does anything. */
+    function ensureSync() {
+      if (sync || !host || !book || !ownerHere() || !window.SheetSync || !window.SheetCollection || typeof host.send !== 'function') return sync;
+      try {
+        sync = window.SheetSync.createSheetSync({
+          collection: window.SheetCollection, storage: host.storage ? host.storage() : null, send: host.send, now: now,
+          setTimeout: function (f, ms) { return setTimeout(f, ms); }, clearTimeout: function (id) { clearTimeout(id); },
+          book: function () { return book.state(); }, online: function () { try { return typeof host.online === 'function' ? !!host.online() : true; } catch (e) { return true; } },
+          changed: syncChanged,
+        });
+        sync.start();
+      } catch (e) { sync = null; }
+      return sync;
+    }
+    /** After a reload with changes still waiting (a saved link exists): the owner's page picks them up without the Sheet being opened. Touches nothing when no link was ever saved. */
+    function bootSync() {
+      if (sync || !host || !allowed() || !ownerHere()) return;
+      var has = false;
+      try { has = !!(host.storage && host.storage() && host.storage().getItem('iopSheetSync')); } catch (e) { has = false; }
+      if (has) { ensureBook(); ensureSync(); }
     }
 
     function wire() {
@@ -27488,6 +28462,22 @@ window.SheetFiles = {
         if (ev && ev.preventDefault) ev.preventDefault();
         toChosen({ name: el['to-name'].value });
       });
+      // the collection and the Google Sheet link
+      on_(el['coll-open'], 'click', openColl);
+      on_(el['coll-done'], 'click', function () { closeDialog(el.coll); });
+      on_(el.coll, 'click', function (ev) { if (ev && ev.target === el.coll) closeDialog(el.coll); });
+      on_(el['coll-now'], 'click', function () { if (sync) sync.syncNow(); });
+      on_(el['coll-sheet'], 'click', function () { openSheetUrl(el['coll-sheet']); });
+      on_(el['link-open'], 'click', function () { openSheetUrl(el['link-open']); });
+      on_(el['coll-link'], 'click', openLink);
+      on_(el['link-done'], 'click', function () { closeDialog(el.link); });
+      on_(el.link, 'click', function (ev) { if (ev && ev.target === el.link) closeDialog(el.link); });
+      on_(el['link-conn'], 'submit', function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); linkConnect(); });
+      on_(el['link-create'], 'click', linkCreate);
+      on_(el['link-paste-go'], 'click', linkPaste);
+      on_(el['link-resend'], 'click', function () { if (sync) { linkNote('Sending every card again...'); sync.resend().then(function (s) { linkNote(s.words, s.tone === 'bad'); }); } });
+      on_(el['link-off'], 'click', linkOff);
+      on_(window, 'online', function () { if (sync) sync.online(); });
       on_(el.rows, 'click', rowClick);
       on_(el.rows, 'pointerdown', swipeDown);
       on_(el.rows, 'pointermove', swipeMove);
@@ -27513,7 +28503,7 @@ window.SheetFiles = {
 
     // ── on / off (the tab bar) ─────────────────────────────────────────────────────────────────────
     function allowed() { try { return !!(host && host.allowed()); } catch (e) { return false; } }
-    function changed() { try { if (host && typeof host.changed === 'function') host.changed(); } catch (e) { /* the bar redraws next time */ } }
+    function changed() { try { if (host && typeof host.changed === 'function') host.changed(); } catch (e) { /* the bar redraws next time */ } v3Ping(); }
 
     function enter() {
       if (!host || on || !allowed()) return false;
@@ -27537,11 +28527,16 @@ window.SheetFiles = {
       closeDialog(el.sheets);
       closeDialog(el.export);
       closeDialog(el.edit);
+      closeDialog(el.coll);
+      closeDialog(el.link);
       editKey = null;
       swipeReset();
       changed();
     }
-    function refresh() { if (on && !allowed()) leave(); }
+    function refresh() {
+      if (on && !allowed()) leave();
+      bootSync();
+    }
     function paneActivate() { active = true; if (on) render(); }
     // Leaving the Scanner (Settings, another tab) closes the Sheet: coming back always shows Slabs (Penguin, 11/25). Its certs are
     // already saved (SheetBook saves every change at once), so nothing is lost.
@@ -27551,14 +28546,14 @@ window.SheetFiles = {
       var f = document.activeElement;
       if (!f || f === document.body) return null;
       if (f === el.input || f === el['name-input']) return f;
-      try { if ((el.root && el.root.contains && el.root.contains(f)) || [el.sheets, el.export, el.edit].some(function (d) { return d && d.contains && d.contains(f); })) return f; } catch (e) { /* not ours */ }
+      try { if ((el.root && el.root.contains && el.root.contains(f)) || [el.sheets, el.export, el.edit, el.coll, el.link].some(function (d) { return d && d.contains && d.contains(f); })) return f; } catch (e) { /* not ours */ }
       return null;
     }
     /** Someone is in the middle of something on the Sheet: a field of it focused (typing), or one of its windows open (the sheet
      *  picker, naming or deleting a sheet, an export, whose share sheet is what sent the app away). */
     function busyHere() {
       if (focusedHere()) return true;
-      return [el.sheets, el.export, el.edit].some(function (d) { return !!(d && (d.open || (d.hasAttribute && d.hasAttribute('open')))); });
+      return [el.sheets, el.export, el.edit, el.coll, el.link].some(function (d) { return !!(d && (d.open || (d.hasAttribute && d.hasAttribute('open')))); });
     }
     /** The app (or the browser tab) came back to the front: Slabs, never the Sheet (Penguin, 11/25), unless it is mid-use (busyHere). */
     function resumed() { if (on && active && !busyHere()) leave(); }
@@ -27679,6 +28674,7 @@ window.SheetFiles = {
       }
       el.rows.innerHTML = h;
       el.empty.hidden = n > 0;
+      renderSync();
     }
     function flashRow(key) {
       if (!key || !el.rows.querySelector) return;
@@ -28165,10 +29161,224 @@ window.SheetFiles = {
       return added;
     }
 
+    // ── Collection: every card, what was paid, the market, and the transactions under it (newest first) ────────────────────
+    function timeText(ms) { return window.SheetSync ? window.SheetSync.timeWords(ms, now()) : ''; }
+    function txWords(t, sheetName) {
+      if (t.kind === 'paid') return 'Paid ' + money(t.cents);
+      if (t.kind === 'cleared') return 'Price cleared';
+      return 'Added to ' + sheetName;
+    }
+    function collTotalsText(t) {
+      if (!t.count) return '';
+      var parts = [plural(t.count, 'card', 'cards')];
+      parts.push(t.costed ? money(t.costCents) + ' paid' + (t.costed < t.count ? ' on ' + t.costed : '') : 'no prices yet');
+      if (t.marketCents) parts.push(money(t.marketCents) + ' market');
+      if (t.pct != null) parts.push(percentText(t.pct) + ' of market');
+      return parts.join(' · ');
+    }
+    function renderColl() {
+      if (!el.coll || !book || !window.SheetCollection) return;
+      var g = window.SheetCollection.groupCollection(book.state());
+      el['coll-sub'].textContent = collTotalsText(g.totals);
+      el['coll-empty'].hidden = g.cards.length > 0;
+      var h = '';
+      g.cards.forEach(function (c) {
+        var tx = c.tx.slice(0, 8).map(function (t) {
+          return '<li><span>' + escHtml(timeText(t.at)) + '</span><span>' + escHtml(txWords(t, c.sheetName)) + '</span></li>';
+        }).join('');
+        if (c.tx.length > 8) tx += '<li><span></span><span>' + (c.tx.length - 8) + ' older</span></li>';
+        var pct = c.costCents != null && c.mvCents ? ' (' + percentText((c.costCents / c.mvCents) * 100) + ' of market)' : '';
+        h += '<div class="sc-sh-coll-card" data-rid="' + escHtml(c.rid) + '">' +
+          '<div class="sc-sh-certline"><div class="sc-sh-cert">' + escHtml(c.cert) + '</div>' + graderPill(c.grader) + '</div>' +
+          '<div class="sc-sh-coll-sheet">' + escHtml(c.sheetName) + '</div>' +
+          '<div class="sc-sh-coll-nums"><span>' + (c.costCents != null ? escHtml('Paid ' + money(c.costCents) + pct) : 'No price paid') + '</span>' +
+          '<span>' + (c.mvCents ? escHtml('Market ' + money(c.mvCents)) : 'No market') + '</span></div>' +
+          '<ul class="sc-sh-coll-tx">' + tx + '</ul></div>';
+      });
+      el['coll-cards'].innerHTML = h;
+      renderSync();
+    }
+    function openColl() {
+      if (!book) return;
+      ensureSync();
+      renderColl();
+      openDialog(el.coll);
+    }
+    function syncStatus() { try { return sync ? sync.status() : null; } catch (e) { return null; } }
+    /** The head's "Last synced" line, the Collection's Google Sheet card and the link window, redrawn from the engine's status. Never throws. */
+    function renderSync() {
+      try {
+        var owner = ownerHere(), st = syncStatus();
+        var line = !!(owner && st && st.linked);
+        if (el.syncline) {
+          el.syncline.hidden = !line;
+          if (line) { el.syncline.textContent = st.words; el.syncline.className = 'sc-sh-syncline' + (st.tone === 'bad' ? ' sc-sh-bad' : st.tone === 'good' ? ' sc-sh-good' : ''); }
+        }
+        if (el['coll-sync']) {
+          el['coll-sync'].hidden = !owner;
+          if (owner) {
+            el['coll-words'].textContent = st ? st.words : 'Sync not set up yet';
+            el['coll-words'].className = 'sc-sh-sync-words' + (st && st.tone === 'bad' ? ' sc-sh-bad' : '');
+            el['coll-now'].hidden = !(st && st.linked);
+            el['coll-now'].disabled = !!(st && st.busy);
+            el['coll-sheet'].hidden = !(st && st.linked);
+            if (st && st.linked) el['coll-sheet'].setAttribute('data-url', st.sheetUrl);
+            el['coll-link'].textContent = st && st.linked ? 'Google Sheet settings' : 'Link Google Sheet';
+          }
+        }
+        renderLink();
+      } catch (e) { /* the screen catches up on the next change */ }
+    }
+    function syncChanged() { renderSync(); v3Ping(); }
+    function renderLink() {
+      if (!el.link) return;
+      var st = syncStatus();
+      var setUp = !!(st && st.setUp), linked = !!(st && st.linked);
+      el['link-conn'].hidden = setUp;
+      el['link-pick'].hidden = !(setUp && !linked);
+      el['link-on'].hidden = !linked;
+      if (linked) { el['link-words'].textContent = st.words; el['link-open'].setAttribute('data-url', st.sheetUrl); }
+    }
+    function linkNote(text, isBad) {
+      el['link-note'].textContent = text || '';
+      el['link-note'].className = 'sc-sh-link-note' + (isBad ? ' sc-sh-bad' : '');
+    }
+    function openLink() {
+      if (!ownerHere()) return; // the Google Sheet link is the owner's alone
+      ensureBook();
+      ensureSync();
+      linkNote(sync ? '' : 'Sync is not available on this page.', !sync);
+      renderLink();
+      openDialog(el.link);
+    }
+    /** Runs one step of the link (connect, create, paste) and says how it went in plain words. */
+    function linkStep(working, run, done) {
+      if (!sync) { linkNote('Sync is not available on this page.', true); return; }
+      linkNote(working);
+      run().then(function (r) {
+        if (!r || !r.ok) { bad(); linkNote(window.SheetSync.errorWords(r && r.code), true); renderSync(); return; }
+        good(false);
+        linkNote(done(r));
+        renderSync();
+      });
+    }
+    function linkConnect() {
+      linkStep('Connecting...', function () { return sync.connect(el['link-url'].value, el['link-key'].value); },
+        function (r) { el['link-key'].value = ''; return r.linked ? 'Connected. Your Google Sheet is linked.' : 'Connected. Now create your sheet, or paste a link to one you own.'; });
+    }
+    function linkCreate() {
+      linkStep('Creating your Google Sheet...', function () { return sync.createSheet('IOP Collection'); }, function () { return 'Your Google Sheet is ready. Every card is going up now.'; });
+    }
+    function linkPaste() {
+      linkStep('Linking...', function () { return sync.linkSheet(el['link-paste'].value); }, function () { el['link-paste'].value = ''; return 'Linked. Every card is going up now.'; });
+    }
+    /** Opens the linked Google Sheet (the address the engine checked) in a new window. */
+    function openSheetUrl(node) {
+      var u = node && node.getAttribute ? node.getAttribute('data-url') : '';
+      if (!/^https:\/\//.test(u || '')) return;
+      try { window.open(u, '_blank', 'noopener'); } catch (e) { /* the address is on the screen's words anyway */ }
+    }
+    // ── UX v3: the Sheet as plain data (v3() -> model) and one call per tap (v3(act, a, b)). The same book, the same engine, the same export code the old screen
+    //    uses; nothing here prices anything and nothing is sent anywhere unless the owner has linked a Google Sheet. The connection address and key go straight into
+    //    the engine (saved on this phone only) and are never kept, shown or returned here. ──
+    var v3cb = null;
+    function v3Ping() { try { if (typeof v3cb === 'function') v3cb(); } catch (e) { /* the screen redraws next time */ } }
+    function v3Ready() { if (!host || !allowed()) return false; try { ensureBook(); ensureSync(); } catch (e) { return false; } return !!book; }
+    function v3Cards() { return window.SheetCollection ? window.SheetCollection.groupCollection(book.state()) : { cards: [], totals: null }; }
+    function v3Totals(cards) {
+      var t = { count: cards.length, costed: 0, costCents: 0, marketCents: 0, bothCostCents: 0, bothMarketCents: 0, pct: null };
+      cards.forEach(function (c) {
+        if (c.costCents != null) { t.costed++; t.costCents += c.costCents; }
+        if (c.mvCents != null) t.marketCents += c.mvCents;
+        if (c.costCents != null && c.mvCents != null) { t.bothCostCents += c.costCents; t.bothMarketCents += c.mvCents; }
+      });
+      if (t.bothMarketCents > 0) t.pct = (t.bothCostCents / t.bothMarketCents) * 100;
+      return t;
+    }
+    function v3Card(c) {
+      return { key: c.key, rid: c.rid, cert: String(c.cert), grader: c.grader || '', listId: c.sheetId, listName: c.sheetName, costCents: c.costCents, mvCents: c.mvCents, at: c.at, last: c.last, lot: !!c.lotId,
+        tx: c.tx.map(function (t) { return { at: t.at, kind: t.kind, cents: t.cents == null ? null : t.cents }; }) };
+    }
+    function v3Model() {
+      if (!v3Ready()) return null;
+      var open = book.open();
+      var all = v3Cards().cards.map(v3Card);
+      var visit = all.filter(function (c) { return c.listId === open.id; }).sort(function (a, b) { return b.at - a.at; });
+      var st = syncStatus();
+      var costed = visit.some(function (c) { return c.costCents != null; });
+      return {
+        owner: ownerHere(),
+        sheets: book.sheets().map(function (s) { return { id: s.id, name: s.name, count: s.rows.length, open: s.id === open.id }; }),
+        open: { id: open.id, name: open.name, cards: visit, totals: v3Totals(visit) },
+        coll: { cards: all, totals: v3Totals(all) },
+        sync: st ? { setUp: !!st.setUp, linked: !!st.linked, sheetUrl: st.sheetUrl ? String(st.sheetUrl) : '', words: st.words, tone: st.tone, busy: !!st.busy, pending: st.pending, error: st.error || null, lastWords: st.lastWords || '' } : null,
+        canExport: visit.length > 0, costed: costed
+      };
+    }
+    function v3Words(r, done) { return r && r.ok ? { ok: true, words: done(r) } : { ok: false, words: window.SheetSync.errorWords(r && r.code) }; }
+    function v3Export(kind) {
+      var s = book.open(), certs = book.certsOf(s);
+      if (!certs.length) return Promise.resolve({ ok: false, words: 'Nothing to export yet.' });
+      var F = window.SheetFiles, count = plural(certs.length, 'cert', 'certs');
+      var rows = s.rows.map(function (r) { return { cert: r.cert, grader: r.grader || null, cost: r.cost == null ? null : r.cost, mv: r.mv || null }; });
+      function copied(text, words) {
+        return clipboard(text).then(function (ok) {
+          if (ok) { book.markExported(s.id); return { ok: true, words: words }; }
+          return { ok: false, words: "Couldn't copy here. Try CSV or Excel." };
+        });
+      }
+      if (kind === 'copy') return copied(F.copyText(certs), 'Copied ' + count + '.');
+      if (kind === 'copycost') return copied(F.copyWithCost(rows), 'Copied ' + count + ' with cost.');
+      var name = F.fileBase(s.name) + (kind === 'csv' ? '.csv' : '.xlsx');
+      var data = kind === 'csv' ? F.csvText(rows) : F.xlsxBytes(rows);
+      return deliver(data, name, kind === 'csv' ? F.CSV_MIME : F.XLSX_MIME).then(function (res) {
+        if (res === 'saved') { book.markExported(s.id); return { ok: true, words: 'Saved ' + name + '.' }; }
+        if (res === 'cancelled') return { ok: false, words: 'Not saved.' };
+        return copied(F.copyText(certs), "This phone can't save the file here. " + count + ' copied instead.');
+      });
+    }
+    function v3(act, a, b) {
+      if (act === undefined) return v3Model();
+      if (act === 'listen') { v3cb = typeof a === 'function' ? a : null; return true; }
+      if (!v3Ready()) return Promise.resolve({ ok: false, words: 'The Sheet is not on for this login.' });
+      var none = Promise.resolve({ ok: false, words: 'Sync is not available on this page.' });
+      if (act === 'select') { var okSel = book.select(a); render(); v3Ping(); return Promise.resolve({ ok: !!okSel }); }
+      if (act === 'export') return v3Export(a);
+      if (act === 'setcost') {
+        var cents = window.SheetBook.parseDollars(b);
+        if (cents !== cents) return Promise.resolve({ ok: false, words: 'Type dollars, like 1250.50' });
+        var open = book.open();
+        var did = book.setCost(open.id, String(a), cents == null ? null : cents);
+        render(); changed(); v3Ping();
+        return Promise.resolve(did ? { ok: true, words: cents == null ? 'Price cleared.' : 'Price paid saved.' } : { ok: false, words: 'That card is not on this sheet.' });
+      }
+      if (!ownerHere()) return Promise.resolve({ ok: false, words: 'The Google Sheet link is the owner login only.' });
+      if (!sync) return none;
+      if (act === 'connect') return sync.connect(a, b).then(function (r) { v3Ping(); return v3Words(r, function (x) { return x.linked ? 'Connected. Your Google Sheet is linked.' : 'Connected. Now create your sheet, or paste a link to one you own.'; }); });
+      if (act === 'create') return sync.createSheet('IOP Collection').then(function (r) { v3Ping(); return v3Words(r, function () { return 'Your Google Sheet is ready. Every card is going up now.'; }); });
+      if (act === 'link') return sync.linkSheet(a).then(function (r) { v3Ping(); return v3Words(r, function () { return 'Linked. Every card is going up now.'; }); });
+      if (act === 'now') return sync.syncNow().then(function (s) { v3Ping(); return { ok: s.tone !== 'bad', words: s.words }; });
+      if (act === 'resend') return sync.resend().then(function (s) { v3Ping(); return { ok: s.tone !== 'bad', words: s.words }; });
+      if (act === 'unlink') return sync.unlink().then(function () { v3Ping(); return { ok: true, words: 'Stopped. Your Google Sheet was left exactly as it is.' }; });
+      if (act === 'open') {
+        var st = syncStatus();
+        if (st && /^https:\/\//.test(st.sheetUrl || '')) { try { window.open(st.sheetUrl, '_blank', 'noopener'); } catch (e) { /* the address is on the screen's words anyway */ } return Promise.resolve({ ok: true }); }
+        return Promise.resolve({ ok: false });
+      }
+      return Promise.resolve({ ok: false });
+    }
+    function offReset() { clearTimeout(offTimer); offTimer = null; if (el['link-off']) el['link-off'].textContent = 'Stop syncing'; }
+    function linkOff() {
+      if (!sync) return;
+      if (!offTimer) { el['link-off'].textContent = 'Tap again to stop syncing'; offTimer = setTimeout(offReset, 4000); return; }
+      offReset();
+      sync.unlink().then(function () { linkNote('Stopped. Your Google Sheet was left exactly as it is.'); renderSync(); });
+    }
+
     return {
       canAdd: canAdd, lists: lists, addCerts: addCerts, addBatch: addBatch, addLocked: addLocked, openAddPicker: openAddPicker,
       attach: attach, activate: paneActivate, deactivate: paneDeactivate, refresh: refresh, isOn: isOn,
-      enter: enter, leave: leave, scanned: scanned,
+      enter: enter, leave: leave, scanned: scanned, v3: v3,
     };
   })();
 /* SHEET-PANE-JS:END */
@@ -29448,7 +30658,7 @@ window.SearchBook = {
         // Magic: no Pokemon set logo (readSets never looks one up for it), a text chip with the set code instead
         var tiles = B.readSets(raw, { lang: which === 'ja' ? 'ja' : 'en', logos: logos, game: which === 'mtg' ? 'magic' : null });
         books[which] = { raw: raw, idx: idx, tiles: tiles, index: null, byGroup: new Map(tiles.map(function (t) { return [t.groupId, t]; })) };
-      }).catch(function () { failed[which] = true; }).then(function () { loading[which] = null; render(); });
+      }).catch(function () { failed[which] = true; }).then(function () { loading[which] = null; render(); v3Ping(); });
       return loading[which];
     }
     function indexOf(which) {
@@ -29471,7 +30681,7 @@ window.SearchBook = {
         ratesAsking = false;
         if (B.showJapanese(true, settings)) loadBook('ja');
         if (B.showMagic(true, settings)) loadBook('mtg'); // (only when the sheet has a Magic row: no row, no request)
-        render();
+        render(); v3Ping();
       });
     }
 
@@ -29889,6 +31099,62 @@ window.SearchBook = {
       if (root) root.hidden = true;
       if (el.toast) el.toast.hidden = true;
     }
+    // ── UX v3: Search by name as plain data. v3(query, { setId, year }) -> { state, prices, cards, more, sets, years, asOf }; v3Card(id) -> one card with its printings.
+    //    Reads the same English book, index and offers (B.cardOffer through offerOf) the Search tab itself uses; it asks for nothing new except the book and the
+    //    rate sheet (what the Search tab asks for when it opens). A login that may not see prices gets cards and pictures only (offer.status 'hidden'). ──
+    var v3cb = null;
+    function v3Ping() { try { if (typeof v3cb === 'function') v3cb(); } catch (e) { /* the screen redraws next time */ } }
+    function v3Image(id) { try { return window.SinglesMatch && window.SinglesMatch.imageUrl ? window.SinglesMatch.imageUrl(id) : ''; } catch (e) { return ''; } }
+    function v3Offer(card) {
+      var o = offerOf(card), top = o.variants && o.variants.length ? o.variants[0] : null;
+      var mk = null;
+      (o.variants || []).forEach(function (v) { if (typeof v.marketCents === 'number' && v.marketCents > 0 && (mk === null || v.marketCents > mk)) mk = v.marketCents; });
+      return { status: o.status, payCents: o.status === 'pay' ? o.payCents : null, upToCents: o.status === 'pick' ? o.upToCents : null, marketCents: o.status === 'pay' && top ? top.marketCents : mk,
+        printing: o.status === 'pay' ? B.printingLabel(o.printing) : '' };
+    }
+    function v3Row(card) { return { id: String(card.productId), name: B.cardName(card.name), num: card.num ? String(card.num) : '', setName: B.setTitle(card.setName), year: Number.isInteger(card.year) ? card.year : null, groupId: card.groupId, imageUrl: v3Image(card.productId), offer: v3Offer(card) }; }
+    function v3(query, o) {
+      o = o || {};
+      if (query === 'listen') { v3cb = typeof o === 'function' ? o : null; return true; }
+      if (query === 'retry') { failed.en = false; if (!books.en && !loading.en) loadBook('en'); return true; }
+      var out = { state: 'idle', prices: pricesAllowed(), pricesState: ratesState, cards: [], more: 0, total: 0, sets: [], years: [], asOf: '' };
+      if (!B || !window.SinglesMatch) { out.state = 'failed'; return out; }
+      if (!books.en && !loading.en) { if (!failed.en) loadBook('en'); }
+      if (!books.en) { out.state = loading.en ? 'loading' : failed.en ? 'failed' : 'loading'; return out; }
+      if (pricesAllowed() && !settings && !ratesAsking && ratesState !== 'failed') loadSheet(false);
+      out.asOf = bookAsOf() ? (B.dayLabel(bookAsOf(), Date.now()) || '') : '';
+      var q = String(query || '').trim();
+      if (!q) { out.state = 'idle'; return out; }
+      var index = indexOf('en');
+      var res = B.search(index, q, { limit: 400 });
+      var seenSets = {}, seenYears = {};
+      res.cards.forEach(function (c) {
+        var k = String(c.groupId);
+        if (!seenSets[k]) seenSets[k] = { id: c.groupId, name: B.setTitle(c.setName), n: 0 };
+        seenSets[k].n++;
+        if (Number.isInteger(c.year)) seenYears[c.year] = (seenYears[c.year] || 0) + 1;
+      });
+      out.sets = Object.keys(seenSets).map(function (k) { return seenSets[k]; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 8);
+      out.years = Object.keys(seenYears).map(function (y) { return { year: +y, n: seenYears[y] }; }).sort(function (a, b) { return b.year - a.year; }).slice(0, 8);
+      var list = res.cards.filter(function (c) { return (o.setId == null || String(c.groupId) === String(o.setId)) && (o.year == null || c.year === +o.year); });
+      out.total = list.length + (o.setId == null && o.year == null ? res.more : 0);
+      var cap = o.limit > 0 ? o.limit : 40;
+      out.more = Math.max(0, out.total - cap);
+      out.cards = list.slice(0, cap).map(v3Row);
+      out.state = out.cards.length ? 'results' : 'none';
+      return out;
+    }
+    /** One card by product id, with every printing the book has: { row, variants: [{ label, marketCents, lowCents, payCents, buying }], note }. null when the book is not in or has no such card. */
+    function v3Card(id) {
+      var b = books.en;
+      if (!b || !b.idx || !b.idx.byId) return null;
+      var card = b.idx.byId.get(String(id));
+      if (!card) return null;
+      var offer = offerOf(card);
+      return { row: v3Row(card), rarity: card.rarity ? String(card.rarity) : '', status: offer.status,
+        variants: (offer.variants || []).map(function (v) { return { label: v.label, marketCents: v.marketCents, lowCents: v.lowCents, payCents: v.buying ? v.payCents : null, buying: !!v.buying, source: v.source || '' }; }),
+        note: B.priceNote(offer, null, { state: 'done', bookAsOf: bookAsOf(), nowMs: Date.now() }).text };
+    }
     /** ScannerTab's ties: { showPrices(), moved() }. Called again when who is signed in may have changed (refresh). */
     function attach(h) { host = h || null; refresh(); }
     function refresh() { offerKey = ''; liveFor = new Map(); if (active) { loadSheet(false); render(); } }
@@ -29902,7 +31168,7 @@ window.SearchBook = {
     document.addEventListener('iop:panes-ready', register);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', register);
 
-    return { attach: attach, refresh: refresh, enter: enter, leave: leave, register: register, isActive: function () { return active; }, place: place, restore: restore };
+    return { attach: attach, refresh: refresh, enter: enter, leave: leave, register: register, isActive: function () { return active; }, place: place, restore: restore, v3: v3, v3Card: v3Card };
   })();
 /* SEARCH-PANE-JS:END */
 </script>
@@ -31715,7 +32981,7 @@ var CompsPane = (function () {
       slabTaken: call('slabTaken'), barcodeSeen: call('barcodeSeen'), slabTick: call('slabTick'), guide: call('guide', null), busy: call('busy', false), slabsChanged: call('slabsChanged'),
       trayUp: call('trayUp'), backWanted: call('backWanted', false), back: call('back', false),
       // UX v2: what the raw tray holds, which pile the tray shows, and whether it is pulled up (no pane: nothing)
-      rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null),
+      rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null), backoff: call('backoff', null),
     };
   })(window.SinglesPane);
   // The Sheet tab (rates-portal/sheet-pane.html, its own <script> after the Sheet core): reached the same way, through a guard that
@@ -31733,6 +32999,7 @@ var CompsPane = (function () {
       canAdd: call('canAdd', false), openAddPicker: call('openAddPicker', false), // "Add to sheet" on the Slabs pile
       addLocked: call('addLocked', 0), // a lock puts the cert on the Locked sheet
       addBatch: call('addBatch', { ok: false, added: 0, dup: 0, zero: 0, bad: 0, sheet: null }), // the new look's Batch: every card on one sheet at once
+      v3: call('v3', null), // UX v3: the Sheet as data (v3() -> model, v3(act, a, b) -> one tap's answer)
       present: function () { return !!(pane && typeof pane.enter === 'function' && document.getElementById('sc-sh')); },
     };
   })(window.SheetPane);
@@ -36296,7 +37563,7 @@ var CompsPane = (function () {
     // the page already holds (the card on screen, its offer and breakdown, the pile, the batch, the raw tray, the lock lookup) and routes every tap to the SAME page function
     // v2 and the old screens use (takeCard, removePileRow, lkAct, SheetPane.addBatch, SinglesPane.v3 ...). Nothing here prices anything. With the gate off the only thing
     // that runs is ux3Want(): no element is made, no class is set, no function is wrapped. UX v2 yields while v3 is on (ux2Want), its model functions stay in use.
-    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', cat: null, exp: {}, info: false, parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, drag: null, dragged: 0, snaps: null, kb: false, maxH: 0, rs: 0, enter: false, styleEls: [], countRaf: 0 };
+    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', cat: null, exp: {}, info: false, parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, drag: null, dragged: 0, snaps: null, kb: false, maxH: 0, rs: 0, enter: false, styleEls: [], countRaf: 0, sview: 'visit', q: '', setF: null, yearF: null, slimit: 40, detail: null, searchBack: 'sheet', syncNote: null, syncWorking: false, armedStop: false, armedOut: false, exportNote: '', editNote: null, noticeTimer: 0, searchHooked: false, stopTimer: 0, outTimer: 0 };
     function ux3Hall() { try { return localStorage.getItem(Ux3.HALL_KEY) === '1'; } catch (e) { return false; } }
     function ux3Want() {
       if (!session) return false;
@@ -36331,6 +37598,8 @@ var CompsPane = (function () {
       Ux3.SHELL.forEach(function (s) { ux3Build(s, ux3.root); });
       ux3.root.addEventListener('click', ux3Click);
       ux3.root.addEventListener('submit', ux3Submit);
+      ux3.root.addEventListener('input', ux3Input);
+      try { SheetPane.v3('listen', ux3Touch); } catch (e) { /* the Sheet redraws on the next tap */ }
       // the sheet's drag: pointer events on the sheet itself, captured to it, so ONE drag follows the finger from the first pixel to the last whatever it crosses
       var sbx = ux3.parts.sheetbox;
       if (sbx && sbx.addEventListener) {
@@ -36358,6 +37627,8 @@ var CompsPane = (function () {
     }
     function ux3Unmount() {
       ux3.on = false;
+      try { SheetPane.v3('listen', null); } catch (e) { /* gone */ }
+      ux3.searchHooked = false; try { SearchPane.v3('listen', null); } catch (e) { /* gone */ }
       try { document.body.classList.remove('u3'); } catch (e) { /* gone */ }
       [ux3.root].concat(ux3.styleEls).forEach(function (el) { try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* gone */ } });
       ux3.root = null; ux3.styleEls = []; ux3.parts = {}; ux3.cache = {};
@@ -36645,6 +37916,158 @@ var CompsPane = (function () {
       return m;
     }
 
+    // ── group 3: Sheet, Search, Card detail, Settings and the system strips. The same book, sync engine, singles search and card facts the older screens use; nothing is priced here ──
+    /** The strips every screen can show: what the app really knows is wrong right now (a failed Triumph read, the card matcher backing off). Offline has its own strip (ux3Offline). */
+    function ux3Notices() {
+      var out = [];
+      var te = '';
+      try { if (lkLocks(lk.mode)) te = (lk.allocErr && !lk.allocBusy ? lk.allocErr : '') || (lk.dataErr && !lk.dataBusy ? lk.dataErr : ''); } catch (e) { te = ''; }
+      if (te && !ux3Offline() && !/^Signed out/.test(te)) {
+        if (/^No signal/.test(te)) out.push({ id: 'signal', tone: 'warn', icon: 'wifi-off', text: 'No signal. The last numbers stay on screen and the app keeps trying.', more: 'Check your connection. Anything you add to the Sheet is kept on this phone.' });
+        else out.push({ id: 'triumph', tone: 'warn', icon: 'alert', text: 'Triumph is not answering. The last numbers stay on screen and the app keeps trying.', more: 'The last read said: ' + te });
+      }
+      var bo = null;
+      try { bo = SinglesPane.backoff(); } catch (e) { bo = null; }
+      if (bo && bo > Date.now()) {
+        out.push({ id: 'matcher', tone: 'ice', icon: 'clock', text: 'The card matcher is busy. Photo matching is back in about ' + Math.max(1, Math.ceil((bo - Date.now()) / 1000)) + ' seconds.', more: 'Typing a card name works meanwhile.' });
+        if (!ux3.noticeTimer) ux3.noticeTimer = setTimeout(function () { ux3.noticeTimer = 0; if (ux3.on) ux3Render(); }, 5000); // the count ticks down, then the strip goes
+      }
+      return out;
+    }
+    function ux3Titles() {
+      var t = {};
+      try { ux2PileModel().rows.forEach(function (r) { if (r.cert && r.name) t[String(r.cert)] = r.name + (r.number ? ' ' + r.number : ''); }); } catch (e) { t = {}; }
+      return t;
+    }
+    function ux3SheetModel() {
+      var raw = null;
+      try { raw = SheetPane.v3(); } catch (e) { raw = null; }
+      var m = { unavailable: !raw, hidden: !!sellerMode, offline: ux3Offline(), view: ux3.sview, syncNote: ux3.syncNote, syncWorking: ux3.syncWorking, armedStop: ux3.armedStop, exportNote: ux3.exportNote };
+      if (!raw) return m;
+      m.visit = raw.open; m.coll = raw.coll; m.lists = raw.sheets; m.sync = raw.owner ? raw.sync : null; m.canExport = raw.canExport; m.costed = raw.costed;
+      m.titles = ux3Titles();
+      return m;
+    }
+    /** The pile's card for a Sheet row's cert (the sales and the photo live there while the card is on this phone's pile). */
+    function ux3PileFor(certKey) {
+      var found = null;
+      try {
+        pile.list().forEach(function (c) {
+          if (String(c.certKey) !== String(certKey)) return;
+          var k = pileMetaKey(c.grader, c.certKey), meta = pileMeta[k];
+          found = { c: c, key: k, facts: meta && meta.facts ? meta.facts : null };
+        });
+      } catch (e) { found = null; }
+      return found;
+    }
+    function ux3SalesOf(f) {
+      var sv = null;
+      try { sv = f && f.avgStatus === 'done' ? CardView.salesView(f.sales, { clvCents: f.clvCents, hasAvg: f.avg3Cents != null, nowMs: Date.now(), fmt: money }) : null; } catch (e) { sv = null; }
+      return {
+        state: f && f.avgStatus === 'pending' ? 'pending' : sv && sv.rows.length ? 'ok' : 'none',
+        rows: sv ? sv.rows.map(function (r) { return { date: r.md || (r.day && r.day !== 'Date unknown' ? r.day : ''), price: r.price, cents: r.cents, days: r.days, avg: r.inAvg, out: r.out }; }) : [],
+        clv: f && typeof f.clvCents === 'number' ? f.clvCents : null
+      };
+    }
+    function ux3DetailModel() {
+      var d = ux3.detail || {};
+      var m = { src: d.src, backTab: d.back, hidden: !!sellerMode, offline: ux3Offline(), range: d.range || '6M' };
+      if (d.src === 'sheet') {
+        var raw = null;
+        try { raw = SheetPane.v3(); } catch (e) { raw = null; }
+        var c = raw ? raw.coll.cards.filter(function (x) { return x.key === d.key; })[0] : null;
+        if (!c) return m;
+        var pf = ux3PileFor(c.key);
+        var row = null;
+        try { ux2PileModel().rows.forEach(function (r) { if (String(r.cert) === String(c.cert)) row = r; }); } catch (e) { row = null; }
+        m.kind = 'slab'; m.cert = c.cert; m.grader = c.grader; m.listName = c.listName;
+        m.title = row && row.name ? row.name : ''; m.number = row ? row.number : ''; m.set = row ? row.set : '';
+        m.grade = row && row.grade ? String(row.grade).replace(/^[A-Za-z]+\s+/, '') : '';
+        m.imageUrl = (row && row.imageUrl) || (function () { try { return lkPhotoOf(c.cert) || ''; } catch (e) { return ''; } })();
+        if (!m.title) m.title = (c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert;
+        m.head = c.costCents !== null && c.costCents !== undefined ? { label: 'Paid', text: Ux3.usd(c.costCents), pct: Ux3.pctOf(c.costCents, c.mvCents), market: c.mvCents ? Ux3.usd(c.mvCents) : '' } : { label: 'Paid', text: 'No price yet', pct: '', market: c.mvCents ? Ux3.usd(c.mvCents) : '' };
+        m.facts = [{ label: 'Market value', value: c.mvCents ? Ux3.usd(c.mvCents) : '', sub: 'when added' }, { label: 'Added', value: Ux3.dayText(c.at), sub: c.listName + (c.lot ? ', part of a lot' : '') }];
+        if (pf && pf.facts) {
+          var so = ux3SalesOf(pf.facts);
+          m.salesState = so.state; m.sales = so.rows; m.clvCents = so.clv;
+        } else { m.salesState = 'none'; m.salesText = 'No sales are loaded for this card on this phone.'; m.salesSrc = 'Card Ladder recent sales (scan the cert again to load them)'; }
+        m.tx = c.tx;
+        m.editor = { key: c.key, lot: !!c.lot };
+        m.editNote = ux3.editNote;
+        m.shareText = Ux3.shareTextOf(m);
+        return m;
+      }
+      if (d.src === 'search') {
+        var cd = null;
+        try { cd = SearchPane.v3Card(d.id); } catch (e) { cd = null; }
+        if (!cd) return m;
+        var r = cd.row, o = r.offer || {};
+        m.kind = 'raw'; m.title = r.name; m.number = r.num; m.set = r.setName + (r.year ? ' · ' + r.year : ''); m.imageUrl = r.imageUrl;
+        if (o.status === 'pay') m.head = { label: 'We pay', text: Ux3.usd(o.payCents), pct: Ux3.pctOf(o.payCents, o.marketCents), market: o.marketCents ? Ux3.usd(o.marketCents) : '' };
+        else if (o.status === 'pick') m.head = { label: 'We pay, up to', text: Ux3.usd(o.upToCents), pct: '', market: '' };
+        else if (o.status === 'not') m.head = { label: 'Our offer', text: 'Not buying', pct: '', market: '' };
+        m.variants = cd.variants; m.note = cd.note;
+        m.salesState = 'none'; m.salesText = 'This app has no sales list for raw cards.'; m.salesSrc = 'a TCGplayer recent sales feed';
+        m.shareText = Ux3.shareTextOf(m);
+        return m;
+      }
+      return m;
+    }
+    function ux3SearchModel() {
+      var r = null;
+      try { r = SearchPane.v3(ux3.q, { setId: ux3.setF, year: ux3.yearF, limit: ux3.slimit }); } catch (e) { r = null; }
+      if (!ux3.searchHooked) { ux3.searchHooked = true; try { SearchPane.v3('listen', ux3Touch); } catch (e) { /* the screen redraws on the next tap */ } }
+      return { q: ux3.q, state: r ? r.state : 'failed', prices: r ? r.prices : false, pricesState: r ? r.pricesState : '', cards: r ? r.cards : [], more: r ? r.more : 0, total: r ? r.total : 0, sets: r ? r.sets : [], years: r ? r.years : [],
+        setId: ux3.setF, year: ux3.yearF, asOf: r ? r.asOf : '', hidden: !!sellerMode, offline: ux3Offline(), backTab: ux3.searchBack };
+    }
+    function ux3VersionText() {
+      var v = null;
+      try { v = window.penguinNative && window.penguinNative.version ? window.penguinNative.version : null; } catch (e) { v = null; }
+      return 'Ice Floor look · ' + (v ? 'app bridge ' + v : 'web app');
+    }
+    function ux3SettingsModel() {
+      var base = ux2SettingsModel();
+      var role = '';
+      try { role = barRole(); } catch (e) { role = ''; }
+      var m = { name: ux3Name() || 'Your account', role: role === 'owner' ? 'Owner' : role === 'sourcer' ? 'Sourcer' : 'Signed in', hall: ux3Hall(), hidden: !!sellerMode, offline: ux3Offline(), scanModes: base.scanModes, sound: base.sound, rawScope: base.rawScope,
+        adjust: base.adjust, adjustText: base.adjust === null || base.adjust === undefined ? '' : Ux2.adjustText(base.adjust), version: ux3VersionText(), armedOut: ux3.armedOut, sync: null };
+      try { var sh = SheetPane.v3(); if (sh && sh.owner && sh.sync) m.sync = { words: !sh.sync.setUp ? 'Not connected' : sh.sync.words, tone: sh.sync.tone === 'bad' ? 'bad' : sh.sync.tone === 'good' ? 'good' : '', setUp: sh.sync.setUp, linked: sh.sync.linked }; } catch (e) { m.sync = null; }
+      return m;
+    }
+    /** What the keyboard-safe fields hold now (the sync address and key, the price box): kept across a redraw so a status change never empties a field being typed in. */
+    function ux3KeepFields() {
+      var out = {};
+      try {
+        var list = ux3.parts.main && ux3.parts.main.querySelectorAll ? ux3.parts.main.querySelectorAll('[data-u3-keep]') : [];
+        for (var i = 0; i < list.length; i++) out[list[i].getAttribute('data-u3-keep')] = { v: list[i].value, f: document.activeElement === list[i] };
+      } catch (e) { return {}; }
+      return out;
+    }
+    function ux3RestoreFields(kept) {
+      try {
+        Object.keys(kept).forEach(function (k) {
+          var n = ux3.parts.main.querySelector('[data-u3-keep="' + k + '"]');
+          if (n && kept[k].v) { n.value = kept[k].v; if (kept[k].f) n.focus(); }
+        });
+      } catch (e) { /* the fields start empty */ }
+    }
+    /** Search redraws only its filters and results while the typing box has the keyboard, so the box (and the keyboard) is never replaced under the finger. */
+    function ux3PatchSearch(html) {
+      try {
+        var main = ux3.parts.main;
+        if (!main || !main.querySelector) return false;
+        var tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        var ok = true;
+        ['strips', 'filters', 'results'].forEach(function (name) {
+          var cur = main.querySelector('[data-u3-region="' + name + '"]'), nxt = tmp.querySelector ? tmp.querySelector('[data-u3-region="' + name + '"]') : null;
+          if (!cur || !nxt) { ok = false; return; }
+          if (cur.innerHTML !== nxt.innerHTML) cur.innerHTML = nxt.innerHTML;
+        });
+        return ok;
+      } catch (e) { return false; }
+    }
+
     // ── drawing ──
     function ux3Set(part, html) {
       ux3.html[part] = html;
@@ -36669,8 +38092,14 @@ var CompsPane = (function () {
       else if (tab === 'home') m = ux3HomeModel();
       else if (tab === 'open') m = ux3OpenModel();
       else if (tab === 'locks') m = ux3LocksModel();
-      else if (tab === 'settings') m = { hall: ux3Hall() };
-      var out = Ux3.render(tab, m, { badge: ux3Badge() });
+      else if (tab === 'settings') m = ux3SettingsModel();
+      else if (tab === 'sheet') m = ux3SheetModel();
+      else if (tab === 'search') m = ux3SearchModel();
+      else if (tab === 'card-detail') m = ux3DetailModel();
+      else if (tab === 'system') m = { offline: ux3Offline() };
+      if (m && tab !== 'pile') { if (m.offline === undefined) m.offline = ux3Offline(); m.notices = ux3Notices(); }
+      var out = Ux3.render(tab, m, { badge: ux3Badge(), active: tab === 'card-detail' && ux3.detail ? ux3.detail.back : tab });
+      ux3.lastDetail = tab === 'card-detail' ? m : null;
       try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); } catch (e) { /* attributes are cosmetic */ }
       var typed = null;
       try { var ti = ux3.parts.sheet && ux3.parts.sheet.querySelector ? ux3.parts.sheet.querySelector('.u3-in') : null; typed = ti ? { v: ti.value, f: document.activeElement === ti } : null; } catch (e) { typed = null; }
@@ -36682,7 +38111,18 @@ var CompsPane = (function () {
         ux3Fit(out.scan);
       } else {
         var firstShow = ux3.enter; ux3.enter = false;
-        ux3Set('main', out.main); ux3Set('bar', out.bar);
+        var typingQ = false;
+        try { var ae = document.activeElement; typingQ = tab === 'search' && !!(ae && ae.getAttribute && ae.getAttribute('data-u3-q') !== null); } catch (e) { typingQ = false; }
+        if (typingQ && ux3PatchSearch(out.main)) { ux3.html.main = out.main; ux3.cache.main = out.main; }
+        else {
+          var kept = ux3KeepFields(), keepTop = 0;
+          try { keepTop = ux3.parts.main && !firstShow ? ux3.parts.main.scrollTop || 0 : 0; } catch (e) { keepTop = 0; }
+          if (ux3Set('main', out.main)) {
+            ux3RestoreFields(kept);
+            try { if (ux3.parts.main) ux3.parts.main.scrollTop = keepTop; } catch (e) { /* the list starts at the top */ }
+          }
+        }
+        ux3Set('bar', out.bar);
         try { if (ux3.parts.main) { if (firstShow && ux3Motion()) ux3.parts.main.setAttribute('data-enter', '1'); else ux3.parts.main.removeAttribute('data-enter'); } } catch (e) { /* no animation */ }
       }
       ux3Set('tabs', out.tabs);
@@ -36751,6 +38191,8 @@ var CompsPane = (function () {
     }
     function ux3SetTab(tab) {
       if (!tab) return;
+      if (tab === 'search' && ux3.tab !== 'search') ux3.searchBack = ux3.tab === 'home' ? 'home' : 'sheet';
+      if (tab !== 'settings') ux3.armedOut = false;
       ux3.tab = tab; ux3.enter = true;
       if (tab === 'scan') { try { if (portalPane) leavePortal(); } catch (e) { /* stays */ } ux3Resize(); }
       if ((tab === 'home' || tab === 'open') && lkLocks(lk.mode)) lkLoadAlloc(false);
@@ -36758,7 +38200,82 @@ var CompsPane = (function () {
       ux3Render();
     }
 
-    // ── taps ──
+    // ── taps: group 3 (Sheet, sync, Search, Card detail, Settings). true when the tap was one of these ──
+    /** Runs one Sheet sync step through the pane (connect, create, link, now, resend, unlink) and shows its plain words. The address and key were read from the fields by the caller. */
+    function ux3SyncRun(act, a, b, working) {
+      if (ux3.syncWorking) return;
+      ux3.syncWorking = true; ux3.syncNote = { text: working, bad: false }; ux3Render();
+      var p = null;
+      try { p = SheetPane.v3(act, a, b); } catch (e) { p = null; }
+      Promise.resolve(p).then(function (r) { ux3.syncWorking = false; ux3.syncNote = r && r.words ? { text: r.words, bad: !r.ok } : null; ux3Render(); }, function () { ux3.syncWorking = false; ux3.syncNote = { text: 'Could not reach your Google Sheet.', bad: true }; ux3Render(); });
+    }
+    function ux3Share() {
+      var d = ux3.lastDetail, text = d && d.shareText ? String(d.shareText) : '';
+      if (!text) { ux3Toast('Nothing to share yet'); return; }
+      try {
+        if (typeof navigator !== 'undefined' && navigator.share) { navigator.share({ text: text }).then(function () { /* sent */ }, function (e) { if (!e || e.name !== 'AbortError') ux3Toast('Could not share'); }); return; }
+      } catch (e) { /* the copy below */ }
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { ux3Toast('Copied. Paste it anywhere.'); }, function () { ux3Toast('Could not copy'); }); return; }
+      } catch (e) { /* no clipboard */ }
+      ux3Toast('This phone cannot share from here');
+    }
+    function ux3ClickG3(act, a) {
+      if (act.indexOf('sview:') === 0) { ux3.sview = act.slice(6) === 'coll' ? 'coll' : 'visit'; ux3.exportNote = ''; ux3Render(); return true; }
+      if (act.indexOf('list:') === 0) { try { SheetPane.v3('select', act.slice(5)); } catch (e) { /* stays on this sheet */ } ux3Render(); return true; }
+      if (act === 'detail') { ux3.detail = { src: 'sheet', key: a.getAttribute('data-key'), back: 'sheet', range: '6M' }; ux3.editNote = null; ux3SetTab('card-detail'); return true; }
+      if (act === 'sdetail') { ux3.detail = { src: 'search', id: a.getAttribute('data-id'), back: 'search', range: '6M' }; ux3SetTab('card-detail'); return true; }
+      if (act === 'detail-back') { ux3SetTab(ux3.detail && ux3.detail.back ? ux3.detail.back : 'sheet'); return true; }
+      if (act.indexOf('range:') === 0) { if (ux3.detail) ux3.detail.range = act.slice(6); ux3Render(); return true; }
+      if (act === 'share') { ux3Share(); return true; }
+      if (act.indexOf('xp:') === 0) {
+        ux3.exportNote = 'Working...'; ux3Render();
+        var p = null;
+        try { p = SheetPane.v3('export', act.slice(3)); } catch (e) { p = null; }
+        Promise.resolve(p).then(function (r) { ux3.exportNote = r && r.words ? r.words : 'Could not export'; ux3Render(); }, function () { ux3.exportNote = 'Could not export'; ux3Render(); });
+        return true;
+      }
+      if (act === 'sync-create') { ux3SyncRun('create', null, null, 'Creating your Google Sheet...'); return true; }
+      if (act === 'sync-now') { ux3SyncRun('now', null, null, 'Syncing...'); return true; }
+      if (act === 'sync-resend') { ux3SyncRun('resend', null, null, 'Sending every card again...'); return true; }
+      if (act === 'sync-open') { try { SheetPane.v3('open'); } catch (e) { /* the address is on the screen's words */ } return true; }
+      if (act === 'sync-stop') {
+        if (!ux3.armedStop) { ux3.armedStop = true; if (ux3.stopTimer) clearTimeout(ux3.stopTimer); ux3.stopTimer = setTimeout(function () { ux3.stopTimer = 0; ux3.armedStop = false; if (ux3.on) ux3Render(); }, 4000); ux3Render(); return true; }
+        ux3.armedStop = false;
+        if (ux3.stopTimer) { clearTimeout(ux3.stopTimer); ux3.stopTimer = 0; }
+        ux3SyncRun('unlink', null, null, 'Stopping...');
+        return true;
+      }
+      if (act === 'sync-open-settings') { ux3.sview = 'coll'; ux3SetTab('sheet'); return true; }
+      if (act === 'cost-clear') {
+        var ck = a.getAttribute('data-key');
+        var cp = null;
+        try { cp = SheetPane.v3('setcost', ck, ''); } catch (e) { cp = null; }
+        Promise.resolve(cp).then(function (r) { ux3.editNote = r && r.words ? { text: r.words, bad: !r.ok } : null; ux3Render(); });
+        return true;
+      }
+      if (act.indexOf('fset:') === 0) { var sv = act.slice(5); ux3.setF = sv === 'all' ? null : sv; ux3.slimit = 40; ux3Render(); return true; }
+      if (act.indexOf('fyear:') === 0) { var yv = act.slice(6); ux3.yearF = yv === 'all' ? null : Number(yv); ux3.slimit = 40; ux3Render(); return true; }
+      if (act === 'smore') { ux3.slimit += 40; ux3Render(); return true; }
+      if (act === 'search-retry') { try { SearchPane.v3('retry'); } catch (e) { /* the next read asks again */ } ux3Render(); return true; }
+      if (act.indexOf('scanmode:') === 0) { try { window.IOPAccount.setScanMode(act.slice(9)); } catch (e) { /* stays */ } ux2.last = ''; ux3Render(); return true; }
+      if (act.indexOf('rawscope:') === 0) { try { var rcb = document.getElementById('sc-sg-scope-' + act.slice(9)); if (rcb && rcb.click) rcb.click(); } catch (e) { /* stays */ } ux2.last = ''; ux3Render(); return true; }
+      if (act === 'sound') { try { var sb = document.getElementById('sc-sound'); if (sb && sb.click) sb.click(); } catch (e) { /* stays */ } ux3Render(); return true; }
+      if (act.indexOf('adj:') === 0) {
+        try { var cur = myAdjust() || 0, nx = Math.max(-10, Math.min(10, Math.round((cur + Number(act.slice(4))) * 10) / 10)); setAdjust(nx); } catch (e) { /* the number stays */ }
+        ux3Render();
+        return true;
+      }
+      if (act === 'account' || act === 'delete') { try { window.IOPAccount.open(); } catch (e) { /* the account window is the page's own */ } return true; } // the page's own account window: its Sign out and its two-step Delete my account
+      if (act === 'signout') {
+        if (!ux3.armedOut) { ux3.armedOut = true; if (ux3.outTimer) clearTimeout(ux3.outTimer); ux3.outTimer = setTimeout(function () { ux3.outTimer = 0; ux3.armedOut = false; if (ux3.on) ux3Render(); }, 4000); ux3Render(); return true; }
+        ux3.armedOut = false;
+        try { window.IOPAccount.signOut(); } catch (e) { /* the account window has it too */ }
+        return true;
+      }
+      if (act === 'signin') { try { location.reload(); } catch (e) { /* stays */ } return true; }
+      return false;
+    }
     function ux3Click(ev) {
       if (ux3.dragged && Date.now() - ux3.dragged < 450) return; // the click that ends a drag is never a tap (ux3ClickGuard stops it first)
       if (ux3Closest(ev, '.u3-grab')) { ux3Cycle(); return; } // a plain tap on the handle: the next stop up, from the top back to the peek
@@ -36771,6 +38288,7 @@ var CompsPane = (function () {
       var a = ux3Closest(ev, '[data-u3-act]');
       if (!a) return;
       var act = String(a.getAttribute('data-u3-act'));
+      if (ux3ClickG3(act, a)) return;
       if (act.indexOf('tab:') === 0) { ux3SetTab(act.slice(4)); return; }
       if (act === 'exit') { try { localStorage.setItem(Ux3.FLAG_KEY, '0'); localStorage.setItem(Ux2.FLAG_KEY, '0'); } catch (e) { /* this load only */ } try { history.replaceState(null, '', location.pathname); } catch (e) { /* the flag already says off */ } location.reload(); return; }
       if (act === 'hall') { ux3SetHall(!ux3Hall()); return; }
@@ -36809,7 +38327,38 @@ var CompsPane = (function () {
       if (act === 'psheet') { ux3AddToSheet(null, false); return; }
     }
     /** The typing row: a cert, link or list goes through the page's cert box and Price it; a card name (Raw, or Auto without a long number) through the Singles pane's own find. */
+    /** The typing in Search: every keystroke redraws the filters and results only (the box keeps the keyboard). */
+    function ux3Input(ev) {
+      var t = ev && ev.target;
+      if (!t || !t.getAttribute || t.getAttribute('data-u3-q') === null) return;
+      ux3.q = String(t.value || ''); ux3.setF = null; ux3.yearF = null; ux3.slimit = 40;
+      ux3Render();
+    }
+    /** The Sheet screens' own forms (connect, link, search, price paid): the fields are read here, handed on, and the key field is emptied at once. */
+    function ux3SForm(form) {
+      var kind = form.getAttribute('data-u3-sform');
+      var f = function (n) { var el = form.querySelector ? form.querySelector('[name="' + n + '"]') : null; return el ? String(el.value || '') : ''; };
+      if (kind === 'search') { try { var qi = form.querySelector('[name="q"]'); if (qi && qi.blur) qi.blur(); } catch (e) { /* no keypad */ } ux3Render(); return; }
+      if (kind === 'connect') {
+        var url = f('syncurl'), key = f('synckey');
+        try { var kf = form.querySelector('[name="synckey"]'); if (kf) kf.value = ''; } catch (e) { /* the engine has it */ }
+        ux3SyncRun('connect', url, key, 'Connecting...');
+        return;
+      }
+      if (kind === 'link') { ux3SyncRun('link', f('synclink'), null, 'Linking...'); return; }
+      if (kind === 'cost') {
+        var ck = form.getAttribute('data-key'), cp = null;
+        try { cp = SheetPane.v3('setcost', ck, f('cost')); } catch (e) { cp = null; }
+        Promise.resolve(cp).then(function (r) {
+          ux3.editNote = r && r.words ? { text: r.words, bad: !r.ok } : null;
+          if (r && r.ok) { try { var ci = form.querySelector('[name="cost"]'); if (ci) ci.value = ''; } catch (e) { /* cleared on the redraw */ } }
+          ux3Render();
+        });
+      }
+    }
     function ux3Submit(ev) {
+      var sf = ux3Closest(ev, '[data-u3-sform]');
+      if (sf) { ev.preventDefault(); ux3SForm(sf); return; }
       var form = ux3Closest(ev, '[data-u3-form]');
       if (!form) return;
       ev.preventDefault();
@@ -40236,6 +41785,11 @@ var CompsPane = (function () {
       layout: dom.layout, bridge: bridge, feedback: feedback,
       storage: safeLocalStorage,
       allowed: function () { return tabsNow().some(function (t) { return t.id === 'sheet'; }); },
+      // the Collection's Google Sheet link (Josh 12/8) is the OWNER's alone: a sourcer account with the Sheet tab gets no sync. send is only ever
+      // called with the owner's own Apps Script address once the owner has linked one (scanner/sheetSync.js); with no link nothing is sent.
+      isOwner: function () { return barRole() === 'owner'; },
+      send: function (url, req) { return window.fetch(url, req); },
+      online: function () { return navigator.onLine !== false; },
       inApp: function () { return bridge.isAvailable(); },
       parse: function (raw, scan, format) { return Certs.parseOneCert(raw, { scan: !!scan, format: format || '', buyGraders: SHEET_GRADERS }); },
       say: function (text) { if (cam) dom.vfStatus.textContent = text; else dom.vfOffText.textContent = text; },
