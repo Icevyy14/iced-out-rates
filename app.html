@@ -16738,8 +16738,8 @@ window.Ux2 = {
 // pile, the batch, the raw tray). Everything in this file is pure (strings in, strings out), so a screen is rebuilt by editing one function and one token.
 //
 // Design source of truth: docs/ux/ux3/SPEC.md (tokens, components, states, motion) and the recommended-*.png mocks. Direction B, dark, with a Bright hall mode.
-// Built so far: Scan (camera first, the pull-up sheet with three stops, the explicit CONFIRM-THIS-MATCH step for a raw card, Batch) and Pile. Home, Open,
-// Locks, Sheet and Settings are still the inventory placeholders (screenHtml), behind a working tab bar.
+// Built so far: Scan (camera first, the pull-up sheet with three stops, the explicit CONFIRM-THIS-MATCH step for a raw card, Batch), Pile, and (group 2) Home, Open
+// and Locks on the page's real lock data. Sheet and Settings are still the inventory placeholders (screenHtml), behind a working tab bar.
 //
 // The gate (on): ?ux=3 in the URL, or localStorage iopUx3 === '1'. Never a customer, never by default. '0' (or ?ux=0) switches it off again.
 // Where the data does not exist (price history, population, the other grades' prices) a card says so and names the source; nothing is drawn from made-up numbers.
@@ -16955,11 +16955,34 @@ function baseCss() {
     '.u3-togrow[aria-checked=true] .u3-tog{background:' + C('ice') + ';border-color:' + C('ice') + '}.u3-togrow[aria-checked=true] .u3-tog u{background:' + C('ice-ink') + ';transform:translateX(18px)}',
     '.u3-in{flex:1;min-width:0;height:44px;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:var(--u3-bw) solid ' + C('line2') + ';color:' + C('text') + ';padding:0 16px;font:500 15px var(--u3-body)}',
     '.u3-form{display:flex;gap:8px;align-items:center}',
+    // Home, Open, Locks (group 2)
+    '.u3-chip[data-tone=ice]{background:' + C('ice-bg') + ';color:' + C('ice') + '}',
+    '.u3-home h1{font-size:25px;line-height:1.1}.u3-pen{width:48px;height:48px;border-radius:50%;overflow:hidden;background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';flex:none;display:block}.u3-pen img{width:100%;height:100%;display:block}',
+    '.u3-side{text-align:right;font-size:14.5px;line-height:1.35;color:' + C('text2') + ';font-weight:500;min-width:0}.u3-side b{color:' + C('text') + ';font-weight:700}.u3-side .left{color:' + C('ice') + ';font-weight:700}.u3-side .left[data-tone=warn]{color:' + C('warn') + '}.u3-side .left[data-tone=full]{color:' + C('neg') + '}',
+    '.u3-link{display:inline-flex;align-items:center;gap:1px;color:' + C('ice') + ';font-weight:600;font-size:14px;min-height:44px;padding:0 2px;white-space:nowrap}.u3-link .u3-ic{width:16px;height:16px}.u3-side .u3-link{display:flex;margin-left:auto;min-height:44px}',
+    '.u3-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}.u3-tile{background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-md);padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;min-width:0;text-align:left;width:100%}',
+    '.u3-tile .k{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:600;color:' + C('text2') + '}.u3-tile .k .u3-ic{width:17px;height:17px;color:' + C('ice') + '}.u3-tile .n{font:800 30px/1 var(--u3-display);letter-spacing:-.02em;min-height:30px}.u3-tile .n small{font:600 17px var(--u3-display);color:' + C('text2') + ';margin-left:5px}.u3-tile .u3-track{height:8px;border-radius:4px}',
+    '.u3-hcard{padding:12px 14px}.u3-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}.u3-hd h2{font-size:15.5px;font-weight:700}.u3-hd h2 .u3-ic{width:18px;height:18px}',
+    '.u3-hl{padding:7px 0 8px;border-top:1px solid ' + C('line') + ';display:flex;flex-direction:column;gap:5px}.u3-hl:first-of-type{border-top:0}.u3-hl .top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.u3-hl .rg{font:700 17px/1.1 var(--u3-display);letter-spacing:-.02em}.u3-hl .rg em{font:500 13px var(--u3-body);font-style:normal;color:' + C('text2') + ';margin-left:4px}',
+    '.u3-hl .top b{font:800 20px/1 var(--u3-display);color:' + C('ice') + '}.u3-hl[data-tone=warn] .top b{color:' + C('warn') + '}.u3-hl[data-tone=full] .top b{color:' + C('neg') + '}.u3-hl[data-tone=full]{opacity:.6}.u3-hl .u3-track{height:8px;border-radius:4px}.u3-hl .st{display:flex;justify-content:space-between;font-size:12.5px;color:' + C('text2') + '}',
+    '.u3-rc{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid ' + C('line') + '}.u3-rc:first-of-type{border-top:0}.u3-rc i{width:9px;height:9px;border-radius:50%;background:' + C('pos') + ';flex:none}.u3-rc .l{flex:1;min-width:0}.u3-rc .u3-name{font-size:14.5px}.u3-rc>b{font:700 17px var(--u3-display);letter-spacing:-.02em}',
+    '.u3-statrow{display:flex;align-items:center;gap:10px;min-height:32px}.u3-statrow .t{font-size:13.5px;color:' + C('text2') + ';min-width:0}',
+    '.u3-seg[data-scroll]{overflow-x:auto;scrollbar-width:none}.u3-seg[data-scroll]::-webkit-scrollbar{display:none}.u3-seg[data-scroll] button{flex:none;padding:7px 14px}',
+    '.u3-ln{width:100%;text-align:left;display:flex;flex-direction:column;gap:8px;padding:14px 12px 12px}.u3-ln[data-tone=warn]{border-color:' + C('warn-line') + '}.u3-ln[data-tone=full]{opacity:.6}',
+    '.u3-ln .top{display:flex;align-items:center;justify-content:space-between;gap:8px}.u3-ln .rg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:700 19px/1.1 var(--u3-display);letter-spacing:-.02em;min-width:0}.u3-ln .pc{text-align:right;flex:none}',
+    '.u3-ln .pc b{font:800 22px/1 var(--u3-display);letter-spacing:-.02em;color:' + C('ice') + '}.u3-ln .pc small{display:block;font-size:11.5px;color:' + C('text2') + ';font-weight:600;margin-top:2px}.u3-ln[data-tone=warn] .pc b{color:' + C('warn') + '}.u3-ln[data-tone=full] .pc b{color:' + C('neg') + '}',
+    '.u3-ln .u3-track{height:8px;border-radius:4px}.u3-ln .st{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:' + C('text2') + '}.u3-ln .st b{color:' + C('text') + ';font-weight:700}',
+    '.u3-block .u3-track{margin-top:14px}',
+    '.u3-ln .subs{display:flex;flex-direction:column;gap:8px;border-top:1px solid ' + C('line') + ';padding-top:8px}.u3-ln .sr{display:grid;grid-template-columns:minmax(0,1fr) 72px 48px;gap:8px;align-items:center;font-size:13px}.u3-ln .sr b{text-align:right;color:' + C('ice') + '}.u3-ln .sr small{grid-column:1/-1;font-size:12px;color:' + C('text2') + '}',
+    '.u3-warnrow{display:flex;align-items:center;gap:8px;background:' + C('warn-bg') + ';color:' + C('warn') + ';border-radius:var(--u3-r-sm);padding:6px 10px;font-size:12.5px;font-weight:600}.u3-warnrow span{flex:1}.u3-warnrow button{color:' + C('ice') + ';font-weight:700;min-height:36px;padding:0 6px}',
+    '.u3-tools .u3-btn[data-kind=secondary]{flex:0 0 34%}.u3-lsec{padding:6px 12px}.u3-lsec h2{padding:8px 0 4px;font-size:15px}.u3-lsec h2 .n{margin-left:auto;font-size:12.5px;font-weight:700;color:' + C('text2') + '}',
+    '.u3-lr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid ' + C('line') + '}.u3-lsec h2+.u3-lr{border-top:0}.u3-lr .l{min-width:0}.u3-lr .set{font-weight:500;color:' + C('text2') + '}.u3-lr .u3-val{max-width:none}.u3-cert{font-size:11.5px;color:' + C('text3') + ';margin-top:4px}',
+    '.u3-main[data-enter] .u3-track i{animation:u3-grow 400ms var(--u3-m-out) both}@keyframes u3-grow{from{transform:scaleX(0)}}',
     // motion
     '@keyframes u3-pill-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@keyframes u3-sweep{0%{transform:translateY(0)}80%{transform:translateY(min(360px,44vh))}100%{transform:translateY(min(360px,44vh));opacity:.2}}',
     '@keyframes u3-shim{from{background-position:200% 0}to{background-position:-200% 0}}@keyframes u3-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes u3-rot{to{transform:rotate(360deg)}}',
     '@keyframes u3-fade{from{opacity:.4}to{opacity:1}}@keyframes u3-warnflash{50%{color:' + C('warn') + '}}@keyframes u3-enter{from{opacity:0}to{opacity:1}}',
-    '.u3-main[data-enter]{animation:u3-enter 160ms ease-out both}',
+    '.u3-main[data-enter]>*{animation:u3-enter 160ms ease-out both}', // the content fades in; the main layer stays opaque so the camera under it never shows through
     '@media (prefers-reduced-motion:reduce){.u3-root *{transition:none!important;animation:none!important}.u3-sheet{transition:opacity 120ms linear!important}.u3-vf .sweep{animation:none!important;opacity:.7}}'
   ].join('\n');
 }
@@ -17505,6 +17528,169 @@ function pileBar(m) {
   return button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan' }) + (m.canSheet && n ? button('Add ' + (m.addable || n) + ' to Sheet', 'psheet', { icon: 'sheet', disabled: !m.addable }) : '');
 }
 
+// ── Home, Open and Locks (group 2) ──────────────────────────────────────────
+//   Every number comes from the page's own lock data (the allocation, the locks list, the cap, the window): a screen without its data says which source it needs.
+//   Home:  m = { greeting, sub, logo, offline, hidden, unavailable, pile: { count, payText, pctText } | null,
+//                locks: { state: 'loading'|'error'|'ok', used, limit, pct, tone, count } , lanes: { state, room, total, pct },
+//                open: { state: 'loading'|'error'|'none'|'ok', label, err, groups: [lane], more } , recent: { state, rows: [{ name, sub, you }] } }
+//   Open:  m = { unavailable, offline, loading, err, hasAlloc, cats: [{ key, label, active }], label, groups: [lane], empty, pill: { word, tone, icon, text }, age, info, notes, hidden }
+//          lane = { id, name, rules, pct, overflow, usedPct, usedText, leftText, status ('ROOM'|'TIGHT'|'FULL'), full, openCount, expandable, expanded, subs: [{ range, pct, usedPct, room }] }
+//   Locks: m = { unavailable, offline, loading, err, cap: { used, limit, pct, status } | null, count, youText, avgPct, marketText, notice, pill, hidden,
+//                rows: [row], queued: [row], pending: [row], missed: [row] }   row = { name, number, set, grader, grade, certText, cert, when, you, rate, market, note, reason }
+
+function greetingText(hour, name) {
+  var h = Number(hour);
+  var n = String(name || '').trim();
+  if (hour === null || hour === undefined || !isFinite(h)) return n ? 'Welcome back, ' + n : 'Welcome back';
+  return (h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening') + (n ? ', ' + n : '');
+}
+function offlineStrip() { return '<div class="u3-offline" role="status">' + icon('wifi-off', 16) + 'Offline &middot; showing the last numbers</div>'; }
+function linkBtn(text, act, o) { return '<button type="button" class="u3-link" data-u3-act="' + esc(act) + '"' + (o && o.expanded !== undefined ? ' aria-expanded="' + (o.expanded ? 'true' : 'false') + '"' : '') + '>' + esc(text) + (o && o.noIcon ? '' : icon('chevron', 16)) + '</button>'; }
+function lockOnly(what) {
+  return card(empty('Lock accounts only', 'This login prices cards. ' + what + ' show here for lock accounts.', 'a lock account on the Triumph feed', { icon: 'lock', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }));
+}
+function skeletonCard(n) { var h = ''; for (var i = 0; i < (n || 1); i++) h += '<div class="u3-card u3-ln" aria-busy="true"><div class="u3-shim" style="height:20px;width:55%"></div><div class="u3-shim" style="height:8px;width:100%"></div><div class="u3-shim" style="height:12px;width:70%"></div></div>'; return h; }
+function lanePct(g) { return g.full ? 'full' : g.pct || ''; }
+
+/** One lane of Open (SPEC 3.12): range, grade rule, "from 77%", a track, used and left. Tight is amber and says "tight"; full is dimmed, coral and says "try next week". */
+function openLane(g, hidden) {
+  var tone = g.full ? 'full' : g.status === 'TIGHT' ? 'warn' : '';
+  // under the percent: full says try next week, tight says tight, a lane with room says what it pays once it fills (the function's own overflow rate), else what the percent is of
+  var cap = g.full ? 'try next week' : tone === 'warn' ? 'tight' : g.pct && g.overflow ? 'then ' + g.overflow + ' once full' : g.pct ? 'of CL value' : '';
+  var usedHtml = (g.expandable && !g.full ? esc(g.usedText) + ' &middot; ' + esc(g.openCount) + ' ranges open' : esc(g.usedText)) + (tone === 'warn' ? ' &middot; tight' : '');
+  var inner = '<div class="top"><div class="rg"><span>' + esc(g.name) + '</span>' + (g.rules ? chip(g.rules, { kind: 'quiet' }) : '') + '</div>' +
+    '<div class="pc"><b class="u3-num">' + esc(lanePct(g)) + '</b>' + (cap ? '<small' + (g.overflow && !g.full && tone !== 'warn' ? ' data-u3="overflow"' : '') + '>' + esc(cap) + '</small>' : '') + '</div></div>' +
+    meter(g.full ? 100 : g.usedPct, tone || undefined) +
+    '<div class="st"><span>' + usedHtml + '</span>' + (hidden ? '' : '<b class="u3-num">' + esc(g.full ? 'Full' : g.leftText) + '</b>') + '</div>';
+  if (g.expanded) inner += '<div class="subs">' + arr(g.subs).map(function (s) {
+    return '<div class="sr"><span class="u3-num">' + esc(s.range) + '</span>' + meter(s.usedPct) + '<b class="u3-num">' + esc(s.pct || '') + '</b>' + (s.room && !hidden ? '<small>' + esc(s.room) + '</small>' : '') + '</div>';
+  }).join('') + '</div>';
+  var attrs = ' data-u3-lane="' + esc(g.id) + '"' + (tone ? ' data-tone="' + tone + '"' : '');
+  if (g.expandable && !g.full) return '<button type="button" class="u3-card u3-ln"' + attrs + ' data-u3-act="grp:' + esc(g.id) + '" aria-expanded="' + (g.expanded ? 'true' : 'false') + '">' + inner + '</button>';
+  return '<div class="u3-card u3-ln"' + attrs + '>' + inner + '</div>';
+}
+
+function openStatusRow(m, groups) {
+  var p = m.pill || {};
+  var open = groups.filter(function (g) { return !g.full; }).length;
+  var text = p.word === 'Locking open' && groups.length ? open + ' of ' + groups.length + (groups.length === 1 ? ' lane has' : ' lanes have') + ' room' : (p.text || (groups.length ? open + ' of ' + groups.length + (groups.length === 1 ? ' lane has' : ' lanes have') + ' room' : ''));
+  if (!p.word && !text) return '';
+  return '<div class="u3-statrow" data-u3="status">' + (p.word ? pill(p.word, p.tone || 'ice', p.icon || 'clock') : '') + (text ? '<span class="t">' + esc(text) + '</span>' : '') + '</div>';
+}
+
+RENDER.open = function (m) {
+  m = m || {};
+  var info = '<button type="button" class="u3-disc" data-u3-act="info" aria-label="What these numbers mean" aria-expanded="' + (m.info ? 'true' : 'false') + '">' + icon('info') + '</button>';
+  var h = header('Open', { sub: 'Lanes with room this week' + (m.age ? ' · ' + m.age : ''), right: info });
+  if (m.offline) h += offlineStrip();
+  h += '<div class="u3-scroll" data-u3="open">';
+  if (m.unavailable) return h + lockOnly('Open ranges') + '</div>';
+  var groups = arr(m.groups);
+  var cats = arr(m.cats);
+  if (cats.length > 1) h += '<div class="u3-seg" role="group" aria-label="Category"' + (cats.length > 3 ? ' data-scroll="1"' : '') + '>' + cats.map(function (c) { return '<button type="button" data-u3-act="cat:' + esc(c.key) + '" aria-pressed="' + (c.active ? 'true' : 'false') + '">' + esc(c.label) + '</button>'; }).join('') + '</div>';
+  if (m.info) h += card('<h2>' + icon('info', 16) + 'What these numbers mean</h2><p class="u3-note" style="margin-top:6px">Percents are of the Card Ladder value.</p>' + arr(m.notes).map(function (n) { return '<p class="u3-note" style="margin-top:6px">' + esc(n) + '</p>'; }).join(''), { id: 'info' });
+  if (m.loading || (!m.hasAlloc && !m.err)) return h + '<div class="u3-statrow" aria-busy="true"><div class="u3-shim" style="height:28px;width:120px;border-radius:14px"></div></div>' + skeletonCard(3) + '</div>';
+  if (!m.hasAlloc && m.err) return h + card(empty('Could not load what is open', m.err, 'the Triumph allocation', { icon: 'alert', button: { text: 'Try again', act: 'refresh-alloc', kind: 'secondary' } }), { id: 'error' }) + '</div>';
+  h += openStatusRow(m, groups);
+  if (m.err) h += '<div class="u3-warnrow" role="alert" data-u3="stale">' + icon('alert', 16) + '<span>' + esc(m.err) + ' Showing the last numbers.</span><button type="button" data-u3-act="refresh-alloc">Try again</button></div>';
+  if (!groups.length) return h + card(empty('Nothing is open right now', m.empty || 'No price ranges have room in this category.', '', { icon: 'open', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'none' }) + '</div>';
+  var open = groups.filter(function (g) { return !g.full; });
+  if (!open.length) h += card(empty('Every lane is full', 'Lanes open again with next week’s allocation. Cards you queue lock when the window opens.', '', { icon: 'lock' }), { id: 'allfull' });
+  h += groups.map(function (g) { return openLane(g, !!m.hidden); }).join('');
+  return h + '</div>';
+};
+
+function lockRow3(r, hidden, kind) {
+  var st = kind === 'queued' ? chip('Queued', { tone: 'ice' }) : kind === 'pending' ? chip('Not confirmed', { tone: 'warn' }) : kind === 'missed' ? chip('Not locked', { tone: 'neg' }) : chip('Locked', { tone: 'pos' });
+  var nm = esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + (r.set ? ' <span class="set">&middot; ' + esc(r.set) + '</span>' : '');
+  var right = kind === 'missed' ? '' : '<div class="u3-val"><div class="v u3-num">' + esc(r.you || '') + '</div>' + (!hidden && r.rate ? '<div class="p">' + esc(r.rate) + (r.market ? ' of ' + esc(r.market) : '') + '</div>' : '') + '</div>';
+  return '<div class="u3-lr" data-u3-lock="' + esc(r.cert) + '" data-status="' + (kind || 'locked') + '"><div class="l"><div class="u3-name">' + nm + '</div><div class="u3-meta">' + gradeChip(r.grader, r.grade, '') + st + (r.when ? '<span>' + esc(r.when) + '</span>' : '') + '</div>' +
+    (r.certText ? '<div class="u3-cert" data-u3="cert">' + esc(r.certText) + '</div>' : '') +
+    (kind === 'queued' && r.note ? '<div class="u3-note">' + esc(r.note) + '</div>' : '') +
+    (kind === 'missed' && r.reason ? '<div class="u3-note" data-u3="why">' + esc(r.reason) + '</div>' : '') +
+    (kind === 'queued' ? '<button type="button" class="u3-link" data-u3-act="unq" data-cert="' + esc(r.cert) + '" aria-label="Take ' + esc(r.cert) + ' off my list">Take off my list</button>' : '') + '</div>' + right + '</div>';
+}
+function lockSection(title, rows, kind, hidden, id) {
+  if (!rows.length) return '';
+  return '<section class="u3-card u3-lsec" data-u3="' + id + '"><h2>' + esc(title) + '<span class="n">' + rows.length + '</span></h2>' + rows.map(function (r) { return lockRow3(r, hidden, kind); }).join('') + '</section>';
+}
+
+RENDER.locks = function (m) {
+  m = m || {};
+  var h = header('Locks', { sub: m.sub || 'This week, since Friday 8 PM ET' });
+  if (m.offline) h += offlineStrip();
+  h += '<div class="u3-scroll" data-u3="locks">';
+  if (m.unavailable) return h + lockOnly('Your locks') + '</div>';
+  var hidden = !!m.hidden;
+  var rows = arr(m.rows), queued = arr(m.queued), pending = arr(m.pending), missed = arr(m.missed);
+  if (m.loading) return h + '<section class="u3-block" aria-busy="true"><div class="u3-shim" style="height:18px;width:40%"></div><div class="u3-shim" style="height:48px;width:55%;margin-top:10px"></div></section>' + skeletonCard(2) + '</div>';
+  if (m.err && !m.hasData) return h + card(empty('Could not load your locks', m.err, 'your locks from Triumph', { icon: 'alert', button: { text: 'Try again', act: 'refresh-locks', kind: 'secondary' } }), { id: 'error' }) + '</div>';
+  var cap = m.cap;
+  var used = cap ? cap.used : rows.length;
+  var ctone = cap && cap.status === 'FULL' ? 'full' : cap && cap.status === 'TIGHT' ? 'warn' : '';
+  var side = '';
+  if (m.youText) side += '<div><b class="u3-num">' + esc(m.youText) + '</b> locked</div>';
+  if (!hidden && m.avgPct) side += '<div><b>' + esc(m.avgPct) + '</b> avg of market</div>';
+  if (cap) side += '<div class="left" data-tone="' + (ctone || 'ok') + '">' + esc(Math.max(0, cap.limit - cap.used)) + ' left this week</div>';
+  h += '<section class="u3-block" data-u3="locks-used"><div class="u3-hero" style="align-items:flex-start"><div><div class="u3-eyebrow">' + (cap ? 'Locks used' : 'Locks this week') + '</div>' +
+    '<div class="u3-big u3-num" data-size="md" data-u3-used="' + used + '">' + esc(used) + '<span class="u3-dec">' + (cap ? ' of ' + esc(cap.limit) : ' locked') + '</span></div></div><div class="u3-side">' + side + '</div></div>' + (cap ? meter(cap.pct, ctone || undefined) : '') + '</section>';
+  if (cap && cap.status === 'FULL') h += '<div class="u3-statrow">' + pill('Lock limit reached', 'neg', 'alert') + '<span class="t">All ' + esc(cap.limit) + ' locks are used this week.</span></div>';
+  else if (cap && cap.status === 'TIGHT') h += '<div class="u3-statrow">' + pill('Near the limit: ' + Math.max(0, cap.limit - cap.used) + ' left', 'warn', 'alert') + '</div>';
+  else if (m.pill && m.pill.word && (queued.length || m.pill.tone !== 'pos')) h += '<div class="u3-statrow">' + pill(m.pill.word, m.pill.tone || 'ice', m.pill.icon || 'clock') + (m.pill.text ? '<span class="t">' + esc(m.pill.text) + '</span>' : '') + '</div>';
+  h += '<div class="u3-acts u3-tools">' + button(rows.length ? 'Copy ' + rows.length + ' for ticket' : 'Copy for ticket', 'copy', { icon: 'copy', grow: true, disabled: !rows.length }) + button('CSV', 'csv', { kind: 'secondary', icon: 'sheet', disabled: !rows.length }) + '</div>';
+  if (m.notice) h += '<p class="u3-note" role="status" data-u3="notice">' + esc(m.notice) + '</p>';
+  if (m.err) h += '<div class="u3-warnrow" role="alert" data-u3="stale">' + icon('alert', 16) + '<span>' + esc(m.err) + ' Showing the last list.</span><button type="button" data-u3-act="refresh-locks">Try again</button></div>';
+  if (!rows.length && !queued.length && !pending.length && !missed.length) return h + card(empty('No locks this week', 'Lock a slab from the Scan tab and it shows up here.', '', { icon: 'lock', button: { text: 'Scan a slab', act: 'tab:scan' } }), { id: 'none' }) + '</div>';
+  h += lockSection('Locked', rows, 'locked', hidden, 'locked') + lockSection('Queued for 3 AM', queued, 'queued', hidden, 'queued') +
+    lockSection('Not confirmed yet', pending, 'pending', hidden, 'pending') + lockSection('Not locked', missed, 'missed', hidden, 'missed');
+  if (pending.length) h += '<p class="u3-note">We sent the unconfirmed ones to Triumph and never heard back. They are checked again each time you open this list.</p>';
+  return h + '</div>';
+};
+
+function homeLane(g, hidden) {
+  var tone = g.full ? 'full' : g.status === 'TIGHT' ? 'warn' : '';
+  return '<div class="u3-hl"' + (tone ? ' data-tone="' + tone + '"' : '') + '><div class="top"><span class="rg">' + esc(g.name) + (g.rules ? ' <em>' + esc(g.rules) + '</em>' : '') + '</span><b class="u3-num">' + esc(lanePct(g)) + '</b></div>' + meter(g.full ? 100 : g.usedPct, tone || undefined) +
+    '<div class="st"><span>' + esc(g.usedText) + (tone === 'warn' ? ' &middot; tight' : '') + '</span>' + (hidden ? '' : '<span>' + esc(g.full ? 'Full' : g.leftText) + '</span>') + '</div></div>';
+}
+function homeTile(label, iconName, t, act) {
+  var body;
+  if (!t || t.state === 'loading') body = '<div class="n"><div class="u3-shim" style="height:28px;width:60px"></div></div><div class="u3-shim" style="height:6px;width:100%"></div>';
+  else if (t.state === 'error') body = '<div class="n">-</div><div class="u3-note">Could not load</div>';
+  else body = '<div class="n u3-num">' + esc(t.big) + '<small>' + esc(t.of || '') + '</small></div>' + (t.pct !== null && t.pct !== undefined ? meter(t.pct, t.tone || undefined) : '<div class="u3-note">' + esc(t.note || '') + '</div>');
+  return '<button type="button" class="u3-tile" data-u3-act="' + esc(act) + '"><span class="k">' + icon(iconName, 17) + esc(label) + '</span>' + body + '</button>';
+}
+
+RENDER.home = function (m) {
+  m = m || {};
+  var hidden = !!m.hidden;
+  var h = '<header class="u3-top u3-home"><span class="u3-pen"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></span><div style="flex:1;min-width:0"><h1>' + esc(m.greeting || 'Welcome back') + '</h1><div class="u3-sub">' + esc(m.sub || '') + '</div></div>' +
+    '<button type="button" class="u3-disc" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button></header>';
+  if (m.offline) h += offlineStrip();
+  h += '<div class="u3-scroll" data-u3="home">';
+  var p = m.pile;
+  h += '<section class="u3-block" data-u3="visit"><div class="u3-eyebrow">This visit</div><div class="u3-hero">' + heroNumber(p && p.payText ? p.payText : '$0.00', { size: 'md' }) + '<div class="u3-side">' +
+    (p ? '<div><b>' + esc(p.count) + '</b> ' + (p.count === 1 ? 'card' : 'cards') + ' in the pile</div>' + (!hidden && p.pctText ? '<div><b>' + esc(p.pctText) + '</b> of market</div>' : '') : '<div>Nothing in the pile yet</div>') +
+    linkBtn(p ? 'Open pile' : 'Scan a slab', p ? 'pile' : 'tab:scan', { noIcon: true }) + '</div></div></section>';
+  if (m.unavailable) return h + lockOnly('Locks and open ranges') + '</div>';
+  h += '<div class="u3-tiles" data-u3="tiles">' + homeTile('Locks this week', 'lock', m.locks, 'tab:locks') + homeTile('Lanes with room', 'open', m.lanes, 'tab:open') + '</div>';
+  var o = m.open || { state: 'loading' };
+  var oh = '<div class="u3-hd"><h2>' + icon('open', 18) + 'Open now' + (o.label ? ' &middot; ' + esc(o.label) : '') + '</h2>' + linkBtn('All lanes', 'tab:open') + '</div>';
+  if (o.state === 'loading') oh += skeleton(3);
+  else if (o.state === 'error') oh += '<p class="u3-note">' + esc(o.err || 'Could not load what is open.') + '</p><div class="u3-acts" style="margin-top:6px">' + button('Try again', 'refresh-alloc', { kind: 'secondary', sm: true }) + '</div>';
+  else if (o.state === 'none') oh += '<p class="u3-note">Nothing has room right now.</p>';
+  else oh += arr(o.groups).map(function (g) { return homeLane(g, hidden); }).join('');
+  h += '<section class="u3-card u3-hcard" data-u3="opennow">' + oh + '</section>';
+  var rc = m.recent || { state: 'loading', rows: [] };
+  var rh = '<div class="u3-hd"><h2>' + icon('clock', 18) + 'Recent</h2>' + linkBtn('Locks', 'tab:locks') + '</div>';
+  if (rc.state === 'loading') rh += skeleton(2);
+  else if (rc.state === 'error') rh += '<p class="u3-note">Could not load your locks.</p>';
+  else if (!arr(rc.rows).length) rh += '<p class="u3-note">No locks yet this week. Lock a slab from the Scan tab and it shows here.</p>';
+  else rh += arr(rc.rows).map(function (r) { return '<div class="u3-rc"><i aria-hidden="true"></i><div class="l"><div class="u3-name">' + esc(r.name) + '</div><div class="u3-note">' + esc(r.sub) + '</div></div><b class="u3-num">' + esc(r.you || '') + '</b></div>'; }).join('');
+  h += '<section class="u3-card u3-hcard" data-u3="recent">' + rh + '</section>';
+  return h + '</div>';
+};
+function homeBar() { return button('Scan a slab', 'tab:scan', { icon: 'scan' }); }
+
 RENDER.scan = function (m) { var p = renderScan(m || {}); return p.cam + p.sheet; };
 
 /** Every part of the v3 shell for a tab: { main (the non-scan screen), bar, tabs, scan: renderScan() } so the page sets the parts it owns (the sheet persists, so it can animate). */
@@ -17515,6 +17701,7 @@ function render(tab, m, o) {
   if (isScan) { out.scan = renderScan(m); return out; }
   out.main = screenHtml(tab, m);
   if (tab === 'pile') out.bar = pileBar(m);
+  if (tab === 'home') out.bar = homeBar();
   return out;
 }
 
@@ -17594,6 +17781,9 @@ window.Ux3 = {
   render: render,
   screenHtml: screenHtml,
   galleryHtml: galleryHtml,
+  greetingText: greetingText,
+  homeBar: homeBar,
+  openLane: openLane,
 };
 })();
 /* SCANNER-CORE:END */
@@ -35648,7 +35838,7 @@ var CompsPane = (function () {
     // the page already holds (the card on screen, its offer and breakdown, the pile, the batch, the raw tray, the lock lookup) and routes every tap to the SAME page function
     // v2 and the old screens use (takeCard, removePileRow, lkAct, SheetPane.addBatch, SinglesPane.v3 ...). Nothing here prices anything. With the gate off the only thing
     // that runs is ux3Want(): no element is made, no class is set, no function is wrapped. UX v2 yields while v3 is on (ux2Want), its model functions stay in use.
-    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, hold: null, drag: null, dragged: 0, rs: 0, enter: false, styleEls: [], countRaf: 0 };
+    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', cat: null, exp: {}, info: false, parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, hold: null, drag: null, dragged: 0, rs: 0, enter: false, styleEls: [], countRaf: 0 };
     function ux3Hall() { try { return localStorage.getItem(Ux3.HALL_KEY) === '1'; } catch (e) { return false; } }
     function ux3Want() {
       if (!session) return false;
@@ -35691,6 +35881,7 @@ var CompsPane = (function () {
       document.body.appendChild(ux3.root);
       try { document.body.classList.add('u3'); } catch (e) { /* no class list */ }
       ux2Wrap(); // the page's own redraws (a card, the pile, the locks, a cert being read, the raw tray) reach ux2Touch, which now draws v3
+      if (!ux3.noticeWrapped) { ux3.noticeWrapped = true; var oln = lkNotice; lkNotice = function (text) { var r = oln.apply(this, arguments); if (ux3.on && text) { try { ux3Toast(String(text)); } catch (e) { /* the page's own notice stands */ } } return r; }; } // Copied / Saved / could not copy: v3 says it as its toast
       try { if (portalPane) leavePortal(); } catch (e) { /* the scanner is what shows */ }
       if (lkLocks(lk.mode)) { lkLoadAlloc(false); lkLoadLocks(false); }
       ux3Resize();
@@ -35859,6 +36050,114 @@ var CompsPane = (function () {
       };
     }
 
+    // ── Home, Open, Locks: the same data the lock screens and v2 read (lk.alloc, lk.data, ux2.cap, the window), through Ux2.openView / LockMode, nothing priced here ──
+    function ux3Offline() { try { return typeof navigator !== 'undefined' && navigator.onLine === false; } catch (e) { return false; } }
+    function ux3Name() {
+      var u = '';
+      try { u = typeof sessionUsername === 'function' ? sessionUsername() : ''; } catch (e) { u = ''; }
+      if (!u) { try { u = String(session && session.email || '').split('@')[0]; } catch (e2) { u = ''; } }
+      u = String(u || '');
+      return /^[A-Za-z]{2,20}$/.test(u) ? u.charAt(0).toUpperCase() + u.slice(1).toLowerCase() : '';
+    }
+    /** The locking window as one pill word and the page's own sentence about it (LockMode.bannerOf / windowLine through ux2WinLine). */
+    function ux3Pill() {
+      var line = ux2WinLine(), w = lk.win, text = line ? line.text : '';
+      if (lk.ctx && lk.ctx.paused) return { word: 'Locking paused', tone: 'warn', icon: 'alert', text: text };
+      if (w && w.open === true) return { word: 'Locking open', tone: 'pos', icon: 'check', text: text };
+      if (w && w.open === false) return { word: 'Locking closed', tone: 'ice', icon: 'clock', text: text };
+      return { word: '', tone: 'ice', icon: 'clock', text: text };
+    }
+    /** The lowest "once a range is full" rate the function sent for the open ranges of one group of the category on show: its own overflowPct, never worked out here. '' when none, or when it is the percent already shown. */
+    function ux3Overflow(cat, id, shown) {
+      try {
+        var best = null;
+        (lk.alloc.categories || []).forEach(function (c) {
+          if (c.key !== cat) return;
+          (c.groups || []).forEach(function (g) {
+            if (String(g.id) !== String(id)) return;
+            (g.ranges || []).forEach(function (r) {
+              var open = r && r.open !== false && r.full !== true && (r.unlimited === true || (hasNumber(r.left) && Number(r.left) > 0));
+              if (open && hasNumber(r.overflowPct) && (best === null || Number(r.overflowPct) < best)) best = Number(r.overflowPct);
+            });
+          });
+        });
+        var t = best === null ? '' : Ux2.pctText(best);
+        return t && String(shown || '').indexOf(t) < 0 ? t : ''; // not said twice: a "from 72%" lane already shows the overflow rate
+      } catch (e) { return ''; }
+    }
+    function ux3OpenGroups() {
+      var v = Ux2.openView(lk.alloc, { cat: ux3.cat, expanded: ux3.exp, fullsOpen: {} });
+      ux3.cat = v.cat;
+      v.groups = v.groups.map(function (g) {
+        return { id: g.id, name: g.name.replace('-', ' to '), rules: g.rules, pct: g.pct, overflow: ux3Overflow(v.cat, g.id, g.pct), usedPct: g.usedPct, usedText: g.usedText, leftText: g.leftText, status: g.status, full: g.full, openCount: g.openCount, expandable: g.expandable, expanded: g.expanded,
+          subs: g.subs.map(function (s) { return { range: s.range.replace('-', ' to '), pct: s.pct, usedPct: s.usedPct, room: s.room }; }) };
+      });
+      return v;
+    }
+    function ux3OpenModel() {
+      var m = { unavailable: !lkLocks(lk.mode) && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline(), info: ux3.info, notes: [LockMode.ALLOC_NOTES.shared, LockMode.ALLOC_NOTES.aboutRate, LockMode.ALLOC_NOTES.psa] };
+      if (m.unavailable) return m;
+      m.loading = lk.mode === 'check' || (lk.allocBusy && !lk.alloc);
+      m.hasAlloc = !!lk.alloc; m.err = lk.allocErr || '';
+      if (lk.alloc && lk.alloc.ownLookupsCounted) m.notes.push(LockMode.ALLOC_NOTES.counted);
+      var v = ux3OpenGroups();
+      m.cats = v.cats; m.label = v.label; m.groups = v.groups; m.empty = v.empty;
+      m.pill = ux3Pill();
+      try { m.age = lk.alloc ? LockMode.updatedText(lkAllocAgeNow()) : ''; } catch (e) { m.age = ''; }
+      return m;
+    }
+    function ux3LockRow(l, now) {
+      var r = LockMode.lockRow(l, now), parts = CardView.shortCard(l.card || '');
+      return { name: parts.card || r.name, number: parts.number || '', set: parts.set || '', grader: l.grader, grade: gradeNum(l.grade), certText: l.cert !== null && l.cert !== undefined && l.cert !== '' ? [l.grader ? String(l.grader).toUpperCase() : '', l.cert].filter(Boolean).join(' ') : '', cert: String(l.cert), when: r.when, you: r.youGet, rate: r.rate, market: String(r.market || '').replace(/\.00$/, ''), note: r.note, reason: l.reason || '' };
+    }
+    function ux3LocksModel() {
+      var m = { unavailable: !lkLocks(lk.mode) && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline() }; // the page's notices (Copied, Saved) come up as v3's toast: see ux3Mount
+      if (m.unavailable) return m;
+      var d = lk.data, now = Date.now();
+      m.hasData = !!d; m.loading = lk.mode === 'check' || (!d && lk.dataBusy); m.err = lk.dataErr || '';
+      m.pill = ux3Pill();
+      m.cap = Ux2.capLine(ux2.cap);
+      if (m.cap) { var cp = ux2.cap; m.cap = { used: Math.max(0, Math.round(Number(cp.outstanding))), limit: Math.round(Number(cp.limit)), pct: m.cap.pct, status: m.cap.status }; }
+      if (!d) return m;
+      var scoped = LockMode.locksInScope(d.locks, now, 'week'), sum = LockMode.locksSummary(scoped);
+      m.rows = scoped.map(function (l) { return ux3LockRow(l, now); });
+      m.queued = (d.queued || []).map(function (l) { return ux3LockRow(l, now); });
+      m.pending = (d.pending || []).map(function (l) { return ux3LockRow(l, now); });
+      m.missed = (d.notLocked || []).map(function (l) { return ux3LockRow(l, now); });
+      m.count = scoped.length;
+      m.youText = scoped.length && sum.youGet > 0 ? money(Math.round(sum.youGet * 100)).replace(/\.00$/, '') : '';
+      m.avgPct = sum.market > 0 && sum.youGet > 0 ? Ux2.pctText(Math.round(sum.youGet / sum.market * 100)) : '';
+      return m;
+    }
+    function ux3HomeModel() {
+      var m = { unavailable: !lkLocks(lk.mode) && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline(), pile: null };
+      var hr = null;
+      try { hr = new Date().getHours(); } catch (e) { hr = null; }
+      m.greeting = Ux3.greetingText(hr, ux3Name());
+      var dl = '';
+      try { dl = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }); } catch (e) { dl = ''; }
+      var pl = m.unavailable ? null : ux3Pill();
+      m.sub = [dl, pl && pl.word ? pl.word : ''].filter(Boolean).join(' · '); // the window in two words ("Locking open"); Open and Locks say the page's whole sentence
+      try { var pm = ux3PileModel(); if (pm.count) m.pile = { count: pm.count, payText: pm.payText, pctText: pm.pctText }; } catch (e) { m.pile = null; }
+      if (m.unavailable) return m;
+      var cap = Ux2.capLine(ux2.cap), d = lk.data, scoped = d ? LockMode.locksInScope(d.locks, Date.now(), 'week') : [];
+      if (!d) m.locks = lk.dataBusy || lk.mode === 'check' ? { state: 'loading' } : { state: lk.dataErr ? 'error' : 'loading' };
+      else if (cap) m.locks = { state: 'ok', big: String(Math.max(0, Math.round(Number(ux2.cap.outstanding)))), of: ' of ' + Math.round(Number(ux2.cap.limit)), pct: cap.pct, tone: cap.status === 'FULL' ? 'full' : cap.status === 'TIGHT' ? 'warn' : '' };
+      else m.locks = { state: 'ok', big: String(scoped.length), of: '', note: scoped.length === 1 ? 'card locked this week' : 'cards locked this week' };
+      var recentRows = scoped.slice(0, 2).map(function (l) { var r = ux3LockRow(l, Date.now()); return { name: (r.name + (r.number ? ' ' + r.number : '')) + ' locked', sub: [r.set, r.grader && r.grade ? String(r.grader).toUpperCase() + ' ' + r.grade : '', r.when].filter(Boolean).join(' · '), you: r.you }; });
+      m.recent = !d ? { state: lk.dataErr && !lk.dataBusy ? 'error' : 'loading', rows: [] } : { state: 'ok', rows: recentRows };
+      if (!lk.alloc) {
+        var ld = lk.allocBusy || lk.mode === 'check' || !lk.allocErr;
+        m.lanes = ld ? { state: 'loading' } : { state: 'error' };
+        m.open = ld ? { state: 'loading' } : { state: 'error', err: lk.allocErr };
+      } else {
+        var v = ux3OpenGroups(), open = v.groups.filter(function (g) { return !g.full; });
+        m.lanes = { state: 'ok', big: String(open.length), of: ' of ' + v.groups.length, pct: v.groups.length ? Math.round(open.length / v.groups.length * 100) : 0, tone: v.groups.length && !open.length ? 'full' : '' };
+        m.open = open.length ? { state: 'ok', label: v.label, groups: open.slice(0, 3) } : { state: 'none', label: v.label };
+      }
+      return m;
+    }
+
     // ── drawing ──
     function ux3Set(part, html) {
       ux3.html[part] = html;
@@ -35880,6 +36179,9 @@ var CompsPane = (function () {
         ux3.wasChk = chkNow;
         m.stop = ux3.stop;
       } else if (tab === 'pile') m = ux3PileModel();
+      else if (tab === 'home') m = ux3HomeModel();
+      else if (tab === 'open') m = ux3OpenModel();
+      else if (tab === 'locks') m = ux3LocksModel();
       else if (tab === 'settings') m = { hall: ux3Hall() };
       var out = Ux3.render(tab, m, { badge: ux3Badge() });
       try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); } catch (e) { /* attributes are cosmetic */ }
@@ -35998,6 +36300,13 @@ var CompsPane = (function () {
         ux3SetTab('scan');
         return;
       }
+      if (act.indexOf('cat:') === 0) { ux3.cat = act.slice(4); ux3Render(); return; }
+      if (act.indexOf('grp:') === 0) { var gid = act.slice(4); if (ux3.exp[gid]) delete ux3.exp[gid]; else ux3.exp[gid] = true; ux3Render(); return; }
+      if (act === 'info') { ux3.info = !ux3.info; ux3Render(); return; }
+      if (act === 'copy' || act === 'csv') { lkAct(act, null); return; } // the lock screens' own Copy for ticket and Download CSV
+      if (act === 'unq') { lkAct('unqueue', a.getAttribute('data-cert')); return; }
+      if (act === 'refresh-alloc') { lkAct('alloc-refresh'); ux3Render(); return; }
+      if (act === 'refresh-locks') { lkAct('locks-refresh'); ux3Render(); return; }
       if (act === 'sheet1') { ux3AddToSheet(currentKey, true); return; }
       if (act === 'psheet') { ux3AddToSheet(null, false); return; }
     }
