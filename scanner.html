@@ -16743,24 +16743,28 @@ window.Ux2 = {
 
 (function () {
 'use strict';
-// UX v3: the clean-slate front-end layer, shipped HIDDEN behind ?ux=3. It shares NO styling, layout or markup with UX v2 (scanner/ux2.js): it only
-// reuses the page's data and logic (the scan card, the allocation, the locks, the pile, the Sheet), which the page's UX3 block hands in as plain
-// view models. Everything here is pure (strings in, strings out), so a screen is rebuilt by editing one function and one token.
+// UX v3 "Ice Floor": the clean-slate front end, shipped HIDDEN behind ?ux=3. It shares NO styling, layout or markup with UX v2 (scanner/ux2.js): every class here
+// starts u3-, every colour is a token, and the module only reads what the page's UX3 block hands it as plain view models (the card on screen, its offer, the
+// pile, the batch, the raw tray). Everything in this file is pure (strings in, strings out), so a screen is rebuilt by editing one function and one token.
 //
-// STATUS: scaffold. TOKENS below are a NEUTRAL PLACEHOLDER (greys, no brand colour, no chosen layout) so the structure can be built before the design
-// spec lands; swapping the spec in means replacing TOKENS only. Components take tokens through CSS variables and never hard-code a colour.
+// Design source of truth: docs/ux/ux3/SPEC.md (tokens, components, states, motion) and the recommended-*.png mocks. Direction B, dark, with a Bright hall mode.
+// Built so far: Scan (camera first, the pull-up sheet with three stops, the explicit CONFIRM-THIS-MATCH step for a raw card, Batch) and Pile. Home, Open,
+// Locks, Sheet and Settings are still the inventory placeholders (screenHtml), behind a working tab bar.
 //
 // The gate (on): ?ux=3 in the URL, or localStorage iopUx3 === '1'. Never a customer, never by default. '0' (or ?ux=0) switches it off again.
-// Structure: TOKENS -> tokensCss() -> ICONS (sprite) -> components (card, chip, badge, row, stat, meter, spark, sheet, button, empty) -> SCREENS
-// (the inventory: every screen, its states, the data it shows) -> screenHtml(id, model) -> galleryHtml() (every component and every screen state).
+// Where the data does not exist (price history, population, the other grades' prices) a card says so and names the source; nothing is drawn from made-up numbers.
 'use strict';
 
 var FLAG_KEY = 'iopUx3';
+var TEST_UID = '63d02341-e962-4c06-bede-621c6ffec45c'; // iphonetest
+var OWNER_UID = 'd3214c2a-4222-4171-9153-fe7ec466fc24'; // Josh's owner login
+var HALL_KEY = 'iopUx3Hall';
 
 function esc(s) {
   return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function isNum(n) { return typeof n === 'number' && isFinite(n); }
+function arr(a) { return Array.isArray(a) ? a : []; }
 
 // ── the gate ──────────────────────────────────────────────────────────────
 
@@ -16770,129 +16774,398 @@ function on(o) {
   var s = String(o.search || '');
   if (/(?:^|[?&])ux=0(?:&|$)/.test(s)) return false;
   if (/(?:^|[?&])ux=3(?:&|$)/.test(s)) return true;
+  if (o.flag === '0') return false; // 'Use the old look': this phone stays on the old look
+  if (typeof o.uid === 'string' && (o.uid === TEST_UID || o.uid === OWNER_UID)) return true; // the test login and Josh's owner login only, never a customer
   return o.flag === '1';
 }
 
-// ── tokens (placeholder: replace with the design spec) ─────────────────────
+// ── tokens: SPEC.md section 2 (Ice Floor, dark) ───────────────────────────
 
 var TOKENS = {
-  color: { bg: '#111111', surface: '#1a1a1a', surface2: '#242424', line: '#333333', text: '#f2f2f2', muted: '#9a9a9a', accent: '#d0d0d0', onAccent: '#111111', good: '#7bc47f', warn: '#d9b44a', bad: '#d9625a' },
-  font: { family: 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif', mono: 'ui-monospace,SFMono-Regular,Menlo,monospace', sizes: [12, 14, 16, 20, 28, 40], weights: [400, 600, 800] },
-  space: [0, 4, 8, 12, 16, 24, 32, 48],
-  radius: { sm: 8, md: 12, lg: 20, pill: 999 },
-  motion: { fast: 120, base: 220, slow: 380, ease: 'cubic-bezier(.2,.8,.2,1)', settle: 'cubic-bezier(.25,1,.5,1)' },
-  elevation: { 0: 'none', 1: '0 1px 2px rgba(0,0,0,.4)', 2: '0 8px 24px rgba(0,0,0,.45)' }
+  color: {
+    bg: '#0B1219', surface: '#121D27', surface2: '#192734', surface3: '#21323F', line: '#243545', line2: '#2F4557',
+    text: '#EEF5F9', text2: '#93A8B8', text3: '#5F7585',
+    ice: '#6FD8FF', iceDeep: '#1E9BD1', iceInk: '#062A3A', iceBg: 'rgba(111,216,255,.12)', iceLine: 'rgba(111,216,255,.35)',
+    pos: '#3EE6A1', posBg: 'rgba(62,230,161,.14)', posLine: 'rgba(62,230,161,.35)',
+    neg: '#FF6E63', negBg: 'rgba(255,110,99,.14)', negLine: 'rgba(255,110,99,.35)',
+    warn: '#FFC857', warnBg: 'rgba(255,200,87,.14)', warnLine: 'rgba(255,200,87,.35)', warnDeep: '#C98F1E',
+    blockA: '#1A3A4E', blockB: '#123044', blockC: '#0E2536',
+    primaryA: '#8BE2FF', primaryB: '#49C6F3',
+    glass: 'rgba(18,29,39,.75)', stepFill: 'rgba(255,255,255,.06)', slabTop: '#F6FAFD', slabBot: '#CFDCE6', white: '#FFFFFF',
+    labelRed: '#D1343A', labelBlue: '#2A6BD8', cgc: '#8FB6FF', sgc: '#C9D1DB'
+  },
+  font: {
+    display: '"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',
+    body: '"Figtree",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'
+  },
+  space: [0, 4, 8, 12, 16, 24, 32],
+  radius: { sm: 8, md: 14, lg: 20, pill: 999 },
+  motion: { fast: 120, base: 220, slow: 360, out: 'cubic-bezier(.16,1,.3,1)' },
+  elevation: {
+    block: '0 14px 30px -14px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.12)',
+    button: '0 8px 20px -10px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.5)',
+    thumb: '0 3px 8px -3px rgba(0,0,0,.6)',
+    sheet: '0 -16px 40px -20px rgba(0,0,0,.8)'
+  }
 };
+/** Bright hall (Settings > Screen > Bright hall): the same hues pushed for glare. SPEC 2.2. */
+var HALL = { color: { bg: '#0E1821', surface: '#172633', surface2: '#213444', line: '#30485C', text: '#FFFFFF', text2: '#B9CAD6' }, heroPlus: 8, borderPx: 1.5 };
+
+function kebab(k) { return String(k).replace(/([A-Z])/g, function (m) { return '-' + m.toLowerCase(); }); }
 
 function tokensCss(t) {
   t = t || TOKENS;
   var o = [];
-  Object.keys(t.color).forEach(function (k) { o.push('--u3-c-' + k + ':' + t.color[k]); });
-  o.push('--u3-font:' + t.font.family, '--u3-mono:' + t.font.mono);
-  t.font.sizes.forEach(function (v, i) { o.push('--u3-fs' + i + ':' + v + 'px'); });
+  Object.keys(t.color).forEach(function (k) { o.push('--u3-c-' + kebab(k) + ':' + t.color[k]); });
+  o.push('--u3-display:' + t.font.display, '--u3-body:' + t.font.body);
   t.space.forEach(function (v, i) { o.push('--u3-s' + i + ':' + v + 'px'); });
   Object.keys(t.radius).forEach(function (k) { o.push('--u3-r-' + k + ':' + t.radius[k] + 'px'); });
   Object.keys(t.motion).forEach(function (k) { o.push('--u3-m-' + k + ':' + (isNum(t.motion[k]) ? t.motion[k] + 'ms' : t.motion[k])); });
-  Object.keys(t.elevation).forEach(function (k) { o.push('--u3-e' + k + ':' + t.elevation[k]); });
+  Object.keys(t.elevation).forEach(function (k) { o.push('--u3-e-' + k + ':' + t.elevation[k]); });
+  o.push('--u3-hero:60px', '--u3-bw:1px', '--u3-tabh:84px');
   return '.u3-root{' + o.join(';') + '}';
 }
+function hallCss() {
+  var o = [];
+  Object.keys(HALL.color).forEach(function (k) { o.push('--u3-c-' + kebab(k) + ':' + HALL.color[k]); });
+  o.push('--u3-hero:' + (60 + HALL.heroPlus) + 'px', '--u3-bw:' + HALL.borderPx + 'px');
+  return '.u3-root[data-hall="bright"]{' + o.join(';') + '}.u3-root[data-hall="bright"] .u3-block::before{display:none}.u3-root[data-hall="bright"] .u3-tab{color:var(--u3-c-text2)}';
+}
 
-/** The structural stylesheet: layout primitives only, every value from a token. No colour is chosen here. */
+/** The structural + visual stylesheet: every value from a token (no hex colour here; rgba only inside the shadows). */
 function baseCss() {
+  var C = function (n) { return 'var(--u3-c-' + n + ')'; };
+  var PRIMARY = 'linear-gradient(180deg,' + C('primary-a') + ',' + C('primary-b') + ')';
+  var BLOCK = 'linear-gradient(145deg,' + C('block-a') + ' 0%,' + C('block-b') + ' 38%,' + C('block-c') + ' 100%)';
   return [
-    '.u3-root{position:fixed;inset:0;z-index:9100;overflow:auto;background:var(--u3-c-bg);color:var(--u3-c-text);font:400 var(--u3-fs2)/1.4 var(--u3-font);font-variant-numeric:tabular-nums}',
-    '.u3-root *{box-sizing:border-box}',
-    '.u3-root button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}',
-    '.u3-card{background:var(--u3-c-surface);border:1px solid var(--u3-c-line);border-radius:var(--u3-r-md);padding:var(--u3-s4)}',
-    '.u3-chip{display:inline-flex;align-items:center;gap:var(--u3-s1);padding:var(--u3-s1) var(--u3-s3);border-radius:var(--u3-r-pill);background:var(--u3-c-surface2);font-size:var(--u3-fs0);font-weight:600}',
-    '.u3-chip[data-tone=good]{color:var(--u3-c-good)}.u3-chip[data-tone=warn]{color:var(--u3-c-warn)}.u3-chip[data-tone=bad]{color:var(--u3-c-bad)}',
-    '.u3-badge{display:inline-block;padding:2px var(--u3-s2);border-radius:var(--u3-r-sm);background:var(--u3-c-accent);color:var(--u3-c-onAccent);font-size:var(--u3-fs0);font-weight:800}',
-    '.u3-row{display:flex;align-items:center;gap:var(--u3-s3);padding:var(--u3-s3) 0;border-bottom:1px solid var(--u3-c-line)}',
-    '.u3-row>.u3-grow{flex:1;min-width:0}.u3-row small{display:block;color:var(--u3-c-muted);font-size:var(--u3-fs0)}',
-    '.u3-stat b{display:block;font-size:var(--u3-fs4);font-weight:800}.u3-stat span{color:var(--u3-c-muted);font-size:var(--u3-fs0)}',
-    '.u3-meter{height:6px;border-radius:var(--u3-r-pill);background:var(--u3-c-surface2);overflow:hidden}.u3-meter>i{display:block;height:100%;width:100%;transform-origin:left;background:var(--u3-c-accent);transition:transform var(--u3-m-base) var(--u3-m-ease)}',
-    '.u3-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--u3-s2);min-height:44px;padding:0 var(--u3-s5);border-radius:var(--u3-r-md);background:var(--u3-c-accent);color:var(--u3-c-onAccent);font-weight:800}',
-    '.u3-btn[data-kind=ghost]{background:var(--u3-c-surface2);color:var(--u3-c-text)}.u3-btn:active{transform:scale(.97)}',
-    '.u3-sheet{position:fixed;left:0;right:0;bottom:0;background:var(--u3-c-surface);border-radius:var(--u3-r-lg) var(--u3-r-lg) 0 0;box-shadow:var(--u3-e2);padding:var(--u3-s4);transition:transform var(--u3-m-slow) var(--u3-m-settle)}',
-    '.u3-empty{padding:var(--u3-s6);text-align:center;color:var(--u3-c-muted)}',
-    '.u3-skel{height:1em;border-radius:var(--u3-r-sm);background:var(--u3-c-surface2)}',
-    '.u3-page{padding:var(--u3-s4);padding-top:calc(var(--u3-s4) + env(safe-area-inset-top,0px));padding-bottom:calc(var(--u3-s7) + env(safe-area-inset-bottom,0px))}',
-    '.u3-h{font-size:var(--u3-fs3);font-weight:800;margin:0 0 var(--u3-s3)}',
-    '@media (prefers-reduced-motion:reduce){.u3-root *{transition:none!important;animation:none!important}}'
+    '.u3-root{position:fixed;inset:0;z-index:9100;overflow:hidden;color:' + C('text') + ';font:400 15px/1.35 var(--u3-body);font-variant-numeric:tabular-nums lining-nums;-webkit-font-smoothing:antialiased;pointer-events:none}',
+    '.u3-root *{box-sizing:border-box;margin:0;padding:0}',
+    '.u3-root button,.u3-root input,.u3-root select,.u3-root form,.u3-main,.u3-sheet,.u3-tabs,.u3-bar,.u3-toast,.u3-ctl>*,.u3-camoff,.u3-strip{pointer-events:auto}',
+    ':where(.u3-root) button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    '.u3-root :focus-visible{outline:2px solid ' + C('ice') + ';outline-offset:2px}',
+    '.u3-ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}',
+    '.u3-num{font-family:var(--u3-display);font-variant-numeric:tabular-nums lining-nums;font-variation-settings:"opsz" 96;letter-spacing:-.02em}',
+    // header
+    '.u3-top{min-height:80px;padding:calc(34px + env(safe-area-inset-top,0px)) var(--u3-s4) 8px;display:flex;align-items:center;gap:var(--u3-s3)}',
+    '.u3-top h1{font:700 22px/1.2 var(--u3-display);letter-spacing:-.02em;flex:1;min-width:0}.u3-top .u3-sub{font-size:12.5px;color:' + C('text2') + ';font-weight:500;margin-top:1px}',
+    '.u3-disc{width:40px;height:40px;display:grid;place-items:center;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';color:' + C('text') + ';border:var(--u3-bw) solid ' + C('line') + ';flex:none}',
+    '.u3-disc img{width:34px;height:34px;display:block;border-radius:50%}',
+    '.u3-disc[data-glass]{background:' + C('glass') + ';-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
+    '.u3-zoom{position:absolute;right:16px;top:calc(62px + env(safe-area-inset-top,0px));width:auto;min-width:44px;height:44px;padding:0 12px;font:700 13px var(--u3-display)}',
+    '.u3-disc:active,.u3-tab:active{opacity:.7}.u3-disc,.u3-grab{position:relative}.u3-disc::after{content:"";position:absolute;inset:-2px}.u3-grab::after{content:"";position:absolute;left:0;right:0;top:-6px;bottom:-6px}',
+    '.u3-offline{height:28px;margin:0 var(--u3-s4);border-radius:var(--u3-r-sm);background:' + C('warn-bg') + ';color:' + C('warn') + ';font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;padding:0 10px}.u3-offline .u3-ic{width:16px;height:16px}',
+    // pills, chips
+    '.u3-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px 0 8px;border-radius:var(--u3-r-pill);font-weight:700;font-size:13.5px;border:var(--u3-bw) solid transparent;white-space:nowrap;flex:none;animation:u3-pill-in 160ms var(--u3-m-out) both}',
+    '.u3-pill .u3-ic{width:17px;height:17px;stroke-width:2.5}',
+    '.u3-pill[data-tone=pos]{background:' + C('pos-bg') + ';color:' + C('pos') + ';border-color:' + C('pos-line') + '}',
+    '.u3-pill[data-tone=neg]{background:' + C('neg-bg') + ';color:' + C('neg') + ';border-color:' + C('neg-line') + '}',
+    '.u3-pill[data-tone=warn]{background:' + C('warn-bg') + ';color:' + C('warn') + ';border-color:' + C('warn-line') + '}',
+    '.u3-pill[data-tone=ice]{background:' + C('ice-bg') + ';color:' + C('ice') + ';border-color:' + C('ice-line') + '}',
+    '.u3-chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:var(--u3-r-pill);font-size:12px;font-weight:700;background:' + C('surface3') + ';color:' + C('text') + ';white-space:nowrap;flex:none}',
+    '.u3-chip[data-kind=grade]{background:' + C('ice') + ';color:' + C('ice-ink') + '}.u3-chip[data-kind=grade][data-grader=cgc]{background:' + C('cgc') + '}.u3-chip[data-kind=grade][data-grader=sgc]{background:' + C('sgc') + '}',
+    '.u3-chip em{font-style:normal;font:800 14px/1 var(--u3-display)}',
+    '.u3-chip[data-kind=quiet]{background:transparent;border:1px solid ' + C('line2') + ';color:' + C('text2') + '}',
+    '.u3-chip[data-tone=warn]{background:' + C('warn-bg') + ';color:' + C('warn') + '}.u3-chip[data-tone=pos]{background:' + C('pos-bg') + ';color:' + C('pos') + '}.u3-chip[data-tone=neg]{background:' + C('neg-bg') + ';color:' + C('neg') + '}',
+    '.u3-chip[data-on]{background:' + C('text') + ';color:' + C('bg') + '}.u3-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}',
+    // surfaces
+    '.u3-card{background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-md);padding:10px 12px}',
+    '.u3-card h2{font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:7px}.u3-card h2 .u3-ic{width:16px;height:16px;color:' + C('ice') + '}',
+    '.u3-block{position:relative;border-radius:var(--u3-r-lg);padding:12px 16px;overflow:hidden;background:' + BLOCK + ';border:var(--u3-bw) solid ' + C('ice-line') + ';box-shadow:var(--u3-e-block)}',
+    '.u3-block::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 42%,' + C('ice-bg') + ' 46%,transparent 60%),radial-gradient(120% 80% at 100% 0%,' + C('ice-bg') + ',transparent 55%);pointer-events:none}',
+    '.u3-block>*{position:relative}',
+    '.u3-eyebrow{font-size:11.5px;font-weight:700;color:' + C('text2') + '}',
+    '.u3-note{font-size:12.5px;color:' + C('text2') + '}',
+    // hero offer
+    '.u3-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}',
+    '.u3-big{font-weight:800;font-size:var(--u3-hero);line-height:.92;letter-spacing:-.035em;white-space:nowrap}',
+    '.u3-big small{font-size:28px;color:' + C('ice') + ';vertical-align:top;position:relative;top:6px;font-weight:700;letter-spacing:0}',
+    '.u3-big .u3-dec{font-size:28px;color:' + C('text2') + ';font-weight:700;letter-spacing:0}',
+    '.u3-big[data-size=md]{font-size:calc(var(--u3-hero) - 14px)}.u3-big[data-size=sm]{font-size:calc(var(--u3-hero) - 20px)}',
+    '.u3-pctcol{text-align:right;padding-bottom:2px;min-width:0}.u3-pct{font:800 30px/1 var(--u3-display);letter-spacing:-.02em;color:' + C('ice') + '}.u3-of{font-size:11.5px;color:' + C('text2') + ';font-weight:600;margin-top:2px}',
+    '.u3-pct[data-flash]{animation:u3-warnflash 220ms ease-out}',
+    // stats
+    '.u3-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}',
+    '.u3-stats>div{background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-md);padding:7px 10px;min-width:0}',
+    '.u3-stats .l{font-size:11px;font-weight:600;color:' + C('text2') + '}.u3-stats .v{font:700 20px/1.05 var(--u3-display);margin-top:1px;letter-spacing:-.02em}.u3-stats .d{font-size:11px;color:' + C('text3') + ';margin-top:1px}',
+    '.u3-delta{display:inline-flex;align-items:center;gap:2px;font-size:11.5px;font-weight:700}.u3-delta .u3-ic{width:12px;height:12px;stroke-width:2.5}.u3-delta[data-dir=up]{color:' + C('pos') + '}.u3-delta[data-dir=down]{color:' + C('neg') + '}',
+    // tracks
+    '.u3-track{height:6px;border-radius:3px;background:' + C('surface3') + ';overflow:hidden}.u3-track i{display:block;height:100%;width:100%;border-radius:3px;transform-origin:left;background:linear-gradient(90deg,' + C('ice-deep') + ',' + C('ice') + ');transition:transform 400ms var(--u3-m-out)}',
+    '.u3-track[data-tone=warn] i{background:linear-gradient(90deg,' + C('warn-deep') + ',' + C('warn') + ')}.u3-track[data-tone=full] i{background:' + C('neg') + '}',
+    // rows
+    '.u3-brk{height:20px}.u3-val{max-width:46vw}.u3-val .v[data-tone]{font-size:13.5px;line-height:1.2;overflow-wrap:anywhere}',
+    '.u3-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:64px;padding:8px 0;border-top:1px solid ' + C('line') + '}',
+    '.u3-row:first-child{border-top:0}.u3-row[data-rm]{grid-template-columns:44px minmax(0,1fr) auto 44px}.u3-row>*{min-width:0}',
+    '.u3-row:active{background:' + C('surface2') + '}',
+    '.u3-name{font-weight:600;font-size:14.5px;line-height:1.2;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+    '.u3-meta{display:flex;gap:6px;align-items:center;margin-top:4px;font-size:12px;color:' + C('text2') + ';flex-wrap:wrap;row-gap:4px}.u3-meta .u3-chip{height:20px;font-size:11px;padding:0 7px}',
+    '.u3-val{text-align:right}.u3-val .v{font:700 18px/1.1 var(--u3-display);letter-spacing:-.02em}.u3-val .p{font-size:11.5px;color:' + C('text2') + ';margin-top:2px}.u3-val .v[data-tone=neg]{color:' + C('neg') + '}.u3-val .v[data-tone=warn]{color:' + C('warn') + ';font-size:14px}',
+    '.u3-thumb{width:44px;height:60px;border-radius:6px;background:linear-gradient(180deg,' + C('slab-top') + ',' + C('slab-bot') + ');position:relative;overflow:hidden;box-shadow:var(--u3-e-thumb)}',
+    '.u3-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}',
+    '.u3-thumb .lab{position:absolute;left:3px;right:3px;top:3px;height:12px;background:' + C('white') + ';border-radius:2px}.u3-thumb .lab i{position:absolute;left:2px;top:2px;height:3px;width:14px;background:' + C('label-red') + ';border-radius:1px}',
+    '.u3-thumb[data-grader=cgc] .lab i{background:' + C('label-blue') + '}.u3-thumb .art{position:absolute;left:5px;right:5px;top:18px;bottom:5px;border-radius:2px;background:' + C('surface3') + '}',
+    '.u3-rm{width:44px;height:44px;display:grid;place-items:center;color:' + C('text2') + '}.u3-rm span{width:32px;height:32px;border-radius:50%;border:var(--u3-bw) solid ' + C('line2') + ';display:grid;place-items:center}.u3-rm .u3-ic{width:16px;height:16px}',
+    // buttons
+    '.u3-btn{height:50px;border-radius:var(--u3-r-pill);display:inline-flex;align-items:center;justify-content:center;gap:8px;font:700 16.5px var(--u3-display);padding:0 20px;white-space:nowrap;transition:transform var(--u3-m-fast) ease-out}',
+    '.u3-btn .u3-ic{stroke-width:2.5}.u3-btn:active{transform:scale(.97)}',
+    '.u3-btn[data-kind=primary]{background:' + PRIMARY + ';color:' + C('ice-ink') + ';box-shadow:var(--u3-e-button)}',
+    '.u3-btn[data-kind=primary][data-ok]{background:' + C('pos') + ';animation:u3-fade 600ms ease-out}',
+    '.u3-btn[data-kind=secondary]{background:' + C('surface3') + ';color:' + C('text') + ';border:1px solid ' + C('line2') + '}',
+    '.u3-btn[data-kind=ghost]{color:' + C('ice') + ';background:transparent}.u3-btn[data-kind=danger]{background:' + C('neg-bg') + ';color:' + C('neg') + ';border:1px solid ' + C('neg-line') + '}',
+    '.u3-btn[disabled]{opacity:.4;background:' + C('surface3') + ';box-shadow:none;color:' + C('text') + '}.u3-btn[data-sm]{height:38px;font-size:14px;padding:0 14px}.u3-btn[data-grow]{flex:1}',
+    '.u3-spin{width:18px;height:18px;border-radius:50%;border:2px solid ' + C('ice-ink') + ';border-top-color:transparent;animation:u3-rot 700ms linear infinite}',
+    // segmented
+    '.u3-seg{display:flex;gap:2px;background:' + C('surface2') + ';border-radius:var(--u3-r-pill);padding:3px;border:var(--u3-bw) solid ' + C('line') + '}',
+    '.u3-seg button{flex:1;text-align:center;font-size:13px;font-weight:700;padding:7px 10px;border-radius:var(--u3-r-pill);color:' + C('text2') + ';min-height:34px;white-space:nowrap}',
+    '.u3-seg button[aria-pressed=true]{background:' + C('surface3') + ';color:' + C('text') + '}.u3-seg[data-glass]{background:' + C('glass') + ';-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
+    // scan: controls and viewfinder
+    '.u3-cam{position:absolute;inset:0 0 var(--u3-tabh) 0;pointer-events:none}',
+    '.u3-ctl{position:absolute;left:16px;right:16px;top:calc(14px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:10px;z-index:3}.u3-ctl .u3-seg{flex:1;min-width:0}',
+    '.u3-vf{position:absolute;left:50%;top:calc(86px + env(safe-area-inset-top,0px));width:min(280px,76vw);height:min(360px,44vh);transform:translateX(-50%)}',
+    '.u3-vf i{position:absolute;width:34px;height:34px;border:3px solid ' + C('ice') + ';border-radius:4px}.u3-vf[data-found] i{border-color:' + C('pos') + '}',
+    '.u3-vf i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}.u3-vf i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}.u3-vf i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0}.u3-vf i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0}',
+    '.u3-vf .sweep{position:absolute;left:8px;right:8px;top:0;height:2px;background:linear-gradient(90deg,transparent,' + C('ice') + ',transparent);box-shadow:0 0 14px ' + C('ice') + ';animation:u3-sweep 2000ms linear infinite}.u3-vf[data-found] .sweep,.u3-vf[data-still] .sweep{animation:none;opacity:0}',
+    '.u3-hint{position:absolute;left:0;right:0;text-align:center;font-size:13px;font-weight:600;color:' + C('text2') + ';top:calc(86px + min(360px,44vh) + 12px + env(safe-area-inset-top,0px))}.u3-hint b{color:' + C('pos') + '}',
+    '.u3-camoff{position:absolute;left:16px;right:16px;top:calc(86px + env(safe-area-inset-top,0px));background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-lg);padding:20px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}',
+    // the pull-up sheet
+    '.u3-sheet{position:absolute;left:0;right:0;bottom:var(--u3-tabh);height:calc(100% - var(--u3-tabh) - 56px);background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-bottom:0;border-radius:var(--u3-r-lg) var(--u3-r-lg) 0 0;box-shadow:var(--u3-e-sheet);transform:translateY(calc(100% - var(--u3-vis,300px)));transition:transform var(--u3-m-slow) var(--u3-m-out);z-index:4;display:flex;flex-direction:column;overflow:hidden}',
+    '.u3-grab{height:28px;display:grid;place-items:center;flex:none;width:100%}.u3-grab i{display:block;width:40px;height:5px;border-radius:3px;background:' + C('line2') + '}',
+    '.u3-sbody{flex:1;min-height:0;overflow:hidden;padding:0 16px 16px;display:flex;flex-direction:column;gap:8px}.u3-root[data-stop=full] .u3-sbody{overflow:auto;overscroll-behavior:contain}.u3-sbody>*{flex:none}',
+    '.u3-peekrow{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow:hidden}',
+    '.u3-id{display:flex;align-items:flex-start;gap:10px}.u3-id .t{flex:1;min-width:0}.u3-id .t b{display:block;font-weight:600;font-size:15.5px;line-height:1.2;letter-spacing:-.01em}.u3-id .t small{display:block;font-size:12.5px;color:' + C('text2') + ';font-weight:500;margin-top:2px}',
+    '.u3-id>button{color:' + C('text3') + ';width:44px;height:44px;display:grid;place-items:center;margin:-10px -8px 0 0;transition:transform var(--u3-m-base) var(--u3-m-out)}.u3-root[data-stop=full] .u3-id>button .u3-ic{transform:rotate(180deg)}',
+    '.u3-strip{display:flex;align-items:center;gap:8px;font-size:12.5px;color:' + C('text2') + ';font-weight:600;min-height:44px;width:100%;text-align:left}.u3-strip b{color:' + C('text') + '}.u3-strip .u3-ic{width:16px;height:16px;color:' + C('text3') + '}.u3-strip .u3-ic:first-child{color:' + C('ice') + '}.u3-strip .u3-ic:last-child{margin-left:auto}',
+    '.u3-acts{display:flex;gap:8px;align-items:center}.u3-acts .u3-btn[data-kind=primary],.u3-acts .u3-btn[data-grow]{flex:1}',
+    '.u3-reason{font-size:13px;color:' + C('text2') + ';margin-top:-2px}',
+    '.u3-conf{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:' + C('text2') + '}.u3-bars{display:inline-flex;gap:3px}.u3-bars i{width:6px;height:14px;border-radius:2px;background:' + C('line2') + '}.u3-bars i[data-on]{background:' + C('ice') + '}.u3-conf[data-low] .u3-bars i[data-on]{background:' + C('warn') + '}',
+    '.u3-lock{background:' + C('surface2') + ';border-radius:var(--u3-r-md);padding:10px 12px;display:flex;flex-direction:column;gap:8px}.u3-lock .s{font-weight:700;font-size:14px;display:flex;align-items:center;gap:6px}.u3-lock .s[data-tone=ok]{color:' + C('pos') + '}.u3-lock .s[data-tone=bad]{color:' + C('neg') + '}.u3-lock .s[data-tone=warn]{color:' + C('warn') + '}.u3-lock p{font-size:12.5px;color:' + C('text2') + '}',
+    '.u3-lane{display:flex;flex-direction:column;gap:6px}.u3-lane .h{display:flex;align-items:center;gap:8px;font-size:13px}.u3-lane .h .u3-ic{width:16px;height:16px;color:' + C('pos') + '}.u3-lane .h b{font-weight:700}.u3-lane[data-tone=full] .h .u3-ic{color:' + C('neg') + '}.u3-lane[data-tone=warn] .h .u3-ic{color:' + C('warn') + '}',
+    // sales + empty states
+    '.u3-sales h2{margin-bottom:6px}.u3-spark{display:block;width:100%;height:42px;color:' + C('ice') + '}.u3-spark .area{fill:url(#u3-fill)}.u3-spark .ln{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0;animation:u3-draw 420ms ease-out both}.u3-spark .base{stroke:' + C('line2') + ';stroke-width:1;stroke-dasharray:3 3}',
+    '.u3-sale{display:grid;grid-template-columns:54px 1fr auto;gap:8px;align-items:center;min-height:28px;font-size:13px}.u3-sale .d{font-size:12px;color:' + C('text2') + ';font-weight:500}.u3-sale .p{font:700 16px var(--u3-display);letter-spacing:-.02em}',
+    '.u3-empty{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:20px 16px}.u3-empty .t{width:44px;height:44px;border-radius:var(--u3-r-md);background:' + C('surface3') + ';color:' + C('ice') + ';display:grid;place-items:center;margin-bottom:4px}.u3-empty .t .u3-ic{width:20px;height:20px}',
+    '.u3-empty b{font-size:15px;font-weight:600}.u3-empty p{font-size:13px;color:' + C('text2') + ';max-width:30ch}.u3-empty small{font-size:11.5px;color:' + C('text3') + '}.u3-empty .u3-btn{margin-top:8px}',
+    '.u3-empty[data-inline]{padding:6px 0;gap:2px;text-align:left;align-items:flex-start}.u3-empty[data-inline] .t{display:none}.u3-empty[data-inline] p{max-width:none}',
+    '.u3-shim{border-radius:6px;background:linear-gradient(90deg,' + C('surface2') + ',' + C('surface3') + ',' + C('surface2') + ');background-size:200% 100%;animation:u3-shim 1200ms linear infinite}',
+    // confirm-this-match
+    '.u3-confirm{display:flex;flex-direction:column;gap:10px}.u3-cm{display:flex;gap:12px}.u3-cm .pic{width:84px;height:117px;flex:none;border-radius:var(--u3-r-sm);overflow:hidden;background:' + C('surface3') + ';box-shadow:var(--u3-e-thumb);position:relative}.u3-cm .pic img{width:100%;height:100%;object-fit:cover;display:block}',
+    '.u3-cm .w{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}.u3-cm .w b{font:700 17px/1.2 var(--u3-display);letter-spacing:-.02em}.u3-cm .w small{font-size:12.5px;color:' + C('text2') + '}',
+    '.u3-qty{display:inline-flex;align-items:center;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:var(--u3-bw) solid ' + C('line') + '}.u3-qty button{width:44px;height:36px;display:grid;place-items:center}.u3-qty span{min-width:2.2ch;text-align:center;font-weight:700}',
+    '.u3-conds{display:flex;gap:4px;flex-wrap:wrap}.u3-conds button{height:32px;min-width:44px;padding:0 10px;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:1px solid ' + C('line') + ';font-size:12.5px;font-weight:700;color:' + C('text2') + '}.u3-conds button[aria-pressed=true]{background:' + C('surface3') + ';border-color:' + C('ice-deep') + ';color:' + C('ice') + '}',
+    // main screens, bar, tabs
+    '.u3-main{position:absolute;inset:0 0 var(--u3-tabh) 0;overflow:auto;background:' + C('bg') + ';overscroll-behavior:contain}.u3-main .u3-scroll{padding:2px var(--u3-s4) 150px;display:flex;flex-direction:column;gap:8px}',
+    '.u3-bar{position:absolute;left:0;right:0;bottom:var(--u3-tabh);padding:10px var(--u3-s4) 30px;background:linear-gradient(180deg,transparent,' + C('bg') + ' 30%);display:flex;gap:10px;align-items:center;z-index:5}.u3-bar .u3-btn[data-kind=primary]{flex:1}',
+    '.u3-tabs{position:absolute;left:0;right:0;bottom:0;height:var(--u3-tabh);background:' + C('surface') + ';border-top:var(--u3-bw) solid ' + C('line') + ';display:grid;grid-template-columns:repeat(5,1fr);padding:8px 6px 0;z-index:6}',
+    '.u3-tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;font-weight:700;color:' + C('text3') + ';position:relative;min-height:44px}.u3-tab .u3-ic{width:24px;height:24px}.u3-tab[aria-current=page]{color:' + C('ice') + '}',
+    '.u3-tab[data-scan] .ring{width:56px;height:56px;border-radius:50%;background:' + PRIMARY + ';display:grid;place-items:center;margin-top:-22px;box-shadow:0 10px 20px -8px rgba(0,0,0,.8),0 0 0 6px ' + C('surface') + ';transition:transform var(--u3-m-fast) ease-out}.u3-tab[data-scan] .ring .u3-ic{width:26px;height:26px;color:' + C('ice-ink') + ';stroke-width:2.5}.u3-tab[data-scan]{color:' + C('text2') + '}.u3-tab[data-scan]:active .ring{transform:scale(.94)}.u3-tab[data-scan]:active{opacity:1}',
+    '.u3-badge{position:absolute;top:-2px;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:8px;background:' + C('pos') + ';color:' + C('ice-ink') + ';font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}',
+    '.u3-toast{position:absolute;left:16px;right:16px;bottom:calc(var(--u3-tabh) + 12px);z-index:8;background:' + C('surface3') + ';border:1px solid ' + C('line2') + ';border-radius:var(--u3-r-md);padding:10px 14px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:10px}.u3-toast button{margin-left:auto;color:' + C('ice') + ';font-weight:700;min-height:36px;padding:0 6px}',
+    '.u3-root:not([data-tab="scan"]) .u3-cam,.u3-root:not([data-tab="scan"]) .u3-sheet{display:none}.u3-root[data-tab="scan"] .u3-main{display:none}.u3-root [hidden]{display:none!important}',
+    '.u3-togrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:56px}.u3-togrow span{flex:1}.u3-togrow b{display:block;font-size:14.5px;font-weight:600}.u3-togrow small{display:block;font-size:12.5px;color:' + C('text2') + ';margin-top:1px}',
+    '.u3-tog{width:46px;height:28px;border-radius:14px;background:' + C('surface3') + ';border:1px solid ' + C('line2') + ';position:relative;flex:none;display:block}.u3-tog u{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:' + C('text2') + ';transition:transform 160ms ease-out}',
+    '.u3-togrow[aria-checked=true] .u3-tog{background:' + C('ice') + ';border-color:' + C('ice') + '}.u3-togrow[aria-checked=true] .u3-tog u{background:' + C('ice-ink') + ';transform:translateX(18px)}',
+    '.u3-in{flex:1;min-width:0;height:44px;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:var(--u3-bw) solid ' + C('line2') + ';color:' + C('text') + ';padding:0 16px;font:500 15px var(--u3-body)}',
+    '.u3-form{display:flex;gap:8px;align-items:center}',
+    // motion
+    '@keyframes u3-pill-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@keyframes u3-sweep{0%{transform:translateY(0)}80%{transform:translateY(min(360px,44vh))}100%{transform:translateY(min(360px,44vh));opacity:.2}}',
+    '@keyframes u3-shim{from{background-position:200% 0}to{background-position:-200% 0}}@keyframes u3-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes u3-rot{to{transform:rotate(360deg)}}',
+    '@keyframes u3-fade{from{opacity:.4}to{opacity:1}}@keyframes u3-warnflash{50%{color:' + C('warn') + '}}@keyframes u3-enter{from{opacity:0}to{opacity:1}}',
+    '.u3-main[data-enter]{animation:u3-enter 160ms ease-out both}',
+    '@media (prefers-reduced-motion:reduce){.u3-root *{transition:none!important;animation:none!important}.u3-sheet{transition:opacity 120ms linear!important}.u3-vf .sweep{animation:none!important;opacity:.7}}'
   ].join('\n');
 }
 
-// ── icon sprite (neutral line icons; one <symbol> each, used with icon(name)) ──
+/** What the page's own camera and chrome do while v3 is on: the camera takes the area above the tab bar, the old screens stay hidden underneath. */
+function camCss() {
+  var H = 'calc(100vh - var(--u3-tabh,84px))';
+  return [
+    'body.u3{background:' + TOKENS.color.bg + ';color:' + TOKENS.color.text + '}',
+    'body.u3 header.nav,body.u3 .sc-tabbar,body.u3 .sc-brand,body.u3 #sc-score,body.u3 #sc-result,body.u3 #sc-pl,body.u3 #sc-seller,body.u3 #sc-lock,body.u3 #sc-rule-card,body.u3 #sc-earlier,body.u3 .sc-sheet-cue,body.u3 #sc-dock,body.u3 #sc-scanside{display:none!important}',
+    'body.u3{--u3-tabh:84px}',
+    'body.u3 #sc-vf-wrap{position:fixed;top:0;left:0;right:0;height:' + H + ';z-index:1;margin:0;border-radius:0;overflow:hidden}',
+    'body.u3 #tab-scanner #sc-sg-cam{position:fixed!important;top:0!important;left:0!important;right:0!important;width:auto!important;margin:0!important;height:' + H + '!important;z-index:1}',
+    'body.u3 #sc-sg-scope,body.u3 #sc-vf-hint,body.u3 #sc-sg-type-open,body.u3 #sc-sg-find,body.u3 #tab-scanner #sc-sg-hint,body.u3 #sc-sg-panel,body.u3 #sc-sg-bottom{display:none!important}',
+    'body.u3 #tab-scanner #sc-sg-cam-stop,body.u3 #tab-scanner #sc-sg-torch,body.u3 #tab-scanner #sc-sg-zoom{display:none!important}', // v3 draws its own flash and zoom buttons and clicks these
+    'body.u3 #tab-scanner .sc-sg-cam .sc-sg-guide{box-shadow:none!important;border:0!important;background:none!important}',
+    'body.u3 #tab-scanner .sc-sg-sheet,body.u3 #tab-scanner .sc-sg-shade,body.u3 #tab-scanner .sc-sg-toast,body.u3 #tab-scanner .sc-sg-banner,body.u3 #tab-scanner .sc-sg-vfull{z-index:9300}'
+  ].join('\n');
+}
+
+// ── icon sprite (SPEC 2.5, icons.svg.html: 24 viewBox, 2px stroke, round caps) ──
 
 var ICON_PATHS = {
-  scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/>',
-  list: '<path d="M4 6h16M4 12h16M4 18h10"/>',
-  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
-  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  scan: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path d="M7 12h10"/>',
+  sheet: '<path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7a4 4 0 018 0v4"/>',
+  open: '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7a4 4 0 017.5-2"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  up: '<path d="M5 16l5-6 4 4 5-7"/><path d="M15 7h4v4"/>',
+  down: '<path d="M5 8l5 6 4-4 5 7"/><path d="M15 17h4v-4"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
-  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/>',
-  up: '<path d="M6 15l6-6 6 6"/>',
-  down: '<path d="M6 9l6 6 6-6"/>',
-  sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
-  share: '<path d="M12 4v11M8 8l4-4 4 4M5 14v5h14v-5"/>',
-  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'
+  'chevron-up': '<path d="M6 15l6-6 6 6"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.5"/>',
+  home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+  box: '<path d="M4 8l8-4 8 4v9l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v9"/>',
+  bolt: '<path d="M13 3L5 14h6l-1 7 9-12h-6z"/>',
+  eye: '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/>',
+  'eye-off': '<path d="M4 4l16 16M10 6.3A9.7 9.7 0 0112 6c5.5 0 9 6 9 6a15 15 0 01-3 3.5M6.6 8.4A14 14 0 003 12s3.5 6 9 6c1 0 2-.2 2.9-.5"/>',
+  keyboard: '<rect x="3" y="7" width="18" height="11" rx="1.5"/><path d="M7 11h.5M11 11h.5M15 11h.5M7 14.5h10"/>',
+  flash: '<path d="M12 3v4M5.6 5.6l2.8 2.8M3 12h4M5.6 18.4l2.8-2.8M12 17v4M18.4 18.4l-2.8-2.8M21 12h-4M18.4 5.6l-2.8 2.8"/><circle cx="12" cy="12" r="3"/>',
+  trash: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V4h11"/>',
+  share: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 12v8h14v-8"/>',
+  sales: '<path d="M4 19h16"/><path d="M6 16l4-5 3 3 5-7"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  sort: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/>',
+  alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  dot: '<circle cx="12" cy="12" r="4"/>',
+  'wifi-off': '<path d="M3 3l18 18M5 10a12 12 0 013.5-2.3M9 13.5a7 7 0 012-1.3M12.5 7.3A12 12 0 0119 10M15 13.5a7 7 0 01.9.8"/><circle cx="12" cy="18" r="1"/>'
 };
 
 /** The <svg> block to put once in the root; icon() points at it. */
 function spriteHtml() {
   return '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' +
+    '<linearGradient id="u3-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient>' +
     Object.keys(ICON_PATHS).map(function (k) { return '<symbol id="u3i-' + k + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICON_PATHS[k] + '</symbol>'; }).join('') +
     '</defs></svg>';
 }
 function icon(name, size) {
-  var n = size || 20;
+  var n = size || 22;
   return '<svg class="u3-ic" width="' + n + '" height="' + n + '" aria-hidden="true"><use href="#u3i-' + esc(name) + '"></use></svg>';
 }
 
 // ── components ────────────────────────────────────────────────────────────
 
 function card(inner, o) { o = o || {}; return '<section class="u3-card"' + (o.id ? ' data-u3="' + esc(o.id) + '"' : '') + '>' + inner + '</section>'; }
-function chip(text, tone) { return '<span class="u3-chip"' + (tone ? ' data-tone="' + esc(tone) + '"' : '') + '>' + esc(text) + '</span>'; }
+/** A neutral chip; kind 'quiet' (outlined), tone 'warn' | 'pos' | 'neg', on = a selected filter. */
+function chip(text, o) {
+  if (typeof o === 'string') o = { tone: o };
+  o = o || {};
+  return '<span class="u3-chip"' + (o.kind ? ' data-kind="' + esc(o.kind) + '"' : '') + (o.tone ? ' data-tone="' + esc(o.tone) + '"' : '') + (o.on ? ' data-on="1"' : '') + '>' + esc(text) + '</span>';
+}
+/** The grade chip (SPEC 3.5): grader + grade in display type, ice for PSA, blue for CGC, grey for SGC. With no grade known: the quiet chip with the words given. */
+function gradeChip(grader, grade, fallback) {
+  var who = String(grader || '').trim().toUpperCase();
+  var g = String(grade === null || grade === undefined ? '' : grade).trim();
+  if (!g) return fallback ? chip(fallback, { kind: 'quiet' }) : '';
+  return '<span class="u3-chip" data-kind="grade" data-grader="' + esc(who.toLowerCase()) + '">' + (who ? esc(who) + ' ' : '') + '<em>' + esc(g) + '</em></span>';
+}
 function badge(text) { return '<span class="u3-badge">' + esc(text) + '</span>'; }
+/** The one pill that says whether a card can be taken (SPEC 3.3): tone pos | neg | warn | ice, with an icon. role=status so it is announced first. */
+function pill(text, tone, iconName) {
+  return '<span class="u3-pill" role="status" data-tone="' + esc(tone || 'ice') + '">' + (iconName ? icon(iconName, 17) : '') + esc(text) + '</span>';
+}
 function button(text, act, o) {
   o = o || {};
-  return '<button type="button" class="u3-btn"' + (o.kind ? ' data-kind="' + esc(o.kind) + '"' : '') + ' data-u3-act="' + esc(act) + '">' + (o.icon ? icon(o.icon) : '') + esc(text) + '</button>';
+  var attrs = ' data-u3-act="' + esc(act) + '"' + (o.data ? Object.keys(o.data).map(function (k) { return ' data-' + esc(k) + '="' + esc(o.data[k]) + '"'; }).join('') : '');
+  return '<button type="button" class="u3-btn" data-kind="' + esc(o.kind || 'primary') + '"' + (o.sm ? ' data-sm="1"' : '') + (o.grow ? ' data-grow="1"' : '') + (o.disabled ? ' disabled' : '') + (o.ok ? ' data-ok="1"' : '') + attrs + '>' +
+    (o.busy ? '<span class="u3-spin" aria-hidden="true"></span>' : (o.icon ? icon(o.icon, 20) : '')) + esc(text) + '</button>';
 }
-/** A list row: title, optional sub line, optional right-hand value. */
+/** A list row: title, optional sub line, optional right-hand value (used by the placeholder screens). */
 function row(r) {
   r = r || {};
-  return '<div class="u3-row"' + (r.act ? ' data-u3-act="' + esc(r.act) + '"' : '') + '><div class="u3-grow">' + esc(r.title) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</div>' + (r.value ? '<b>' + esc(r.value) + '</b>' : '') + '</div>';
+  return '<div class="u3-row" style="grid-template-columns:1fr auto"' + (r.act ? ' data-u3-act="' + esc(r.act) + '"' : '') + '><div>' + esc(r.title) + (r.sub ? '<div class="u3-note">' + esc(r.sub) + '</div>' : '') + '</div>' + (r.value ? '<b>' + esc(r.value) + '</b>' : '') + '</div>';
 }
 function stat(value, label) { return '<div class="u3-stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>'; }
-/** pct 0..100 (clamped). */
-function meter(pct) {
+/** pct 0..100 (clamped); tone 'warn' (over 90% used) or 'full' (100%). */
+function meter(pct, tone) {
   var p = isNum(Number(pct)) ? Math.max(0, Math.min(100, Math.round(Number(pct)))) : 0;
-  return '<div class="u3-meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p + '"><i style="transform:scaleX(' + (p / 100) + ')"></i></div>';
+  var t = tone || (p >= 100 ? 'full' : p > 90 ? 'warn' : '');
+  return '<div class="u3-track"' + (t ? ' data-tone="' + t + '"' : '') + ' role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p + '"><i style="transform:scaleX(' + (p / 100) + ')"></i></div>';
 }
-/** points: [{ x:0..1, y:0..1 }]. Fewer than 2 points: an honest empty state, never a drawn line. */
+/** points: [{ x:0..1, y:0..1 }] (CardView.salesView's spark: oldest left). Fewer than 2 points: an honest empty state, never a drawn line. clvY: the baseline. */
 function spark(points, o) {
-  var pts = Array.isArray(points) ? points.filter(function (p) { return p && isNum(Number(p.x)) && isNum(Number(p.y)); }) : [];
-  if (pts.length < 2) return '<div class="u3-empty" data-u3-empty="spark">' + esc((o && o.empty) || 'No history yet') + '</div>';
-  var W = 300, H = 40;
-  var d = pts.map(function (p) { return (Math.round(Number(p.x) * W * 10) / 10) + ',' + (Math.round((4 + (1 - Number(p.y)) * (H - 8)) * 10) / 10); }).join(' ');
-  return '<svg class="u3-spark" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" aria-hidden="true"><polyline points="' + d + '" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  o = o || {};
+  var pts = arr(points).filter(function (p) { return p && isNum(Number(p.x)) && isNum(Number(p.y)); });
+  if (pts.length < 2) return '<div class="u3-empty" data-inline="1" data-u3-empty="spark">' + empty('', (o && o.empty) || 'No sales to draw yet', o && o.src, { bare: true }) + '</div>';
+  var W = 300, H = 42;
+  var X = function (p) { return Math.round(Number(p.x) * (W - 8) * 10) / 10 + 4; };
+  var Y = function (p) { return Math.round((4 + Number(p.y) * (H - 10)) * 10) / 10; };
+  var d = pts.map(function (p) { return X(p) + ',' + Y(p); }).join(' ');
+  var last = pts[pts.length - 1];
+  var base = isNum(Number(o.clvY)) && o.clvY !== null ? '<line class="base" x1="0" x2="' + W + '" y1="' + Math.round((4 + Number(o.clvY) * (H - 10)) * 10) / 10 + '" y2="' + Math.round((4 + Number(o.clvY) * (H - 10)) * 10) / 10 + '"/>' : '';
+  return '<svg class="u3-spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(o.label || 'Trend of the recent sales') + '">' + base +
+    '<polygon class="area" points="' + d + ' ' + X(last) + ',' + H + ' ' + X(pts[0]) + ',' + H + '"/>' +
+    '<polyline class="ln" pathLength="1" points="' + d + '"/><circle cx="' + X(last) + '" cy="' + Y(last) + '" r="3" fill="currentColor"/></svg>';
 }
+/** The empty / error state: one icon tile, one line, one line of why, a button; src names the data it needs (honest: nothing is drawn without it). */
+function empty(title, text, src, o) {
+  o = o || {};
+  var inner = (o.icon ? '<div class="t">' + icon(o.icon, 20) + '</div>' : '') + (title ? '<b>' + esc(title) + '</b>' : '') + (text ? '<p>' + esc(text) + '</p>' : '') + (src ? '<small data-u3-src="1">Needs: ' + esc(src) + '</small>' : '') + (o.button ? button(o.button.text, o.button.act, { kind: o.button.kind || 'primary' }) : '');
+  if (o.bare) return inner;
+  return '<div class="u3-empty" data-u3-empty="1">' + inner + '</div>';
+}
+function skeleton(lines) { var h = ''; for (var i = 0; i < (lines || 3); i++) h += '<div class="u3-shim" style="height:14px;margin:8px 0;width:' + (90 - i * 12) + '%"></div>'; return h; }
 function sheet(inner, o) { o = o || {}; return '<div class="u3-sheet" data-u3-stop="' + esc(o.stop || 'peek') + '">' + inner + '</div>'; }
-function empty(title, text, src) {
-  return '<div class="u3-empty" data-u3-empty="1"><b>' + esc(title) + '</b>' + (text ? '<p>' + esc(text) + '</p>' : '') + (src ? '<small data-u3-src="1">Needs: ' + esc(src) + '</small>' : '') + '</div>';
-}
-function skeleton(lines) { var h = ''; for (var i = 0; i < (lines || 3); i++) h += '<div class="u3-skel" style="margin:8px 0;width:' + (90 - i * 12) + '%"></div>'; return h; }
 
-// ── the screen inventory ─────────────────────────────────────────────────
-// Every screen the product needs, the states each must have, and the view-model fields it shows. A screen is built (see screenHtml) when its
-// renderer exists in RENDER; until then galleryHtml() shows it as an inventory placeholder, so nothing is forgotten.
+/** Whole dollars and cents of a money text: '$1,091.20' -> { d: '1,091', c: '20' }; no cents ('$98') -> c ''. */
+function moneyParts(text) {
+  var m = /^-?\$?\s*([\d,]+)(?:\.(\d{1,2}))?/.exec(String(text === null || text === undefined ? '' : text).trim());
+  return m ? { d: m[1], c: m[2] ? (m[2] + '0').slice(0, 2) : '' } : null;
+}
+/** The hero number (SPEC 3.4): the dollar sign in ice, the cents in text-2, tabular so the width is stable. data-u3-cents carries the value for the count-up. */
+function heroInner(text) {
+  var p = moneyParts(text);
+  if (!p) return esc(text);
+  return '<small>$</small>' + esc(p.d) + (p.c !== '' ? '<span class="u3-dec">.' + p.c + '</span>' : '');
+}
+function heroNumber(text, o) {
+  o = o || {};
+  var p = moneyParts(text);
+  if (!p) return '<div class="u3-big u3-num" data-size="' + esc(o.size || '') + '">' + esc(text) + '</div>';
+  var len = p.d.length;
+  var size = o.size || (len >= 7 ? 'sm' : len >= 6 ? 'md' : '');
+  return '<div class="u3-big u3-num"' + (size ? ' data-size="' + size + '"' : '') + (o.cents != null ? ' data-u3-cents="' + esc(o.cents) + '"' : '') + ' aria-label="' + esc(o.label || 'Offer ' + text) + '">' + heroInner(text) + '</div>';
+}
+/** SPEC 3.16: a 46x28 toggle, always paired with its label and a line of why. */
+function toggle(on, act, label, sub) {
+  return '<button type="button" class="u3-togrow" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-u3-act="' + esc(act) + '"><span><b>' + esc(label) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><i class="u3-tog"><u></u></i></button>';
+}
+/** Confidence as whole-number plain text out of 5 ("Confidence 4/5"); null / out of range: nothing. At 1 or 2 the bars turn amber. */
+function confNumber(n) {
+  if (n === null || n === undefined || n === '' || !isNum(Number(n))) return null;
+  return Math.max(1, Math.min(5, Math.floor(Number(n) + 0.5)));
+}
+function confidenceHtml(n, o) {
+  var v = confNumber(n);
+  if (v === null) return '';
+  var bars = '';
+  for (var i = 1; i <= 5; i++) bars += '<i' + (i <= v ? ' data-on="1"' : '') + '></i>';
+  if (o && o.short) return '<span class="u3-chip" data-kind="quiet" aria-label="Confidence ' + v + ' of 5">Conf ' + v + '/5</span>';
+  return '<div class="u3-conf"' + (v <= 2 ? ' data-low="1"' : '') + '><span>Confidence</span><span class="u3-bars" aria-hidden="true">' + bars + '</span><span data-u3-conf="' + v + '">' + v + '/5</span></div>';
+}
+function deltaHtml(pct) {
+  if (!isNum(Number(pct)) || pct === null) return '';
+  var n = Number(pct);
+  return '<span class="u3-delta" data-dir="' + (n >= 0 ? 'up' : 'down') + '">' + icon(n >= 0 ? 'up' : 'down', 12) + Math.abs(Math.round(n)) + '%</span>';
+}
+
+// ── the tab bar (SPEC 3.1) ───────────────────────────────────────────────
+
+var TABS = [{ id: 'home', label: 'Home', icon: 'home' }, { id: 'open', label: 'Open', icon: 'open' }, { id: 'scan', label: 'Scan', icon: 'scan' }, { id: 'locks', label: 'Locks', icon: 'lock' }, { id: 'sheet', label: 'Sheet', icon: 'sheet' }];
+/** active: the tab id (Pile counts as Scan). badge: the count on the Sheet tab (unsent pile cards), 0 or null for none. */
+function tabsHtml(active, o) {
+  o = o || {};
+  var a = active === 'pile' ? 'scan' : active;
+  return TABS.map(function (t) {
+    var scan = t.id === 'scan';
+    return '<button type="button" class="u3-tab" data-u3-tab="' + t.id + '"' + (scan ? ' data-scan="1"' : '') + (a === t.id ? ' aria-current="page"' : '') + '>' +
+      (scan ? '<span class="ring">' + icon('scan', 26) + '</span>' : icon(t.icon, 24)) + t.label + (t.id === 'sheet' && o.badge ? badge(o.badge) : '') + '</button>';
+  }).join('');
+}
+
+// ── the screen inventory (SCREENS) and the placeholders ──────────────────
 
 var SCREENS = [
   { id: 'scan', title: 'Scan', states: ['idle camera', 'reading', 'looking up', 'result: offer', 'result: not buying (reason)', 'result: taken / full', 'lookup failed (retry)', 'signed out', 'camera blocked', 'external scanner mode', 'label reader'], data: ['card: title, year, grader, grade, cert, image', 'offer: dollars, seller percent, basis (market / 3-sale average)', 'Confidence N/5', 'breakdown: market, average of three, recent sales, notes', 'fit: which range and rate band, room left', 'verdict: buying / not buying + plain reason', 'actions: Add to pile, Add to Sheet, Lock it, Queue for 3 AM, Check again'] },
-  { id: 'scan-raw', title: 'Scan a raw card', states: ['idle', 'photo reading', 'match picked', 'no match (use search)', 'condition / printing / language pick'], data: ['card name, set, number, printing, condition', 'TCGplayer market price, our offer and percent', 'match candidates list'] },
+  { id: 'scan-raw', title: 'Scan a raw card', states: ['idle', 'photo reading', 'match to confirm', 'no match (use search)', 'condition / printing / language pick'], data: ['card name, set, number, printing, condition', 'TCGplayer market price, our offer and percent', 'match candidates list'] },
   { id: 'batch', title: 'Batch / pile', states: ['empty', 'collapsed', 'peek', 'up (full list)', 'row removed (undo)', 'one Add to Sheet in progress', 'added'], data: ['rows: card, grade, offer, status', 'pile count and total', 'per-row remove and undo'] },
   { id: 'pile', title: 'Pile page', states: ['empty', 'rows', 'selection'], data: ['rows with offer', 'total', 'send to Sheet'] },
   { id: 'open', title: 'What is open', states: ['loading', 'category tabs', 'group open', 'group full', 'nothing open', 'locking window closed', 'error'], data: ['categories', 'groups: name, ranges, percent, room left, used %', 'status line for the locking window'] },
@@ -16905,70 +17178,403 @@ var SCREENS = [
   { id: 'home', title: 'Home', states: ['welcome', 'quick actions', 'week status'], data: ['name, locks used, pile count, what is open summary'] },
   { id: 'system', title: 'System states', states: ['offline banner', 'Triumph down notice', 'rate limited back-off', 'update available', 'permission prompts'], data: ['plain one-line messages'] }
 ];
-
 var RENDER = {};
 
-function offerCard(m) {
-  m = m || {};
-  return card(
-    '<div class="u3-stat">' + stat(m.dollars || 'n/a', m.title || 'Offer').replace('<span>', '<span>') + '</div>' +
-    (m.percent ? '<p>' + esc(m.percent) + '</p>' : '') +
-    (m.confidence ? '<p>' + chip('Confidence: ' + m.confidence + '/5') + '</p>' : ''),
-    { id: 'offer' }
-  );
+function header(title, o) {
+  o = o || {};
+  return '<header class="u3-top">' + (o.back ? '<button type="button" class="u3-disc" data-u3-act="' + esc(o.back) + '" aria-label="Back">' + icon('back') + '</button>' : '') +
+    '<div style="flex:1;min-width:0"><h1>' + esc(title) + '</h1>' + (o.sub ? '<div class="u3-sub">' + esc(o.sub) + '</div>' : '') + '</div>' + (o.right || '') + '</header>';
 }
 
-RENDER.scan = function (m) {
-  m = m || {};
-  if (!m.card) return '<div class="u3-page">' + empty('Scan a card', 'Point the camera at the barcode, or enter it by hand.') + '</div>';
-  return '<div class="u3-page">' + offerCard(m.card) + '</div>';
-};
-RENDER.locks = function (m) {
-  m = m || {};
-  var rows = Array.isArray(m.rows) ? m.rows : [];
-  return '<div class="u3-page"><h2 class="u3-h">My locks</h2>' +
-    (rows.length ? rows.map(row).join('') : empty('No locks yet', '', 'the sourcer lock list')) + '</div>';
-};
-RENDER.open = function (m) {
-  m = m || {};
-  var groups = Array.isArray(m.groups) ? m.groups : [];
-  return '<div class="u3-page"><h2 class="u3-h">What is open</h2>' +
-    (groups.length ? groups.map(function (g) { return row({ title: g.name, sub: g.room, value: g.pct }); }).join('') : empty('Nothing open', '', 'the allocation')) + '</div>';
-};
-
-/** One screen's HTML from its model; a screen without a renderer yet is an inventory placeholder. */
+/** One screen's HTML from its model; a screen without a renderer yet is an inventory placeholder (title, how many states it needs, a way back to Scan). */
 function screenHtml(id, model) {
   if (RENDER[id]) return RENDER[id](model);
   var s = SCREENS.filter(function (x) { return x.id === id; })[0];
-  if (!s) return '<div class="u3-page">' + empty('Unknown screen', id) + '</div>';
-  return '<div class="u3-page" data-u3-todo="' + esc(id) + '"><h2 class="u3-h">' + esc(s.title) + '</h2>' + empty('Not built yet', s.states.length + ' states to design') + '</div>';
+  if (!s) return '<div class="u3-scroll" data-u3-todo="unknown">' + empty('Unknown screen', id, '', { icon: 'info' }) + '</div>';
+  return header(s.title) + '<div class="u3-scroll" data-u3-todo="' + esc(id) + '">' + card(empty('Not built yet', s.states.length + ' states to design: ' + s.states.slice(0, 3).join(', ') + ' and more', '', { icon: 'clock', button: { text: 'Back to Scan', act: 'tab:scan', kind: 'secondary' } })) +
+    '<div class="u3-acts" style="justify-content:center">' + button('Use the old look', 'exit', { kind: 'ghost' }) + '</div></div>';
 }
 
-/** The scaffold screen: every component, then every inventory screen with its states and data. Shown at ?ux=3 until the real screens exist. */
+/** Settings (only the part the Scan group needs): the Bright hall switch and the way back to the old look. m = { hall }. */
+RENDER.settings = function (m) {
+  m = m || {};
+  return header('Settings', { back: 'tab:scan' }) + '<div class="u3-scroll" data-u3="settings">' +
+    card('<h2>Screen</h2>' + toggle(!!m.hall, 'hall', 'Bright hall', 'Higher contrast for glare: brighter text and surfaces, thicker lines.'), { id: 'screen' }) +
+    card('<h2>Account</h2><div class="u3-acts" style="padding:8px 0">' + button('Use the old look', 'exit', { kind: 'secondary', grow: true }) + '</div><p class="u3-note">The new look is a preview. The old app is unchanged.</p>', { id: 'account' }) + '</div>';
+};
+
+// ── Scan: the view model it reads (all fields optional) ──────────────────
+//   m = { phase: 'idle'|'checking'|'failed'|'card'|'batch', kind: 'auto'|'slab'|'raw', rawAllowed, hidden (Hide mode), offline, stop: 'peek'|'half'|'full',
+//         camera: { off, text } | null, checking, failed: { text, why, key }, manualOpen, typed: { err, pick }, typedWords: { placeholder, label, go },
+//         pile: { count, total } | null, canSheet, added (the card just went on the Sheet),
+//         card: { name, number, set, imageUrl, grader, grade, gradeText, cert, conf, verdict: { kind: yes|no|check, text }, offer: { dollars, cents, pct, of } | null,
+//                 why, whyNote, taken, wait, avgPending, stats: { cl, avg3, last }, sales: [{ date, price, avg }], spark, lane, lock, breakdown },
+//         batch: { rows, count, payText, marketText, payLabel, canSheet, addable, done, notice }, raw: { slides, payCents, hidden, cards, conditions } }
+
+function verdictView(c) {
+  var v = c && c.verdict ? c.verdict : null;
+  if (!v) return { tone: 'ice', icon: 'clock', text: 'Checking price', reason: '' };
+  var text = String(v.text || '');
+  var colon = text.indexOf(': ');
+  var head = colon > 0 ? text.slice(0, colon) : text;
+  var rest = colon > 0 ? text.slice(colon + 2) : '';
+  if (v.kind === 'yes') return { tone: 'pos', icon: 'check', text: 'Take it' + (rest ? ': ' + rest : ''), reason: '' };
+  if (v.kind === 'no') return { tone: 'neg', icon: 'close', text: 'Not taking this', reason: rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : '' };
+  return { tone: 'warn', icon: 'alert', text: head === 'Check this' ? 'Check this' : head, reason: rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : '' };
+}
+
+function thumbHtml(url, grader) {
+  return '<div class="u3-thumb" data-grader="' + esc(String(grader || '').toLowerCase()) + '">' + (url ? '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '<span class="lab"><i></i></span><span class="art"></span></div>';
+}
+
+function offerBlock(c, hidden) {
+  var o = c.offer;
+  return '<div class="u3-hero" data-u3="offer">' + heroNumber(o.dollars, { cents: o.cents }) +
+    (hidden ? '' : '<div class="u3-pctcol">' + (o.pct ? '<div class="u3-pct u3-num" data-u3-pct="1">' + esc(o.pct) + '</div>' : '') + (o.of ? '<div class="u3-of">' + esc(o.of) + '</div>' : '') + '</div>') + '</div>';
+}
+
+function statsStrip(c) {
+  var s = c.stats || {};
+  var cell = function (label, v) {
+    if (v && v.pending) return '<div><div class="l">' + esc(label) + '</div><div class="v"><div class="u3-shim" style="width:44px;height:14px;margin:4px 0"></div></div><div class="d">arriving</div></div>';
+    return '<div><div class="l">' + esc(label) + '</div><div class="v">' + esc(v && v.value ? v.value : 'None') + '</div><div class="d">' + esc(v && v.sub ? v.sub : (v && v.value ? '' : 'no value')) + '</div></div>';
+  };
+  if (s.lite) return '<div class="u3-stats" data-u3="stats" style="grid-template-columns:1fr">' + cell('Card Ladder', s.cl) + '</div>';
+  return '<div class="u3-stats" data-u3="stats">' + cell('Card Ladder', s.cl) + cell('Avg of 3', s.avg3) + cell('Last sold', s.last) + '</div>';
+}
+
+function salesCard(c) {
+  var rows = arr(c.sales);
+  var inner = '<h2>' + icon('sales', 16) + 'Recent sales' + (rows.length ? '<span style="margin-left:auto;font-weight:600;font-size:12.5px;color:var(--u3-c-text2)">' + rows.length + ' on record</span>' : '') + '</h2>';
+  if (!rows.length) return card(inner + empty('No sales to show yet', c.salesPending ? 'The sales are still arriving.' : 'No verified sales came back for this card.', c.salesPending ? '' : 'Card Ladder recent sales', { bare: false, icon: 'sales' }).replace('class="u3-empty"', 'class="u3-empty" data-inline="1"'), { id: 'sales' }).replace('class="u3-card"', 'class="u3-card u3-sales"');
+  var sp = c.spark && arr(c.spark.line).length >= 2 ? spark(c.spark.line, { clvY: c.spark.clvY, label: 'Trend of the ' + rows.length + ' recent sales' }) : '';
+  inner += sp + rows.map(function (r) {
+    return '<div class="u3-sale"><span class="d">' + esc(r.date || '') + '</span><span>' + (r.avg ? chip('In avg', { kind: 'quiet' }) : '') + '</span><span class="p u3-num">' + esc(r.price) + '</span></div>';
+  }).join('');
+  return card(inner, { id: 'sales' }).replace('class="u3-card"', 'class="u3-card u3-sales"');
+}
+
+function ladderCard() {
+  // the prices of the other grades are not in the pricing answer yet: say so and name the source, never fill it in
+  return card('<h2>' + icon('sort', 16) + 'Other grades</h2>' + empty('Not shown yet', 'The price of each grade is not part of the answer we get today.', 'a grade price feed', { icon: 'info' }).replace('class="u3-empty"', 'class="u3-empty" data-inline="1"'), { id: 'ladder' });
+}
+
+function laneCard(l, hidden) {
+  if (!l) return '';
+  var tone = l.status === 'FULL' ? 'full' : l.status === 'TIGHT' ? 'warn' : '';
+  return '<div class="u3-card u3-lane" data-u3="lane"' + (tone ? ' data-tone="' + tone + '"' : '') + '><div class="h">' + icon('lock', 16) + '<span>' + (tone === 'full' ? 'Lane full' : 'Locks into') + ' <b>' + esc(l.range) + '</b>' + (l.left && !hidden ? ' <span style="color:var(--u3-c-text2)">&middot;</span> <b>' + esc(l.left) + '</b> left' : '') + (tone === 'warn' ? ' <span style="color:var(--u3-c-warn)">(tight)</span>' : '') + '</span></div>' + meter(l.usedPct, tone) + '</div>';
+}
+
+function lockBlock(k) {
+  if (!k) return '';
+  var tone = k.tone === 'ok' ? 'ok' : k.tone === 'bad' ? 'bad' : k.tone === 'warn' ? 'warn' : '';
+  var h = '<div class="u3-lock" data-u3="lock"><div class="s"' + (tone ? ' data-tone="' + tone + '"' : '') + ' role="status">' + esc(k.status || '') + '</div>' + (k.note ? '<p>' + esc(k.note) + '</p>' : '');
+  if (k.confirmText) h += '<p>' + esc(k.confirmText) + '</p>';
+  if (k.buttons && k.buttons.length) h += '<div class="u3-acts">' + k.buttons.map(function (b, i) { return '<button type="button" class="u3-btn" data-kind="' + (b.primary ? 'primary' : 'secondary') + '" data-sm="1" data-grow="1"' + (b.disabled ? ' disabled' : '') + ' data-u3-lk="' + esc(b.act) + '"' + (k.cert ? ' data-cert="' + esc(k.cert) + '"' : '') + '>' + esc(b.label) + '</button>'; }).join('') + '</div>';
+  return h + '</div>';
+}
+
+function notesCard(c) {
+  var b = c.breakdown;
+  var rows = b ? arr(b.rows) : [];
+  rows = rows.map(function (r) { return r.note && /^Confidence/.test(r.note) ? { label: r.label, value: r.value, note: '' } : r; }); // the confidence has its own line above
+  var notes = b ? arr(b.notes) : [];
+  if (!rows.length && !notes.length) return '';
+  return card('<h2>' + icon('info', 16) + 'How it was priced</h2>' + rows.map(function (r) {
+    return '<div class="u3-sale" style="grid-template-columns:1fr auto"><span class="d" style="color:var(--u3-c-text2)">' + esc(r.label) + '</span><span class="p u3-num" style="font-size:14px">' + esc(r.value) + '</span></div>' + (r.note ? '<div class="u3-note" style="margin-bottom:4px">' + esc(r.note) + '</div>' : '');
+  }).join('') + notes.map(function (n) { return '<div class="u3-note" style="margin-top:4px">' + esc(n) + '</div>'; }).join(''), { id: 'how' });
+}
+
+function pileStrip(m) {
+  if (m.noPile) return '';
+  var p = m.pile;
+  return '<button type="button" class="u3-strip" data-u3-act="pile">' + icon('box', 16) + '<span>Pile ' + (p && p.count ? '<b>' + p.count + (p.count === 1 ? ' card' : ' cards') + '</b>' + (p.total && !m.hidden ? ' &middot; <b class="u3-num">' + esc(p.total) + '</b>' : '') : '<b>empty</b>') + '</span>' + icon('chevron', 16) + '</button>';
+}
+function modeSeg(m) {
+  if (m.noBatch) return '';
+  return '<div class="u3-seg" role="group" aria-label="One card or a batch"><button type="button" data-u3-act="bmode:single" aria-pressed="' + (m.phase === 'batch' ? 'false' : 'true') + '">One card</button><button type="button" data-u3-act="bmode:batch" aria-pressed="' + (m.phase === 'batch' ? 'true' : 'false') + '">Batch</button></div>';
+}
+function typingRow(m) {
+  if (!m.manualOpen) return '';
+  var w = m.typedWords || { placeholder: 'Cert number, link or list', label: 'Cert number', go: 'Price it' };
+  var t = m.typed || {};
+  return '<form class="u3-form" data-u3-form="1"><input class="u3-in" name="cert" type="text" inputmode="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="' + esc(w.placeholder) + '" aria-label="' + esc(w.label) + '">' +
+    '<button type="submit" class="u3-btn" data-kind="primary" data-sm="1">' + esc(w.go) + '</button></form>' +
+    (t.err ? '<p class="u3-reason" role="alert" style="color:var(--u3-c-neg)">' + esc(t.err) + '</p>' : '') +
+    (t.pick ? '<div class="u3-acts"><span class="u3-note" style="flex:1">' + esc(t.pick.text || 'Which company graded it?') + '</span><button type="button" class="u3-btn" data-kind="secondary" data-sm="1" data-u3-act="grader" data-grader="psa">PSA</button><button type="button" class="u3-btn" data-kind="secondary" data-sm="1" data-u3-act="grader" data-grader="cgc">CGC</button></div>' : '');
+}
+
+/** The sheet's peek block for a card: verdict, hero, name, lock, pile strip, actions. Marked so the page can measure the peek height. */
+function cardPeek(m) {
+  var c = m.card, hidden = !!m.hidden;
+  var v = verdictView(c);
+  var h = '<div class="u3-peekrow">' + pill(v.text, v.tone, v.icon) + gradeChip(c.grader, c.grade, c.gradeText) + (c.conf != null ? confidenceHtml(c.conf, { short: true }) : '') + (confNumber(c.conf) !== null && confNumber(c.conf) <= 2 ? chip('Check comps', { tone: 'warn' }) : '') + '</div>';
+  if (v.reason) h += '<div class="u3-reason">' + esc(v.reason) + '</div>';
+  if (c.offer && v.tone !== 'neg') h += offerBlock(c, hidden);
+  else if (c.wait || c.avgPending) h += '<div class="u3-hero"><div class="u3-shim" style="width:200px;height:56px"></div></div>';
+  h += '<div class="u3-id"><div class="t"><b>' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</b><small>' + esc(c.set || '') + (c.set && m.stop === 'peek' ? ' &middot; ' : '') + (m.stop === 'peek' ? 'Drag up for sales and grades' : '') + '</small></div><button type="button" data-u3-act="sheet" aria-label="' + (m.stop === 'full' ? 'Show less' : 'Show more') + '">' + icon('chevron-up', 22) + '</button></div>';
+  if (c.lock) h += lockBlock(c.lock);
+  h += typingRow(m) + pileStrip(m);
+  h += '<div class="u3-acts" data-u3-peekend="1">' + (v.tone === 'pos' && m.canSheet ? button('Add to Sheet', 'sheet1', { icon: 'plus', ok: !!m.added }) : button('Scan next', 'next', { icon: 'scan', kind: v.tone === 'pos' ? 'primary' : 'secondary', grow: true })) + '</div><div class="u3-brk" aria-hidden="true"></div>';
+  return h;
+}
+
+function cardMore(m) {
+  var c = m.card, hidden = !!m.hidden;
+  var h = '';
+  if (confNumber(c.conf) !== null) h += confidenceHtml(c.conf);
+  if (!hidden) h += statsStrip(c);
+  h += '<div data-u3-halfend="1"></div>';
+  h += salesCard(c);
+  h += laneCard(c.lane, hidden);
+  h += ladderCard();
+  h += notesCard(c);
+  return h;
+}
+
+function checkingPeek(m) {
+  return '<div class="u3-peekrow">' + pill('Checking price', 'ice', 'clock') + '</div>' +
+    '<div class="u3-hero" aria-busy="true"><div class="u3-shim" style="width:210px;height:56px"></div><div class="u3-pctcol"><div class="u3-shim" style="width:60px;height:26px"></div></div></div>' +
+    '<div class="u3-id"><div class="t"><b>' + esc(m.checking || 'Reading the cert') + '</b><small>The card shows here as soon as it is read</small></div></div>' +
+    pileStrip(m) + '<div class="u3-acts" data-u3-peekend="1">' + button('Scan next', 'next', { kind: 'secondary', icon: 'scan', grow: true, disabled: true }) + '</div>';
+}
+function failedPeek(m) {
+  var f = m.failed || {};
+  return '<div class="u3-peekrow">' + pill('Could not price this', 'neg', 'alert') + '</div><div class="u3-reason">' + esc(f.text || '') + (f.why ? '. ' + esc(f.why) : '') + '</div>' + typingRow(m) +
+    pileStrip(m) + '<div class="u3-acts" data-u3-peekend="1">' + (f.key ? button('Try again', 'retry', { kind: 'secondary', grow: true, data: { key: f.key } }) : '') + button('Type a cert', 'manual', { kind: 'ghost', icon: 'keyboard' }) + '</div>';
+}
+function idlePeek(m) {
+  return '<div class="u3-peekrow" style="justify-content:space-between"><div class="u3-id"><div class="t"><b>Ready to scan</b><small>' + esc(m.kind === 'raw' ? 'Fill the frame with one card, then tap the camera' : 'Point at the label or the barcode') + '</small></div></div></div>' +
+    modeSeg(m) + typingRow(m) + pileStrip(m) +
+    '<div class="u3-acts" data-u3-peekend="1">' + button(m.manualOpen ? 'Close typing' : 'Type a cert', 'manual', { kind: 'secondary', icon: 'keyboard', grow: true }) +
+    '<button type="button" class="u3-disc" data-u3-act="hide" aria-label="' + (m.hidden ? 'Numbers are hidden' : 'Hide the numbers') + '">' + icon(m.hidden ? 'eye-off' : 'eye') + '</button>' +
+    '<button type="button" class="u3-disc" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button></div>';
+}
+
+// ── Batch (the running list: one Add to Sheet for all of it) ──
+
+function batchRow(r, hidden) {
+  var bad = r.payKind === 'no', wait = r.payKind === 'chk';
+  return '<div class="u3-row" data-rm="1" data-u3-row="' + esc(r.key) + '">' + thumbHtml(r.imageUrl, r.grader) + '<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, String(r.grade || '').replace(/^[A-Za-z]+\s+/, ''), r.grade) + '</div></div>' +
+    '<div class="u3-val"><div class="v u3-num"' + (bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + esc(r.payText || '') + '</div>' + (!hidden && r.marketText && !bad && !wait ? '<div class="p">of ' + esc(r.marketText) + '</div>' : '') + '</div>' +
+    '<button type="button" class="u3-rm" data-u3-act="brm" data-key="' + esc(r.key) + '" aria-label="Remove ' + esc(r.name) + '"><span>' + icon('close', 16) + '</span></button></div>';
+}
+function batchBody(m) {
+  var b = m.batch || { rows: [] };
+  var hidden = !!m.hidden;
+  var h = '';
+  var n = arr(b.rows).length;
+  h += '<div class="u3-peekrow" style="justify-content:space-between">' + modeSeg(m) + '</div>' + typingRow(m);
+  h += '<div class="u3-block" data-u3="batchtotal"><div class="u3-eyebrow">' + esc(b.payLabel || 'We pay') + ' &middot; ' + (b.count || 0) + ((b.count || 0) === 1 ? ' card' : ' cards') + '</div><div class="u3-hero">' + heroNumber(b.payText || '$0.00', { size: 'md' }) + (!hidden && b.marketText && b.count ? '<div class="u3-pctcol"><div class="u3-of">of ' + esc(b.marketText) + ' market</div></div>' : '') + '</div></div>';
+  var nt = b.notice;
+  if (nt) h += '<div class="u3-card" style="display:flex;align-items:center;gap:8px;padding:8px 12px" role="status" data-u3="notice"><span style="flex:1;font-size:13px;font-weight:600">' + esc(nt.text) + '</span>' + (nt.undo ? '<button type="button" data-u3-act="bundo" style="color:var(--u3-c-ice);font-weight:700;min-height:36px">Undo</button>' : '') + (nt.retry ? '<button type="button" data-u3-act="retry" data-key="' + esc(nt.retry) + '" style="color:var(--u3-c-ice);font-weight:700;min-height:36px">Try again</button>' : '') + '</div>';
+  if (b.done) h += '<div class="u3-card" data-u3="added" role="status"><b style="font-size:14px">' + esc(b.done.text) + '</b>' + (b.done.skipped ? '<div class="u3-note">Left out: ' + esc(b.done.skipped) + '</div>' : '') + '</div>';
+  // the one Add to Sheet is part of the peek; the list of the batch is under it (drag up)
+  h += '<div class="u3-acts" data-u3-peekend="1">' + (b.done ? button('Start a new batch', 'bnew', { kind: 'secondary', grow: true }) : b.canSheet ? button('Add ' + (b.addable || 0) + (b.addable === 1 ? ' card' : ' cards') + ' to Sheet', 'bsheet', { icon: 'sheet', disabled: !b.addable }) : '<span class="u3-note" style="flex:1;text-align:center">' + (n ? 'Drag up to see the list' : 'Scan a slab to start') + '</span>') + '</div><div class="u3-brk" aria-hidden="true"></div>';
+  h += '<div class="u3-card" style="padding:2px 12px" data-u3="batchlist">' + (n ? arr(b.rows).map(function (r) { return batchRow(r, hidden); }).join('') : empty('Nothing in this batch yet', 'Scan a slab and it lands here with your offer.', '', { icon: 'box' })) + '</div>';
+  return h;
+}
+
+// ── Raw cards: the tray as the sheet, and the CONFIRM-THIS-MATCH step ──
+
+function confirmCard(s, hidden, conds) {
+  var tone = s.off ? 'neg' : 'warn';
+  var h = '<section class="u3-confirm" data-u3="confirm" data-u3-slide="' + esc(s.id) + '">';
+  h += '<div class="u3-peekrow">' + pill(s.off ? (s.offLabel || 'Not buying this language') : 'Confirm this match', tone, s.off ? 'close' : 'alert') + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.alts > 1 ? '<button type="button" class="u3-chip" data-u3-raw="flip" data-sid="' + esc(s.id) + '" aria-label="Show the next look-alike">' + s.altAt + ' of ' + s.alts + ' matches</button>' : '') + '</div>';
+  h += '<div class="u3-cm"><div class="pic">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="' + esc(s.name) + '" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div><div class="w"><b>' + esc(s.name) + '</b><small>' + esc([s.num, s.set].filter(Boolean).join(' · ')) + '</small>';
+  if (arr(s.versions).length) h += '<div class="u3-chips">' + s.versions.map(function (v) { return chip(v, { kind: 'quiet' }); }).join('') + '</div>';
+  h += '<small>' + esc(s.hint || "Not sure it's this one.") + (s.versions && s.versions.length > 1 ? ' Pick the version to add it.' : '') + '</small>';
+  if (!hidden && s.upToCents != null && !s.notBought) h += '<small data-u3="upto">Up to ' + esc(s.upToText || '') + ' once you pick the version</small>';
+  if (s.notBought) h += '<small style="color:var(--u3-c-neg)">We do not buy this card at this condition</small>';
+  h += '</div></div>';
+  if (!s.off) {
+    h += '<div class="u3-conds" role="group" aria-label="Condition">' + arr(conds).map(function (c) { return '<button type="button" data-u3-raw="cond" data-val="' + esc(c) + '" data-sid="' + esc(s.id) + '" aria-pressed="' + (c === s.condition ? 'true' : 'false') + '">' + esc(c) + '</button>'; }).join('') + '</div>';
+  }
+  h += '<div class="u3-acts" data-u3-peekend="1">';
+  if (!s.off) h += (s.oneVersion ? button('Yes, add this card', 'raw', { data: { 'u3-raw': 'addit', sid: s.id }, icon: 'check' }) : button('Choose the version', 'raw', { data: { 'u3-raw': 'ver', sid: s.id }, icon: 'check' }));
+  h += button('Not this one', 'raw', { kind: s.off ? 'primary' : 'secondary', sm: !s.off, grow: !!s.off, data: { 'u3-raw': 'remove', sid: s.id } }) + '</div></section>';
+  return h;
+}
+function rawLineRow(s, hidden) {
+  return '<div class="u3-row" data-rm="1" data-u3-slide="' + esc(s.id) + '"><div class="u3-thumb">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div><div><div class="u3-name">' + esc(s.name) + '</div><div class="u3-meta">' + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.printing ? chip(s.printing) : '') + chip(s.condition + (s.quantity > 1 ? ' x' + s.quantity : '')) + '</div></div>' +
+    '<div class="u3-val"><div class="v u3-num"' + (!s.buying ? ' data-tone="neg"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? '' : s.payText) + '</div>' + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + '</div>' +
+    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button></div>';
+}
+function rawBody(m) {
+  var r = m.raw || { slides: [] };
+  var hidden = !!(m.hidden || r.hidden);
+  var sl = arr(r.slides);
+  var h = '<div class="u3-peekrow" style="justify-content:space-between"><span class="u3-eyebrow">Raw &middot; ' + (r.cards || 0) + ((r.cards || 0) === 1 ? ' card' : ' cards') + (!hidden && r.payText ? ' &middot; We pay <b class="u3-num" style="color:var(--u3-c-text)">' + esc(r.payText) + '</b>' : '') + '</span></div>';
+  var check = sl.filter(function (s) { return s.kind === 'check'; })[0];
+  var failed = sl.filter(function (s) { return s.kind === 'failed'; })[0];
+  var loading = sl.filter(function (s) { return s.kind === 'loading'; })[0];
+  var lines = sl.filter(function (s) { return s.kind === 'line'; });
+  if (check) h += confirmCard(check, hidden, r.conditions);
+  else if (failed) h += '<section class="u3-confirm" data-u3="nomatch" data-u3-slide="' + esc(failed.id) + '">' + pill('No match', 'warn', 'alert') + '<div class="u3-reason">' + esc(failed.reason || 'Try again, or search by name.') + '</div><div class="u3-acts" data-u3-peekend="1">' + (failed.retryable ? button('Retry', 'raw', { data: { 'u3-raw': 'retry', sid: failed.id }, grow: true }) : '') + button('Search by name', 'raw', { kind: 'secondary', grow: !failed.retryable, data: { 'u3-raw': 'type', sid: failed.id } }) + button('Remove', 'raw', { kind: 'ghost', sm: true, data: { 'u3-raw': 'remove', sid: failed.id } }) + '</div></section>';
+  else if (loading) h += '<section class="u3-confirm" aria-busy="true" data-u3="matching">' + pill('Finding the card', 'ice', 'clock') + '<div class="u3-cm"><div class="pic u3-shim"></div><div class="w">' + skeleton(3) + '</div></div><div data-u3-peekend="1"></div></section>';
+  else if (!lines.length) h += '<div data-u3-peekend="1">' + empty('Nothing scanned yet', 'Fill the frame with one card and tap the camera. Each card shows up here.', '', { icon: 'camera' }) + '</div>';
+  else h += '<div data-u3-peekend="1" style="height:1px"></div>';
+  h += '<div data-u3-halfend="1"></div>';
+  if (lines.length) h += '<div class="u3-card" style="padding:2px 12px" data-u3="rawlist">' + lines.map(function (s) { return rawLineRow(s, hidden); }).join('') + '</div>';
+  h += '<div class="u3-acts"><button type="button" class="u3-btn" data-kind="secondary" data-grow="1" data-u3-act="manual">' + icon('keyboard', 20) + (m.manualOpen ? 'Close typing' : 'Search by name') + '</button></div>' + typingRow(m);
+  return h;
+}
+
+// ── the Scan screen, as the parts the page puts into its fixed shell ──
+
+/** The camera overlay: the controls row, the viewfinder, the hint under it. */
+function camHtml(m) {
+  m = m || {};
+  var kind = m.kind || 'slab';
+  var h = '<div class="u3-ctl"><button type="button" class="u3-disc" data-glass="1" data-u3-tab="home" aria-label="Home"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></button>' +
+    '<div class="u3-seg" data-glass="1" role="group" aria-label="What are you scanning">' + ['auto', 'slab', 'raw'].filter(function (k) { return m.rawAllowed !== false || k === 'slab'; }).map(function (k) { return '<button type="button" data-u3-act="kind:' + k + '" aria-pressed="' + (kind === k ? 'true' : 'false') + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>'; }).join('') + '</div>' +
+    '<button type="button" class="u3-disc" data-glass="1" data-u3-act="flash" aria-label="Flashlight">' + icon('flash') + '</button>' +
+    '<button type="button" class="u3-disc" data-glass="1" data-u3-act="manual" aria-label="Type a cert" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '">' + icon('keyboard') + '</button></div>';
+  if (m.zoom) h += '<button type="button" class="u3-disc u3-zoom" data-glass="1" data-u3-act="zoom" aria-label="Zoom ' + esc(m.zoom) + ', tap for the next">' + esc(m.zoom) + '</button>';
+  if (m.hiddenChip) h += '<div class="u3-offline" style="position:absolute;left:16px;top:calc(62px + env(safe-area-inset-top,0px));width:auto;margin:0;pointer-events:auto;background:var(--u3-c-surface3);color:var(--u3-c-text)" data-u3-hold="unhide" role="status">' + icon('eye-off', 16) + 'Hidden. Hold to show</div>';
+  if (m.camera && m.camera.off) {
+    h += '<div class="u3-camoff" data-u3="camoff">' + empty('Camera is off for this app', m.camera.text || 'Turn it on, or type the cert number.', '', { icon: 'camera', bare: true }) + '<div class="u3-acts">' + button('Turn camera on', 'camon', { kind: 'secondary', sm: true }) + button('Type a cert', 'manual', { sm: true }) + '</div></div>';
+    return h;
+  }
+  var found = m.phase === 'checking';
+  h += '<div class="u3-vf" data-u3-vf="1"' + (found ? ' data-found="1"' : '') + (m.phase === 'card' || m.phase === 'batch' ? ' data-still="1"' : '') + '><i></i><i></i><i></i><i></i><span class="sweep"></span></div>';
+  if (m.phase === 'checking') h += '<div class="u3-hint" data-u3="hint"><b>Label found</b> &middot; reading ' + esc(String(m.checking || 'cert').replace(/^[A-Za-z]+ cert /, 'cert ')) + '</div>';
+  else if (!m.phase || m.phase === 'idle' || m.phase === 'failed') h += '<div class="u3-hint" data-u3="hint">' + esc(kind === 'raw' ? 'Fill the frame with one card' : 'Point at the label') + '</div>';
+  return h;
+}
+
+/** Which of the sheet's three stops the page should show and how tall the peek is: { stop, vis (px, an estimate the page replaces by measuring) }. */
+function sheetPlan(m) {
+  m = m || {};
+  var stop = m.stop === 'full' ? 'full' : m.stop === 'half' ? 'half' : 'peek';
+  var vis = 300;
+  if (m.phase === 'idle' || !m.phase) vis = m.manualOpen ? 320 : 250;
+  if (m.phase === 'batch') vis = 430;
+  if (m.phase === 'card' && m.card && m.card.lock) vis = 400;
+  if (m.kind === 'raw' || m.rawPanel) vis = 390;
+  return { stop: stop, vis: vis };
+}
+
+/** The pieces of the Scan screen: cam (overlay), sheet (the sheet's body), plus the plan (stop, vis). */
+function renderScan(m) {
+  m = m || {};
+  var body;
+  if (m.signedOut) body = '<div data-u3-peekend="1">' + empty('You are signed out', 'Sign in to price cards.', '', { icon: 'info' }) + '</div>';
+  else if (m.kind === 'raw' || m.rawPanel) body = rawBody(m);
+  else if (m.phase === 'batch') body = batchBody(m);
+  else if (m.phase === 'checking') body = checkingPeek(m);
+  else if (m.phase === 'failed') body = failedPeek(m);
+  else if (m.phase === 'card' && m.card) body = cardPeek(m) + cardMore(m);
+  else body = idlePeek(m);
+  var off = m.offline ? '<div class="u3-offline" role="status">' + icon('wifi-off', 16) + 'Offline &middot; showing the last prices</div>' : '';
+  var plan = sheetPlan(m);
+  return { cam: camHtml(m) + off, sheet: body, stop: plan.stop, vis: plan.vis };
+}
+
+// ── Pile ────────────────────────────────────────────────────────────────
+//   m = { count, rows: [{ key, name, number, set, grade, grader, cert, imageUrl, payText, payKind ('' | 'no' | 'chk'), marketText, pctText, pending }],
+//         payText, marketText, underText, pctText, sentCount, canSheet, addable, hidden, raw: { slides, payText, cards } }
+
+function pileRow(r, hidden) {
+  var bad = r.payKind === 'no', wait = r.payKind === 'chk';
+  var gradeNum = String(r.grade || '').replace(/^[A-Za-z]+\s+/, '');
+  return '<div class="u3-row" data-rm="1" data-u3-row="' + esc(r.key) + '"><button type="button" data-u3-act="pick" data-key="' + esc(r.key) + '" style="display:contents">' + thumbHtml(r.imageUrl, r.grader) + '</button>' +
+    '<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, gradeNum, r.grade) + (r.set ? '<span>' + esc(r.set) + '</span>' : '') + '</div></div>' +
+    '<div class="u3-val"><div class="v u3-num"' + (bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + esc(r.payText || (r.pending ? 'Pricing' : '')) + '</div>' + (!hidden && r.pctText && r.marketText && !bad && !wait ? '<div class="p">' + esc(r.pctText) + ' of ' + esc(r.marketText) + '</div>' : '') + '</div>' +
+    '<button type="button" class="u3-rm" data-u3-act="rm" data-key="' + esc(r.key) + '" data-cert="' + esc(r.cert) + '" data-grader="' + esc(r.grader) + '" aria-label="Remove ' + esc(r.name) + ' from the pile"><span>' + icon('close', 16) + '</span></button></div>';
+}
+
+RENDER.pile = function (m) {
+  m = m || {};
+  var rows = arr(m.rows);
+  var n = rows.length;
+  var hidden = !!m.hidden;
+  var rawLines = m.raw ? arr(m.raw.slides).filter(function (s) { return s.kind === 'line'; }) : [];
+  var h = header('Pile', { back: 'tab:scan', right: '<button type="button" class="u3-disc" data-u3-act="hide" aria-label="' + (hidden ? 'Numbers are hidden' : 'Hide the numbers') + '">' + icon(hidden ? 'eye-off' : 'eye') + '</button>', sub: 'This visit · ' + n + (n === 1 ? ' card' : ' cards') + (m.sentCount ? ' · ' + m.sentCount + ' on the Sheet' : n ? ' · nothing sent yet' : '') });
+  if (!n && !rawLines.length) return h + '<div class="u3-scroll">' + card(empty('Nothing in the pile yet', 'Scan a slab and it lands here with your offer.', '', { icon: 'box', button: { text: 'Scan a slab', act: 'tab:scan' } })) + '</div>';
+  h += '<div class="u3-scroll">';
+  if (n) {
+    h += '<section class="u3-block" data-u3="pile-total"><div class="u3-eyebrow">' + esc(m.payLabel || 'You pay') + '</div><div class="u3-hero">' + heroNumber(m.payText || '$0.00', { size: 'md' }) +
+      (!hidden && m.pctText ? '<div class="u3-pctcol"><div class="u3-pct u3-num" style="font-size:26px">' + esc(m.pctText) + '</div>' + (m.marketText ? '<div class="u3-of">of ' + esc(m.marketText) + ' market</div>' : '') + '</div>' : '') + '</div>' +
+      '<div class="u3-stats" style="margin-top:10px;grid-template-columns:auto 1fr;gap:16px"><div style="background:none;border:0;padding:0"><div class="v">' + n + '</div><div class="l">' + (n === 1 ? 'card' : 'cards') + '</div></div>' +
+      (!hidden && m.underText ? '<div style="background:none;border:0;padding:0"><div class="v" style="color:var(--u3-c-pos)">' + esc(m.underText) + '</div><div class="l" style="color:var(--u3-c-pos)">under market</div></div>' : '<div style="background:none;border:0;padding:0"></div>') + '</div></section>';
+    h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-list">' + rows.map(function (r) { return pileRow(r, hidden); }).join('') + '</section>';
+    if (m.checkNote) h += '<p class="u3-note" style="display:flex;gap:8px;align-items:flex-start;color:var(--u3-c-warn)">' + icon('alert', 18) + '<span>' + esc(m.checkNote) + '</span></p>';
+  }
+  if (rawLines.length) {
+    h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-raw"><h2 style="padding:10px 0 2px">' + icon('box', 16) + 'Raw cards' + (!hidden && m.raw.payText ? '<span style="margin-left:auto;font-weight:700">We pay ' + esc(m.raw.payText) + '</span>' : '') + '</h2>' + rawLines.map(function (s) { return rawLineRow(s, hidden); }).join('') + '</section>';
+  }
+  h += '</div>';
+  return h;
+};
+/** The pile's bottom bar: Scan next, and the one Add N to Sheet. */
+function pileBar(m) {
+  m = m || {};
+  var n = arr(m.rows).length;
+  if (!n && !(m.raw && arr(m.raw.slides).length)) return '';
+  return button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan' }) + (m.canSheet && n ? button('Add ' + (m.addable || n) + ' to Sheet', 'psheet', { icon: 'sheet', disabled: !m.addable }) : '');
+}
+
+RENDER.scan = function (m) { var p = renderScan(m || {}); return p.cam + p.sheet; };
+
+/** Every part of the v3 shell for a tab: { main (the non-scan screen), bar, tabs, scan: renderScan() } so the page sets the parts it owns (the sheet persists, so it can animate). */
+function render(tab, m, o) {
+  o = o || {};
+  var isScan = tab === 'scan';
+  var out = { tab: tab, tabs: tabsHtml(tab, { badge: o.badge }), main: '', bar: '', scan: null };
+  if (isScan) { out.scan = renderScan(m); return out; }
+  out.main = screenHtml(tab, m);
+  if (tab === 'pile') out.bar = pileBar(m);
+  return out;
+}
+
+/** The fixed shell, built once by the page (createElement, so the sheet persists and can animate); render() fills the parts by name. */
+var SHELL = [
+  { tag: 'div', cls: 'u3-cam', part: 'cam' },
+  { tag: 'main', cls: 'u3-main', part: 'main', hidden: true },
+  { tag: 'div', cls: 'u3-sheet', part: 'sheetbox', kids: [
+    { tag: 'button', cls: 'u3-grab', part: 'grab', html: '<i></i>', attrs: { type: 'button', 'data-u3-act': 'sheet', 'aria-label': 'Drag up for sales and grades' } },
+    { tag: 'div', cls: 'u3-sbody', part: 'sheet' }
+  ] },
+  { tag: 'div', cls: 'u3-bar', part: 'bar', hidden: true },
+  { tag: 'nav', cls: 'u3-tabs', part: 'tabs', attrs: { 'aria-label': 'App' } },
+  { tag: 'div', cls: 'u3-toast', part: 'toast', hidden: true, attrs: { role: 'status' } }
+];
+
+/** The component sheet: every component and every inventory screen, for a design review (not mounted by the page). */
 function galleryHtml() {
   var comps = card(
-    '<h3>Components</h3><p>' + chip('Chip') + ' ' + chip('Good', 'good') + ' ' + chip('Warn', 'warn') + ' ' + chip('Bad', 'bad') + ' ' + badge('PSA 10') + '</p>' +
-    '<p>' + button('Primary', 'noop', { icon: 'plus' }) + ' ' + button('Ghost', 'noop', { kind: 'ghost' }) + '</p>' +
-    row({ title: 'List row', sub: 'sub line', value: '$100' }) + '<p>' + stat('$100', 'Stat') + '</p>' + meter(60) + '<p>' + spark([], { empty: 'No history yet' }) + '</p>' + skeleton(2)
+    '<h3>Components</h3><p class="u3-chips">' + chip('Chip') + chip('Quiet', { kind: 'quiet' }) + chip('Warn', { tone: 'warn' }) + gradeChip('psa', '10') + gradeChip('cgc', '9.5') + badge('3') + '</p>' +
+    '<p>' + pill('Take it: 88%', 'pos', 'check') + ' ' + pill('Not taking this', 'neg', 'close') + ' ' + pill('Tight lane', 'warn', 'alert') + ' ' + pill('Checking price', 'ice', 'clock') + '</p>' +
+    '<p>' + button('Primary', 'noop', { icon: 'plus' }) + ' ' + button('Secondary', 'noop', { kind: 'secondary' }) + '</p>' +
+    row({ title: 'List row', sub: 'sub line', value: '$100' }) + meter(60) + '<p>' + spark([], { empty: 'No history yet' }) + '</p>' + confidenceHtml(4) + skeleton(2)
   );
   var inv = SCREENS.map(function (s) {
     return card('<h3>' + esc(s.title) + '</h3><p><b>States:</b> ' + esc(s.states.join(' · ')) + '</p><p><b>Shows:</b> ' + esc(s.data.join(' · ')) + '</p>', { id: 'inv-' + s.id });
   }).join('');
-  return '<div class="u3-page"><h2 class="u3-h">UX v3 scaffold</h2><p>' + button('Back to the app', 'exit', { kind: 'ghost' }) + '</p>' + comps + inv + '</div>';
+  return '<div class="u3-scroll"><h2>UX v3 components</h2>' + comps + inv + '</div>';
 }
 
 window.Ux3 = {
   FLAG_KEY: FLAG_KEY,
+  HALL_KEY: HALL_KEY,
   TOKENS: TOKENS,
+  HALL: HALL,
   SCREENS: SCREENS,
+  TABS: TABS,
+  SHELL: SHELL,
   on: on,
   tokensCss: tokensCss,
+  hallCss: hallCss,
   baseCss: baseCss,
+  camCss: camCss,
   spriteHtml: spriteHtml,
   icon: icon,
   card: card,
   chip: chip,
+  gradeChip: gradeChip,
   badge: badge,
+  pill: pill,
   button: button,
   row: row,
   stat: stat,
@@ -16977,6 +17583,25 @@ window.Ux3 = {
   sheet: sheet,
   empty: empty,
   skeleton: skeleton,
+  moneyParts: moneyParts,
+  heroInner: heroInner,
+  heroNumber: heroNumber,
+  toggle: toggle,
+  confNumber: confNumber,
+  confidenceHtml: confidenceHtml,
+  deltaHtml: deltaHtml,
+  tabsHtml: tabsHtml,
+  header: header,
+  verdictView: verdictView,
+  thumbHtml: thumbHtml,
+  sheetPlan: sheetPlan,
+  camHtml: camHtml,
+  renderScan: renderScan,
+  confirmCard: confirmCard,
+  rawBody: rawBody,
+  batchBody: batchBody,
+  pileBar: pileBar,
+  render: render,
   screenHtml: screenHtml,
   galleryHtml: galleryHtml,
 };
@@ -20133,7 +20758,13 @@ function createSinglesFlow(deps) {
   function newPile(lines) { return SinglesList.createSinglesList(lines || []); }
   function pileFrom(saved) { return SinglesList.fromJSON(saved); }
   /** The pile priced exactly the way the Discord bot prices a singles comp (lot tier, minimum lot). */
-  function pricePile(lines, settings) { return SinglesList.priceLines(lines, settings, SinglesPrice, Money); }
+  // The lot minimum (settings.minLotMarket) is for Discord TICKETS only (2026-12-09): buying in person never refuses or flags a pile for being under it,
+  // so this prices with it off unless the caller says opts.scope === 'ticket'.
+  function pricePile(lines, settings, opts) {
+    var ticket = !!opts && opts.scope === 'ticket';
+    var s = settings && !ticket ? Object.assign({}, settings, { minLotMarket: 0 }) : settings;
+    return SinglesList.priceLines(lines, s, SinglesPrice, Money);
+  }
 
   function search(idx, text, opts) { return SinglesMatch.searchCards(idx, text, opts); }
   /** The photo match's candidates as cards in our list; a confident top pick is sure (it goes straight onto the pile). */
@@ -25014,6 +25645,68 @@ window.SinglesPrice = {
     function trayShows() { return on && one() ? pileShownNow : null; }
     function rawIsUp() { return !!on && (rawUpNow || trayUpNow); }
 
+    /** UX v3: what the raw tray holds as plain data (a read, nothing in it changes a card). Each slide: a 'line' (on the list), a 'check' (an unsure
+        match waiting for a person: the new look puts a Confirm step on it), a 'failed' photo or a 'loading' one. null when the pane is not on. */
+    function v3Model() {
+      if (!on || !flow || !one()) return null;
+      var lines = pile.lines();
+      var priced = settings ? flow.pricePile(lines, settings) : null;
+      var byKey = {};
+      if (priced) priced.rows.forEach(function (r) { byKey[r.key] = r; });
+      var hidden = sellerHidden();
+      var list = deck.slides(lines, queue, { loading: loading, placed: placed });
+      var out = list.map(function (s) {
+        var o = { id: s.id, kind: s.kind, amber: !!s.amber };
+        if (s.kind === 'line') {
+          var line = pile.get(s.key);
+          if (!line) return null;
+          var row = byKey[s.key], lp = flow.linePay(row);
+          o.name = motion.displayName(line.name, line.num); o.num = line.num ? String(line.num) : ''; o.set = flow.setTitle(line.setName) || line.setAbbr || '';
+          o.imageUrl = line.productId ? flow.imageUrl(line.productId) : ''; o.lang = line.lang === 'ja' ? 'JP' : line.kind === 'magic' ? 'MTG' : 'EN';
+          o.printing = line.printing ? flow.printingLabel(line.printing) : ''; o.condition = line.condition; o.quantity = line.quantity;
+          o.payText = lp.text; o.buying = !!lp.buying; o.pick = !!lp.pick; o.payCents = row && row.outcome === 'priced' ? row.lineCents : null;
+          o.pctWords = flow.linePctWords ? flow.linePctWords(row) : ''; o.marketCents = line.marketCents == null ? null : line.marketCents;
+          o.multi = flow.printingsOf(cardOfLine(line)).length > 1;
+        } else if (s.kind === 'check') {
+          var item = queued(s.qid);
+          if (!item) return null;
+          var fo = flipOf(item);
+          var card = fo.list[fo.f.at] || flow.shownCard(item.result) || {};
+          var off = flow.isOffCard(card);
+          var oo = optsOf(item.id);
+          var names = flow.printingsOf(card).map(flow.printingLabel);
+          o.qid = item.id; o.name = card.name ? motion.displayName(card.name, card.num) : flow.langWord(card.lang) + ' card'; o.num = card.num ? String(card.num) : '';
+          o.set = flow.setTitle(card.setName) || card.setAbbr || ''; o.imageUrl = card.productId ? flow.imageUrl(card.productId) : ''; o.lang = card.lang === 'ja' ? 'JP' : card.kind === 'magic' ? 'MTG' : 'EN';
+          o.off = off; o.decided = !!s.decided; o.offLabel = off ? flow.offLabel(card.lang) : '';
+          o.alts = fo.list.length; o.altAt = fo.f.at + 1; o.versions = names; o.oneVersion = !off && flow.buysCard(buyLanguages(), card) && names.length === 1;
+          o.hint = item.hint ? String(item.hint) : item.typed ? 'More than one card matches.' : "Not sure it's this one.";
+          o.condition = oo.condition; o.quantity = oo.quantity;
+          if (settings && !off) { var quotes = flow.variantQuotes(lines, card, { condition: oo.condition, quantity: 1 }, settings, liveMap); var best = quotes ? flow.upTo(quotes) : null; o.upToCents = best; o.upToText = best == null ? '' : flow.fmt(best); o.notBought = !!(quotes && quotes.length && quotes.every(function (q) { return q.outcome === 'rejected'; })); }
+        } else if (s.kind === 'failed') {
+          var fi = queued(s.qid);
+          if (!fi) return null;
+          o.qid = fi.id; o.reason = fi.reason ? String(fi.reason) : ''; o.retryable = !!(fi.retryable && fi.photo);
+        }
+        return o;
+      }).filter(Boolean);
+      var t = priced ? priced.totals : null;
+      return { slides: out, hidden: hidden, payCents: t && lines.length ? t.payoutCents : null, payText: t && lines.length ? flow.fmt(t.payoutCents) : '', marketCents: t ? t.acceptedMarketCents : null, cards: lines.reduce(function (a, l) { return a + l.quantity; }, 0), conditions: flow.CONDITIONS.slice() };
+    }
+    /** UX v3: one tap on a slide, the same function the old tray's own button calls. act: qty (val +1 / -1), cond (val), remove, flip, ver, addit, retry, type. */
+    function v3Act(sid, act, val) {
+      if (!on || !flow || !sid) return false;
+      if (act === 'qty') stepQty(sid, Number(val));
+      else if (act === 'cond') setCondition(sid, String(val || 'NM'));
+      else if (act === 'remove') removeSlide(sid);
+      else if (act === 'flip') flipSlide(sid);
+      else if (act === 'ver') openVersions(sid);
+      else if (act === 'addit') addOnlyVersion(sid);
+      else if (act === 'retry') retrySlide(sid);
+      else if (act === 'type') openType(null);
+      else return false;
+      return true;
+    }
+
     function renderCam() {
       if (!on || !flow) return;
       if (lostNote) { lostNote = false; say(LOST_PHOTO); return; } // (say draws the camera again)
@@ -25549,6 +26242,8 @@ window.SinglesPrice = {
       backWanted: backWanted, back: backStep,
       // UX v2: what the tray holds and whether it is pulled up (the new look draws the tray as its own sheet)
       rawCount: rawCount, trayShows: trayShows, isUp: rawIsUp,
+      // UX v3: v3() is the tray as data, v3(slideId, act, val) a tap on one of its cards
+      v3: function (sid, act, val) { return act === undefined ? v3Model() : v3Act(sid, act, val); },
     };
   })();
 /* SINGLES-PANE-JS:END */
@@ -30526,7 +31221,7 @@ var CompsPane = (function () {
       slabTaken: call('slabTaken'), barcodeSeen: call('barcodeSeen'), slabTick: call('slabTick'), guide: call('guide', null), busy: call('busy', false), slabsChanged: call('slabsChanged'),
       trayUp: call('trayUp'), backWanted: call('backWanted', false), back: call('back', false),
       // UX v2: what the raw tray holds, which pile the tray shows, and whether it is pulled up (no pane: nothing)
-      rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false),
+      rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null),
     };
   })(window.SinglesPane);
   // The Sheet tab (rates-portal/sheet-pane.html, its own <script> after the Sheet core): reached the same way, through a guard that
@@ -35101,37 +35796,459 @@ var CompsPane = (function () {
     /* SOURCER-LOCK:END */
 
     // ── UX v3 (hidden): the clean-slate layer, only for ?ux=3 or localStorage iopUx3 = '1' ─────────────────────────────────────────────────
-    // scanner/ux3.js (Ux3) is pure; this block mounts its own root (#ux3-root) and shows the scaffold (components + the screen inventory). With the gate
-    // off nothing here makes an element or touches the page. UX v2 yields while v3 is on.
+    // scanner/ux3.js (Ux3) is pure; this block mounts its own root (#ux3-root) and draws Scan and Pile live (the other screens are placeholders behind a working tab bar).
     /* UX3:START */
-    var ux3 = { root: null, on: false };
+    // scanner/ux3.js (Ux3) is pure (tokens, components, the HTML of Scan and Pile); this block builds its fixed shell (#ux3-root), feeds it plain view models read from what
+    // the page already holds (the card on screen, its offer and breakdown, the pile, the batch, the raw tray, the lock lookup) and routes every tap to the SAME page function
+    // v2 and the old screens use (takeCard, removePileRow, lkAct, SheetPane.addBatch, SinglesPane.v3 ...). Nothing here prices anything. With the gate off the only thing
+    // that runs is ux3Want(): no element is made, no class is set, no function is wrapped. UX v2 yields while v3 is on (ux2Want), its model functions stay in use.
+    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, hold: null, drag: null, dragged: 0, rs: 0, enter: false, styleEls: [], countRaf: 0 };
+    function ux3Hall() { try { return localStorage.getItem(Ux3.HALL_KEY) === '1'; } catch (e) { return false; } }
     function ux3Want() {
       if (!session) return false;
       var search = '';
       try { search = typeof location !== 'undefined' && location && typeof location.search === 'string' ? location.search : ''; } catch (e) { search = ''; }
       var flag = null;
       try { flag = localStorage.getItem(Ux3.FLAG_KEY); } catch (e) { flag = null; }
-      return Ux3.on({ flag: flag, search: search });
+      return Ux3.on({ uid: ux2Uid(), flag: flag, search: search });
     }
-    try { window.IOPUx3 = { on: function () { return ux3Want(); }, active: function () { return ux3.on; } }; } catch (e) { /* a frozen window */ }
+    try { window.IOPUx3 = { on: function () { return ux3Want(); }, active: function () { return ux3.on; }, tab: function () { return ux3.tab; }, hall: function (v) { ux3SetHall(!!v); }, html: function () { return ux3.html; } }; } catch (e) { /* a frozen window */ }
+    function ux3Motion() { try { return !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return true; } }
+    function ux3Build(spec, parent) {
+      var el = document.createElement(spec.tag);
+      if (spec.cls) el.className = spec.cls;
+      Object.keys(spec.attrs || {}).forEach(function (k) { el.setAttribute(k, spec.attrs[k]); });
+      if (spec.part) { el.setAttribute('data-u3-part', spec.part); ux3.parts[spec.part] = el; }
+      if (spec.hidden) el.hidden = true;
+      if (spec.html) el.innerHTML = spec.html;
+      (spec.kids || []).forEach(function (k) { ux3Build(k, el); });
+      parent.appendChild(el);
+      return el;
+    }
     function ux3Mount() {
-      if (ux3.root || !ux3Want()) return;
-      ux3.on = true;
-      var st = document.createElement('style');
-      st.id = 'ux3-style';
-      st.textContent = Ux3.tokensCss() + ' ' + Ux3.baseCss();
-      (document.head || document.body).appendChild(st);
-      ux3.root = document.createElement('div');
-      ux3.root.id = 'ux3-root';
-      ux3.root.className = 'u3-root';
-      ux3.root.innerHTML = Ux3.spriteHtml() + Ux3.galleryHtml();
-      ux3.root.addEventListener('click', function (ev) {
-        var a = ev.target && ev.target.closest ? ev.target.closest('[data-u3-act]') : null;
-        if (a && a.getAttribute('data-u3-act') === 'exit') { try { localStorage.setItem(Ux3.FLAG_KEY, '0'); } catch (e) { /* this load only */ } try { history.replaceState(null, '', location.pathname); } catch (e) { /* the flag already says off */ } location.reload(); }
-      });
+      if (ux3.on || !ux3Want()) return;
+      ux3.on = true; ux3.tab = 'scan'; ux3.stop = 'peek'; ux3.cache = {}; ux3.parts = {};
+      var host = document.head || document.body;
+      var st = document.createElement('style'); st.id = 'ux3-style'; st.textContent = Ux3.tokensCss() + '\n' + Ux3.hallCss() + '\n' + Ux3.baseCss(); host.appendChild(st);
+      var cs = document.createElement('style'); cs.id = 'ux3-cam'; cs.textContent = Ux3.camCss(); host.appendChild(cs);
+      ux3.styleEls = [st, cs];
+      ux3.root = document.createElement('div'); ux3.root.id = 'ux3-root'; ux3.root.className = 'u3-root';
+      var sp = document.createElement('div'); sp.innerHTML = Ux3.spriteHtml(); ux3.root.appendChild(sp);
+      Ux3.SHELL.forEach(function (s) { ux3Build(s, ux3.root); });
+      ux3.root.addEventListener('click', ux3Click);
+      ux3.root.addEventListener('submit', ux3Submit);
+      ux3.root.addEventListener('pointerdown', ux3PDown);
+      ux3.root.addEventListener('pointermove', ux3PMove);
+      ux3.root.addEventListener('pointerup', ux3PEnd);
+      ux3.root.addEventListener('pointercancel', ux3PEnd);
+      try { window.addEventListener('resize', ux3Align); window.addEventListener('online', ux3Touch); window.addEventListener('offline', ux3Touch); } catch (e) { /* no window events */ }
       document.body.appendChild(ux3.root);
+      try { document.body.classList.add('u3'); } catch (e) { /* no class list */ }
+      ux2Wrap(); // the page's own redraws (a card, the pile, the locks, a cert being read, the raw tray) reach ux2Touch, which now draws v3
+      try { if (portalPane) leavePortal(); } catch (e) { /* the scanner is what shows */ }
+      if (lkLocks(lk.mode)) { lkLoadAlloc(false); lkLoadLocks(false); }
+      ux3Resize();
+      ux3Render();
+    }
+    function ux3Unmount() {
+      ux3.on = false;
+      try { document.body.classList.remove('u3'); } catch (e) { /* gone */ }
+      [ux3.root].concat(ux3.styleEls).forEach(function (el) { try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* gone */ } });
+      ux3.root = null; ux3.styleEls = []; ux3.parts = {}; ux3.cache = {};
+      ux3Resize();
+    }
+    /** Called by ux2Touch after every redraw the page makes: turns v3 on or off with its gate, then redraws it. */
+    function ux3Touch() {
+      var want = ux3Want();
+      if (want && !ux3.on) ux3Mount();
+      else if (!want && ux3.on) { ux3Unmount(); return; }
+      if (ux3.on) { try { ux3Render(); } catch (e) { try { console.warn('ux3 render failed', e); } catch (e2) { /* quiet */ } } }
     }
     try { if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ux3Mount); else setTimeout(ux3Mount, 0); } } catch (e) { /* no document */ }
+    /** The scanner reads from #sc-sg-cam (pinned to the camera area by v3's stylesheet): ask it to place its scan zone again, once per frame. */
+    function ux3Resize() {
+      if (ux3.rs) return;
+      var run = function () { ux3.rs = 0; try { window.dispatchEvent(new Event('resize')); } catch (e) { /* no event */ } ux3Align(); };
+      try { ux3.rs = window.requestAnimationFrame(run); } catch (e) { ux3.rs = 0; run(); }
+    }
+    /** The drawn corners sit on the scanner's own scan zone (SinglesPane.guide(), in #sc-sg-cam's box). */
+    function ux3Align() {
+      try {
+        var vf = ux3.root && ux3.root.querySelector ? ux3.root.querySelector('[data-u3-vf]') : null;
+        var cam = document.getElementById('sc-sg-cam');
+        if (!vf || !cam) return;
+        var g = SinglesPane.guide();
+        var r = cam.getBoundingClientRect();
+        var pr = vf.parentNode.getBoundingClientRect();
+        if (!g || !r.width || !g.width) return;
+        vf.style.left = Math.round(r.left - pr.left + g.x) + 'px'; vf.style.top = Math.round(r.top - pr.top + g.y) + 'px';
+        vf.style.width = Math.round(g.width) + 'px'; vf.style.height = Math.round(g.height) + 'px'; vf.style.transform = 'none';
+      } catch (e) { /* the css default stays */ }
+    }
+    function ux3Closest(ev, sel) { var t = ev && ev.target; return t && t.closest ? t.closest(sel) : null; }
+
+    // ── the data each screen reads: the same functions v2 reads (ux2ScanModel, ux2PileModel, ux2BatchModel ...), then v3's own numbers on top ──
+    function ux3Badge() {
+      try { var n = pile.list().length - Object.keys(ux2.sheeted).filter(function (k) { return ux2.sheeted[k]; }).length; return n > 0 ? n : 0; } catch (e) { return 0; }
+    }
+    /** The lock card's words and buttons, as data (lkCardState is the old lock card's own chain; v3 draws it with its own components). */
+    function ux3LockModel(item) {
+      var st = lkCardState(item, false), p = st.p;
+      var k = { status: st.status, note: st.note || '', tone: st.tone, cert: String(item.cert), buttons: [], confirmText: '' };
+      if (lk.note) k.note = (k.note ? k.note + ' ' : '') + lk.note;
+      var done = lk.phase === 'done' ? lk.done : null;
+      if (done && (done.kind === 'locked' || done.kind === 'test')) return k;
+      if (lk.phase === 'confirm') { k.confirmText = p.confirmText || ''; k.buttons = [{ act: 'confirm-yes', label: 'Yes, lock it', primary: true }, { act: 'confirm-no', label: 'Cancel' }]; }
+      else if (lk.phase === 'working') k.buttons = [{ act: '', label: p.act === 'queue' ? 'Queueing...' : 'Locking...', primary: true, disabled: true }];
+      else if (p.act === 'lock' || p.act === 'queue') { k.buttons = [{ act: p.act, label: p.actLabel, primary: true }]; if (p.alt) k.buttons.push({ act: p.alt.act, label: p.alt.label }); }
+      else if (p.act) k.buttons = [{ act: p.act, label: p.actLabel }];
+      else if (p.kind === 'paused') k.buttons = [{ act: '', label: 'Locking is paused', disabled: true }];
+      return k;
+    }
+    function ux3Lane(item) {
+      var a = item && item.allocation;
+      if (!a || !hasNumber(a.min)) return null;
+      return { range: Ux2.rangeText(a.min, a.max).replace('-', ' to '), left: hasNumber(a.left) ? Ux2.dollarsShort(a.left) : '', usedPct: Number(a.usedPct) || 0, status: Ux2.statusOf(a) };
+    }
+    function ux3OfText(of, cents) { return cents != null && cents > 0 ? 'of ' + money(cents).replace(/\.00$/, '') + ' ' + String(of || 'of CL value').replace(/^of /, '').replace(/^CL value$/, 'CL value') : of; }
+    /** v3's numbers on the card model ux2ScanModel built: the grade, the whole-number confidence, the verdict, the stats strip, the recent sales and trend, the lane, the lock. */
+    function ux3CardExtra(m) {
+      var c = m.card;
+      if (!c) return;
+      var gm = /^([A-Za-z]+)\s+(\d+(?:\.\d+)?)$/.exec(String(c.gradeChip || ''));
+      c.grader = gm ? gm[1] : ''; c.grade = gm ? gm[2] : ''; c.gradeText = c.gradeChip || '';
+      c.conf = c.status && c.status.stars != null ? Ux2.confNumber(c.status.stars) : null;
+      c.verdict = Ux2.verdictOf(c);
+      if (c.offer) c.offer.cents = Number(String(c.offer.dollars).replace(/[^\d]/g, '')) || 0;
+      var meta = currentKey && pileMeta[currentKey];
+      var f = !lkOn() && meta && meta.facts ? meta.facts : null;
+      var li = null;
+      if (f) {
+        var cl = triumphValue(f);
+        var sv = null;
+        try { sv = f.avgStatus === 'done' ? CardView.salesView(f.sales, { clvCents: f.clvCents, hasAvg: f.avg3Cents != null, nowMs: Date.now(), fmt: money }) : null; } catch (e) { sv = null; }
+        var a3 = typeof f.avg3Cents === 'number' && f.avg3Cents > 0 ? f.avg3Cents : null;
+        c.stats = {
+          cl: { value: cl != null ? money(cl) : '', sub: '' },
+          avg3: f.avgStatus === 'pending' ? { pending: true } : { value: a3 != null ? money(a3) : '', sub: a3 == null && f.avgStatus === 'done' ? 'too few sales' : '' },
+          last: sv && sv.rows.length ? { value: sv.rows[0].price, sub: sv.rows[0].ago } : { value: '', sub: '' }
+        };
+        c.sales = sv ? sv.rows.map(function (r) { return { date: r.md || r.day, price: r.price, avg: r.inAvg }; }) : [];
+        c.salesPending = f.avgStatus === 'pending';
+        c.spark = sv && sv.spark ? sv.spark : null;
+        if (c.offer) {
+          if (/CL value/.test(c.offer.of || '')) c.offer.of = ux3OfText('CL value', cl);
+          else if (/Avg of 3/.test(c.offer.of || '')) c.offer.of = ux3OfText('Avg of 3', a3);
+        }
+        li = plOn() && lk.item && lk.plKey === currentKey ? lk.item : null;
+        if (li) {
+          var pv = LockMode.priceLockView(li, lk.ctx, plBuyState(lk.plKey));
+          if (pv || lk.phase === 'working' || lk.phase === 'confirm' || lk.phase === 'done') c.lock = ux3LockModel(li);
+        }
+      } else if (lkOn() && lk.item) {
+        li = lk.item;
+        c.stats = { lite: true, cl: { value: c.market && c.market !== 'No value' ? c.market : '', sub: '' }, avg3: { value: '', sub: '' }, last: { value: '', sub: '' } };
+        c.sales = []; c.spark = null;
+        c.lock = ux3LockModel(li);
+      }
+      c.lane = ux3Lane(li);
+      var bd = c.breakdown && Array.isArray(c.breakdown.rows) ? c.breakdown : null;
+      c.breakdown = bd ? { rows: bd.rows.map(function (r) { return { label: r.k || '', value: r.v || '', note: r.sub || '' }; }).filter(function (r) { return r.label && r.value; }), notes: Array.isArray(bd.notes) ? bd.notes : [] } : null;
+    }
+    function ux3ScanModel() {
+      var m = ux2ScanModel();
+      var rs = ux2RawState();
+      m.hidden = !!sellerMode;
+      m.offline = false;
+      try { m.offline = typeof navigator !== 'undefined' && navigator.onLine === false; } catch (e) { m.offline = false; }
+      m.stop = ux3.stop;
+      m.rawAllowed = false;
+      try { m.rawAllowed = !!(singlesOn() && oneScreen()); } catch (e) { m.rawAllowed = false; }
+      m.kind = m.rawAllowed ? (rs.kind || 'slab') : 'slab';
+      m.rawPanel = rs.panel;
+      m.noPile = !!m.noBatch;
+      m.typedWords = Ux2.typedWords(m.kind);
+      m.canSheet = false;
+      try { m.canSheet = !!SheetPane.canAdd(); } catch (e) { m.canSheet = false; }
+      m.added = ux3.added && ux3.added === currentKey;
+      m.hiddenChip = !!sellerMode;
+      try { var ze = document.getElementById('sc-sg-zoom'); m.zoom = ze && !ze.hidden ? String(ze.textContent || '').trim() : ''; } catch (e) { m.zoom = ''; }
+      if (m.kind === 'raw' || m.rawPanel) { m.raw = SinglesPane.v3(); if (m.raw) m.raw.hidden = !!sellerMode || !!m.raw.hidden; m.noPile = true; }
+      try {
+        if (m.rawAllowed && oneScreen()) {
+          var co = document.getElementById('sc-sg-cam-off');
+          if (co && !co.hidden && !nativeSurfaceHere()) { var ct = document.getElementById('sc-sg-cam-text'); m.camera = { off: true, text: ct ? String(ct.textContent || '') : '' }; }
+        }
+      } catch (e) { m.camera = null; }
+      if (m.phase === 'card') ux3CardExtra(m);
+      return m;
+    }
+    function ux3PileModel() {
+      var pm = ux2PileModel();
+      var pay = 0, mk = 0, addable = 0, sent = 0;
+      pile.list().forEach(function (c) {
+        var key = pileMetaKey(c.grader, c.certKey);
+        if (ux2.sheeted[key]) sent++;
+        var fg = ux2BatchFigures(c);
+        if (fg.has) {
+          pay += fg.shown.payoutCents;
+          if (typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0) mk += fg.fig.marketCents;
+          if (!ux2.sheeted[key]) addable++;
+        }
+      });
+      var raw = null;
+      try { raw = SinglesPane.v3(); } catch (e) { raw = null; }
+      return {
+        count: pm.count, payText: pm.total || money(pay), payLabel: ux2PayLabel() === 'We pay' ? 'You pay' : 'Your offer', hidden: !!sellerMode,
+        marketText: mk > 0 ? money(mk).replace(/\.00$/, '') : '', pctText: mk > 0 && pay > 0 ? Ux2.pctText(Math.round(pay / mk * 1000) / 10) : '', underText: mk > pay && pay > 0 ? money(mk - pay).replace(/\.00$/, '') : '',
+        sentCount: sent, addable: addable, canSheet: !!SheetPane.canAdd(), raw: raw && raw.slides.length ? raw : null,
+        rows: pm.rows.map(function (r) {
+          var st = r.state;
+          return {
+            key: r.key, name: r.name, number: r.number, set: r.set, grade: r.grade, cert: r.cert, grader: r.grader, imageUrl: r.imageUrl,
+            payText: st && st.text ? String(st.text).replace(/^(Your offer|We pay)\s+/, '') : '', payKind: st && (st.kind === 'chk' || st.kind === 'no') ? st.kind : '',
+            marketText: r.market, pctText: r.pct, pending: r.pending
+          };
+        })
+      };
+    }
+
+    // ── drawing ──
+    function ux3Set(part, html) {
+      ux3.html[part] = html;
+      if (ux3.cache[part] === html) return false;
+      ux3.cache[part] = html;
+      var el = ux3.parts[part];
+      if (el) el.innerHTML = html;
+      return true;
+    }
+    function ux3Render() {
+      if (!ux3.on || !ux3.root) return;
+      try { if (portalPane) leavePortal(); } catch (e) { /* v3 never shows the old portal panes: its own screens are drawn on top */ }
+      var tab = ux3.tab, m = null;
+      if (tab === 'scan') {
+        m = ux3ScanModel();
+        if (currentKey !== ux3.seenKey) { ux3.seenKey = currentKey; if (!ux2.batch) ux3.stop = 'peek'; } // a new card shows at the peek again
+        var chkNow = m.phase === 'checking';
+        if (chkNow && !ux3.wasChk) ux3.stop = 'peek'; // a cert is being read: the sheet comes down to show it
+        ux3.wasChk = chkNow;
+        m.stop = ux3.stop;
+      } else if (tab === 'pile') m = ux3PileModel();
+      else if (tab === 'settings') m = { hall: ux3Hall() };
+      var out = Ux3.render(tab, m, { badge: ux3Badge() });
+      try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); } catch (e) { /* attributes are cosmetic */ }
+      var typed = null;
+      try { var ti = ux3.parts.sheet && ux3.parts.sheet.querySelector ? ux3.parts.sheet.querySelector('.u3-in') : null; typed = ti ? { v: ti.value, f: document.activeElement === ti } : null; } catch (e) { typed = null; }
+      if (out.scan) {
+        ux3Set('cam', out.scan.cam);
+        var changed = ux3Set('sheet', out.scan.sheet);
+        ux3Set('main', ''); ux3Set('bar', '');
+        if (changed && typed) { try { var again = ux3.parts.sheet.querySelector('.u3-in'); if (again) { again.value = typed.v; if (typed.f) again.focus(); } } catch (e) { /* no keypad */ } }
+        ux3Fit(out.scan);
+      } else {
+        var firstShow = ux3.enter; ux3.enter = false;
+        ux3Set('main', out.main); ux3Set('bar', out.bar);
+        try { if (ux3.parts.main) { if (firstShow && ux3Motion()) ux3.parts.main.setAttribute('data-enter', '1'); else ux3.parts.main.removeAttribute('data-enter'); } } catch (e) { /* no animation */ }
+      }
+      ux3Set('tabs', out.tabs);
+      try { if (ux3.parts.main) ux3.parts.main.hidden = tab === 'scan'; if (ux3.parts.bar) ux3.parts.bar.hidden = !out.bar; } catch (e) { /* the css hides them too */ }
+      ux3Set('toast', ux3.toast ? '<span>' + Ux2.esc(ux3.toast) + '</span>' : '');
+      try { if (ux3.parts.toast) ux3.parts.toast.hidden = !ux3.toast; } catch (e) { /* hidden by css */ }
+      ux3Align();
+      ux3Count();
+    }
+    /** The sheet's height at each stop: the peek is measured (verdict to the action row), the half stop adds the stats and the sales card, the full stop is the whole sheet. */
+    function ux3Fit(plan) {
+      var box = ux3.parts.sheetbox;
+      if (!box || !box.style || !box.style.setProperty) return;
+      var vis = plan.vis;
+      try {
+        var br = box.getBoundingClientRect(), bh = br.height, bt = br.top;
+        var body = ux3.parts.sheet;
+        if (bh > 0 && body && body.querySelector) {
+          var pe = body.querySelector('[data-u3-peekend]'), he = body.querySelector('[data-u3-halfend]'), sl = body.querySelector('[data-u3="sales"]');
+          var peek = pe ? pe.getBoundingClientRect().bottom - bt + 16 : vis;
+          var halfEl = sl || he;
+          var half = halfEl ? halfEl.getBoundingClientRect().bottom - bt + 16 : peek + 140;
+          vis = plan.stop === 'full' ? bh : plan.stop === 'half' ? Math.max(half, peek + 120) : peek;
+          vis = Math.min(bh, Math.max(120, vis));
+        }
+      } catch (e) { /* the estimate stands */ }
+      box.style.setProperty('--u3-vis', Math.round(vis) + 'px');
+    }
+    /** The offer counts from the number it showed before to the new one (220 ms, ease-out); the page's own figure is already in the text, only the digits move. */
+    function ux3Count() {
+      var el = null;
+      try { el = ux3.root.querySelector ? ux3.root.querySelector('[data-u3="offer"] [data-u3-cents]') : null; } catch (e) { el = null; }
+      if (!el) { ux3.lastCents = null; return; }
+      var to = Number(el.getAttribute('data-u3-cents')), from = ux3.lastCents;
+      ux3.lastCents = isFinite(to) ? to : null;
+      if (from === null || !isFinite(to) || from === to || !ux3Motion() || typeof requestAnimationFrame !== 'function') return;
+      var t0 = Date.now(), token = ++ux3.countRaf;
+      (function step() {
+        if (token !== ux3.countRaf || !el) return;
+        var k = Math.min(1, (Date.now() - t0) / 220), e = 1 - Math.pow(1 - k, 3);
+        try { el.innerHTML = Ux3.heroInner(money(Math.round(from + (to - from) * e))); } catch (er) { return; }
+        if (k < 1) requestAnimationFrame(step);
+      })();
+    }
+    function ux3Toast(text) {
+      ux3.toast = text;
+      if (ux3.toastTimer !== null) clearTimeout(ux3.toastTimer);
+      ux3.toastTimer = setTimeout(function () { ux3.toastTimer = null; ux3.toast = ''; ux3Render(); }, 2600);
+      ux3Render();
+    }
+    function ux3SetHall(on) { try { localStorage.setItem(Ux3.HALL_KEY, on ? '1' : '0'); } catch (e) { /* this load only */ } ux3.cache = {}; if (ux3.on) ux3Render(); }
+    function ux3SetStop(stop) { ux3.stop = stop; ux3Render(); }
+    function ux3Cycle() {
+      var order = ['peek', 'half', 'full'];
+      ux3SetStop(order[(order.indexOf(ux3.stop) + 1) % order.length]);
+    }
+    function ux3SetTab(tab) {
+      if (!tab) return;
+      ux3.tab = tab; ux3.enter = true;
+      if (tab === 'scan') { try { if (portalPane) leavePortal(); } catch (e) { /* stays */ } ux3Resize(); }
+      if ((tab === 'home' || tab === 'open') && lkLocks(lk.mode)) lkLoadAlloc(false);
+      if ((tab === 'home' || tab === 'locks') && lkLocks(lk.mode)) lkLoadLocks(false);
+      ux3Render();
+    }
+
+    // ── taps ──
+    function ux3Click(ev) {
+      if (ux3.dragged && Date.now() - ux3.dragged < 450 && ux3Closest(ev, '.u3-grab')) return; // the click that ends a drag of the handle
+      var tb = ux3Closest(ev, '[data-u3-tab]');
+      if (tb) { ux3SetTab(tb.getAttribute('data-u3-tab')); return; }
+      var lka = ux3Closest(ev, '[data-u3-lk]'); // the lock buttons (Lock it, Queue, Yes, Cancel): the page's own handler
+      if (lka) { lkAct(lka.getAttribute('data-u3-lk'), lka.getAttribute('data-cert')); return; }
+      var rw = ux3Closest(ev, '[data-u3-raw]'); // a raw card's button: the pane's own function (confirm, version, flip, condition, remove)
+      if (rw) { try { SinglesPane.v3(rw.getAttribute('data-sid'), rw.getAttribute('data-u3-raw'), rw.getAttribute('data-val')); } catch (e) { /* the pane redraws itself */ } ux2.last = ''; ux3Render(); return; }
+      var a = ux3Closest(ev, '[data-u3-act]');
+      if (!a) return;
+      var act = String(a.getAttribute('data-u3-act'));
+      if (act.indexOf('tab:') === 0) { ux3SetTab(act.slice(4)); return; }
+      if (act === 'exit') { try { localStorage.setItem(Ux3.FLAG_KEY, '0'); localStorage.setItem(Ux2.FLAG_KEY, '0'); } catch (e) { /* this load only */ } try { history.replaceState(null, '', location.pathname); } catch (e) { /* the flag already says off */ } location.reload(); return; }
+      if (act === 'hall') { ux3SetHall(!ux3Hall()); return; }
+      if (act === 'hide') { if (sellerMode) ux3Toast('Hold the Hidden label to show the numbers'); else { setSellerMode(true); ux3Render(); } return; }
+      if (act === 'sheet') { ux3Cycle(); return; }
+      if (act === 'pile') { ux3SetTab('pile'); return; }
+      if (act.indexOf('kind:') === 0) { try { SinglesPane.setKind(act.slice(5), { tap: true }); } catch (e) { /* the page reads the mode next frame */ } ux2.last = ''; ux3Render(); return; }
+      if (act === 'flash') { var tb2 = document.getElementById('sc-sg-torch'); if (tb2 && tb2.click && !tb2.hidden) tb2.click(); else ux3Toast('This camera has no flashlight'); return; }
+      if (act === 'zoom') { try { var zb = document.getElementById('sc-sg-zoom'); if (zb && zb.click) zb.click(); } catch (e) { /* stays */ } setTimeout(ux3Render, 160); return; }
+      if (act === 'camon') { try { var cb = document.getElementById('sc-sg-cam-on'); if (cb && cb.click) cb.click(); } catch (e) { /* stays */ } ux3Render(); return; }
+      if (act === 'manual') { ux2.manual = !ux2.manual; if (ux2.manual) ux3.stop = 'peek'; ux3Render(); if (ux2.manual) { try { var ti = ux3.parts.sheet && ux3.parts.sheet.querySelector ? ux3.parts.sheet.querySelector('.u3-in') : null; if (ti) ti.focus(); } catch (e) { /* no keypad */ } } return; }
+      if (act === 'next') { ux2.dismissed = currentKey; ux3.stop = 'peek'; ux3.added = null; ux3Render(); return; }
+      if (act === 'retry') { try { retryPending(a.getAttribute('data-key')); } catch (e) { /* stays */ } ux3Render(); return; }
+      if (act === 'grader') { try { var gb = dom.graderPick.querySelector('[data-grader="' + a.getAttribute('data-grader') + '"]'); if (gb) gb.click(); } catch (e) { /* stays */ } ux3Render(); return; }
+      if (act.indexOf('bmode:') === 0) { ux2SetBatch(act.slice(6) === 'batch'); return; }
+      if (act === 'bsheet') { ux2BatchAdd(); return; }
+      if (act === 'bnew') { ux2.sheetDone = null; ux3Render(); return; }
+      if (act === 'bundo') { ux2BatchUndo(); return; }
+      if (act === 'brm') { ux2BatchRemove(a.getAttribute('data-key')); return; }
+      if (act === 'import') { ux2ImportOpen(); return; }
+      if (act === 'rm') { try { removePileRow(a); } catch (e) { /* stays on the pile */ } ux3Render(); return; }
+      if (act === 'pick') {
+        var pk = a.getAttribute('data-key');
+        if (pk && pileMeta[pk] && pileMeta[pk].facts) { currentKey = pk; ux2.dismissed = null; ux3.stop = 'peek'; ux3.seenKey = pk; try { renderCurrent(); } catch (e) { /* redrawn below */ } }
+        ux3SetTab('scan');
+        return;
+      }
+      if (act === 'sheet1') { ux3AddToSheet(currentKey, true); return; }
+      if (act === 'psheet') { ux3AddToSheet(null, false); return; }
+    }
+    /** The typing row: a cert, link or list goes through the page's cert box and Price it; a card name (Raw, or Auto without a long number) through the Singles pane's own find. */
+    function ux3Submit(ev) {
+      var form = ux3Closest(ev, '[data-u3-form]');
+      if (!form) return;
+      ev.preventDefault();
+      var inp = form.querySelector ? form.querySelector('.u3-in') : null;
+      var v = inp ? String(inp.value || '').trim() : '';
+      if (!v) return;
+      if (Ux2.manualRoute(ux2RawState().kind, v) === 'pane') {
+        ux2PaneFind(v);
+        var ps = document.getElementById('sc-sg-search');
+        if (ps && !String(ps.value || '').trim()) { inp.value = ''; ux2.manual = false; try { inp.blur(); } catch (e3) { /* no keypad */ } }
+        ux3Render();
+        return;
+      }
+      try {
+        dom.certInput.value = v;
+        dom.certInput.dispatchEvent(new Event('input', { bubbles: true }));
+        dom.certGo.click();
+        if (inp && !String(dom.certInput.value || '').trim()) { inp.value = ''; ux2.manual = false; try { inp.blur(); } catch (e2) { /* no keypad */ } }
+      } catch (e) { /* the page's own box is untouched */ }
+      ux3Render();
+    }
+    /** One Add to Sheet for a card (`only` = its pile key) or the whole pile (null): each with the price paid (what we pay) and its market, through the Sheet's own book. */
+    function ux3AddToSheet(only, single) {
+      var items = [], keys = [], left = 0;
+      pile.list().forEach(function (c) {
+        var key = pileMetaKey(c.grader, c.certKey);
+        if (only && key !== only) return;
+        if (ux2.sheeted[key]) return;
+        var fg = ux2BatchFigures(c);
+        if (!fg.has) { left++; return; }
+        var mk = typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null;
+        items.push({ cert: c.cert, grader: c.grader, marketCents: mk, costCents: fg.shown.payoutCents });
+        keys.push(key);
+      });
+      if (!items.length) { ux3Toast('Nothing to add yet'); return; }
+      var r = null;
+      try { r = SheetPane.addBatch(items); } catch (e) { r = null; try { console.warn('ux3 sheet add failed', e && e.message); } catch (e2) { /* quiet */ } }
+      if (!r || !r.ok) { ux3Toast('Could not add to the Sheet'); return; }
+      keys.forEach(function (k, i) { if (String(items[i].cert).charAt(0) !== '0') ux2.sheeted[k] = true; });
+      var parts = [];
+      if (r.dup) parts.push(r.dup + ' already on a sheet');
+      if (r.zero) parts.push(r.zero + ' start with 0');
+      if (r.bad) parts.push(r.bad + ' not certs');
+      if (left) parts.push(left + ' not taken, left off');
+      ux3Toast((r.added ? 'Added ' + r.added + (r.added === 1 ? ' card' : ' cards') + ' to ' + r.sheet.name : 'Nothing was added') + (parts.length ? ' (' + parts.join(', ') + ')' : ''));
+      if (single && r.added) {
+        ux3.added = only;
+        setTimeout(function () { if (ux3.added === only) { ux3.added = null; ux2.dismissed = only; ux3.stop = 'peek'; ux3Render(); } }, 700); // the button shows mint with a check, then the card clears for the next scan
+      }
+    }
+
+    // ── the handle: drag between the three stops; the Hidden label: hold to show the numbers again ──
+    function ux3PDown(ev) {
+      var hold = ux3Closest(ev, '[data-u3-hold]');
+      if (hold) {
+        if (ux3.hold) clearTimeout(ux3.hold);
+        ux3.hold = setTimeout(function () { ux3.hold = null; try { setSellerMode(false); } catch (e) { /* stays hidden */ } ux3Render(); }, 900);
+        return;
+      }
+      var g = ux3Closest(ev, '.u3-grab');
+      if (!g) return;
+      ux3.drag = { y: ev.clientY, id: ev.pointerId, moved: false, dy: 0 };
+      try { if (g.setPointerCapture) g.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the root */ }
+    }
+    function ux3PMove(ev) {
+      var d = ux3.drag;
+      if (!d) return;
+      d.dy = ev.clientY - d.y;
+      if (!d.moved && Math.abs(d.dy) < 8) return;
+      d.moved = true;
+      var box = ux3.parts.sheetbox;
+      try {
+        if (box && box.style) {
+          var vis = parseFloat(box.style.getPropertyValue('--u3-vis')) || 300;
+          box.style.transition = 'none';
+          box.style.transform = 'translateY(calc(100% - ' + Math.round(vis - Math.max(-300, Math.min(300, d.dy))) + 'px))';
+        }
+      } catch (e) { /* the release still decides */ }
+    }
+    function ux3PEnd(ev) {
+      if (ux3.hold) { clearTimeout(ux3.hold); ux3.hold = null; }
+      var d = ux3.drag;
+      if (!d) return;
+      ux3.drag = null;
+      var box = ux3.parts.sheetbox;
+      try { if (box && box.style) { box.style.transition = ''; box.style.transform = ''; } } catch (e) { /* gone */ }
+      if (!d.moved || (ev && ev.type === 'pointercancel')) return;
+      ux3.dragged = Date.now();
+      var order = ['peek', 'half', 'full'], i = order.indexOf(ux3.stop);
+      if (d.dy < -40) i = Math.min(2, i + 1); else if (d.dy > 40) i = Math.max(0, i - 1);
+      ux3SetStop(order[i]);
+    }
     /* UX3:END */
     // ── UX v2 (hidden): the new look, only for the test login, localStorage iopUx2 = '1', or ?ux=2 ──────────────────────────────────────
     // scanner/ux2.js (Ux2) is the pure half (the gate, the themes, the stylesheet, the wording and the HTML of Scan, Open, Locks and Settings);
@@ -35373,6 +36490,7 @@ var CompsPane = (function () {
     }
     /** Called after every redraw the page makes (and by applyLockMode / renderAuthState): turns the screen on or off with the gate, then redraws it. */
     function ux2Touch() {
+      if (ux3.on || ux3Want()) { ux3Touch(); return; } // UX v3 is a layer of its own: the page's redraws reach it through here, v2 stays out of its way
       var want = ux2Want();
       if (!want && !ux2.on) return;
       if (want !== ux2.on) { if (want) ux2Enable(); else { ux2Disable(); return; } }
@@ -37630,7 +38748,7 @@ var CompsPane = (function () {
       /** The switch moved (or the pane changed what it does): the reading rate, the pause and the switch follow; nothing else moves. */
       kindChanged: function () { setOneUp(false); applyCamWatch(); renderScanSwitch(); surfacePurpose(false); if (!SinglesPane.readsBarcodes()) seenOff(); },
       /** UX v2: the raw tray changed (a card, a match, the tray pulled up or down): the new Scan screen follows. Nothing at all with the new look off. */
-      rawChanged: function () { if (ux2.on) ux2Touch(); },
+      rawChanged: function () { if (ux2.on || ux3.on) ux2Touch(); },
       /** The slab pile for the tray: the header's figures (PileRates.pileTotals, the very numbers the pile shows) and the compact rows. */
       slabTray: function () { return slabTrayData(); },
       /** Review / the grab handle on the tray in Slab: the whole slab screen (every control), pulled up over the camera; and back down. */
