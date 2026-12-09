@@ -1505,6 +1505,16 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-vf-shutter span{display:block;width:100%;height:100%;border-radius:50%;background:#fff;transition:transform 150ms ease-out;}
   #tab-scanner .sc-vf-shutter:active span{transform:scale(.9);}
 
+  /* "Looks like a slab" (Auto, a photo the app took with no cert read): the question over the camera, above the card tray and v3's sheet (z 9400).
+     Scan again / Type the cert / It's a raw card; every button 44 px high, the card inside the safe area at 353 px wide. */
+  .sc-slabask{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(30vh,132px) + env(safe-area-inset-top,0px));width:min(calc(100vw - 32px),360px);box-sizing:border-box;z-index:9400;padding:14px;border-radius:16px;background:var(--u3-c-surface,#16202b);color:var(--u3-c-text,#fff);border:1px solid var(--u3-c-line2,rgba(255,255,255,.22));box-shadow:0 10px 30px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:6px;font:500 14px/1.35 system-ui,-apple-system,sans-serif;}
+  .sc-slabask[hidden]{display:none;}
+  .sc-slabask b{font-size:16px;font-weight:700;}
+  .sc-slabask-row{display:flex;gap:8px;margin-top:6px;}
+  .sc-slabask button{flex:1 1 0;min-width:0;min-height:44px;padding:0 10px;border-radius:12px;border:1px solid var(--u3-c-line2,rgba(255,255,255,.3));background:transparent;color:inherit;font:700 14px system-ui,-apple-system,sans-serif;}
+  .sc-slabask button[data-slabask="scan"]{background:var(--u3-c-ice,#6fd0ff);color:var(--u3-c-ice-ink,#06202e);border-color:transparent;}
+  .sc-slabask .sc-slabask-quiet{font-weight:600;opacity:.9;}
+
   /* Scan automatically (a phone's browser): the aim zone is the middle half of the picture, four faint corner brackets like the
      app's, and a green check flashes over it when a code was read. Neither takes a tap (pointer-events:none): the picture still
      reads a tap. Theme-proof on purpose: white brackets and a green check read on any camera picture. */
@@ -10056,6 +10066,277 @@ window.OneCamera = {
 
 (function () {
 'use strict';
+// Where a photo the phone app hands the page goes in Auto: the decisions only (pure, dependency-free, no DOM, no timers of its own, so node tests
+// them and build-portal.js's embedWholeFile drops it into the page as window.PhotoRoute).
+//
+// The problem (12/09, Josh, the installed Android app 1.14.4, Auto, a PSA slab clearly in view): the app's own decoder missed the cert code in
+// time, the page got the PHOTO of the card frame and ran the raw card matcher on it, and showed a wrong "Confirm this match" card instead of
+// pricing the slab. This module is the page's safety net, in three parts:
+//   1. decodeViews: the page's own zxing reader (the multi-view schedule of scanner/scanDecode.js) over that photo, a view at a time, with a
+//      time budget. A cert read there is a slab: it goes to the slab flow and the photo is never matched as a raw card.
+//   2. labelSignals / looksLikeSlab: with no code read, does the photo still LOOK like a graded slab (the red PSA mark on a white label band, or
+//      a barcode-like run of bars)? Then the page does not guess a raw card: it asks, with "Type the cert" and "It's a raw card" as the two ways on.
+//   3. route: the one decision from the two: 'slab' (a cert, with its text and format), 'prompt' (looks like a slab, or two different certs),
+//      or 'raw' (the photo goes to the raw matcher exactly as before).
+// Only Auto asks any of this; a Raw tap never decodes or prompts. A photo that cannot be read at all (no canvas, no reader) is 'raw', as before.
+'use strict';
+
+/** The photo Auto asks the app for: big enough for the page's reader to find a slab's barcode (the app accepts up to 2048 px). */
+var AUTO_PHOTO_WIDTH = 1600;
+var AUTO_PHOTO_QUALITY = 0.9;
+/** The photo the raw matcher gets (what it always got): the big one is made small again before it is matched or kept on the To check list. */
+var RAW_PHOTO_WIDTH = 640;
+var RAW_PHOTO_QUALITY = 0.82;
+/** The most time the page spends reading one photo for a cert, in ms (the views are tried one after another until a cert reads). */
+var READ_BUDGET_MS = 3000;
+/** The side the "whole photo" view is read at (the photo is at most AUTO_PHOTO_WIDTH wide). */
+var READ_SIDE = 1600;
+/** The order of scanDecode's views for a still photo of the card frame: the upper band (a slab's label) first, then the whole photo. */
+var VIEW_ORDER = [2, 0, 1, 3, 4, 7, 5, 10, 6, 8, 9, 11, 12, 13, 14, 15];
+
+function formatKey(format) { return String(format == null ? '' : format).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+/** The digits a read names as the cert, zeros off the front: from a psacard / cgccards link, or the code's own digits. */
+function certKeyOf(text) {
+  var s = String(text == null ? '' : text).trim();
+  var m = /(?:certlookup|cert)\/(\d+)/i.exec(s);
+  var digits = m ? m[1] : s.replace(/\D/g, '');
+  return digits.replace(/^0+/, '');
+}
+
+/**
+ * The cert a photo's reads name. `found` is [{ text, format }]; `sendsItself(text, format)` is the page's cert-shape rule (AutoScan.sendsItself).
+ * -> { raw, format, key } for one cert (the same cert read twice, a Code 128 and its QR, is one), { many: true } for two different certs,
+ * or null when nothing read is a cert.
+ */
+function pickCert(found, sendsItself) {
+  var keys = {}, order = [], first = null;
+  (found || []).forEach(function (f) {
+    if (!f || f.text == null) return;
+    if (typeof sendsItself === 'function' && !sendsItself(f.text, f.format)) return;
+    var key = certKeyOf(f.text);
+    if (!key) return;
+    if (!keys[key]) { keys[key] = f; order.push(key); }
+    // a QR link reads as one piece: prefer it over a bare digit code for the same cert (the grader is named in it)
+    else if (/^https?:|psacard|cgccards/i.test(String(f.text)) && !/^https?:|psacard|cgccards/i.test(String(keys[key].text))) keys[key] = f;
+  });
+  if (!order.length) return null;
+  if (order.length > 1) return { many: true };
+  first = keys[order[0]];
+  return { raw: String(first.text), format: String(first.format || ''), key: order[0] };
+}
+
+// ── does the photo LOOK like a slab? ─────────────────────────────────────────────────────────────────────────────────────────────
+
+function isRed(r, g, b) { return r > 140 && r - g > 70 && r - b > 60; }
+function isWhite(r, g, b) {
+  var mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+  return mn > 185 && mx - mn < 45;
+}
+
+/**
+ * What the photo shows, as plain facts. `img` is { data (RGBA), width, height }. Pure; samples the picture, never every pixel.
+ * { redMark: a red patch (two touching cells, or one mostly red) in the upper half, not a red card; whiteBand: a wide near-white band in the upper
+ *   half with a red patch beside it (the label); bars: a run of upright bars (a barcode) with the same pattern rows apart; redShare }.
+ */
+function labelSignals(img) {
+  var out = { redMark: false, whiteBand: false, bars: false, redShare: 0 };
+  if (!img || !img.data || !(img.width >= 40) || !(img.height >= 40)) return out;
+  var w = img.width, h = img.height, d = img.data;
+  var G = 20, cw = w / G, ch = h / G;
+  var sx = Math.max(1, Math.floor(cw / 6)), sy = Math.max(1, Math.floor(ch / 6));
+  var red = [], white = [], gx, gy, x, y, redCells = 0;
+  for (gy = 0; gy < G; gy++) {
+    for (gx = 0; gx < G; gx++) {
+      var n = 0, rc = 0, wc = 0;
+      var x0 = Math.floor(gx * cw), x1 = Math.floor((gx + 1) * cw), y0 = Math.floor(gy * ch), y1 = Math.floor((gy + 1) * ch);
+      for (y = y0; y < y1; y += sy) {
+        for (x = x0; x < x1; x += sx) {
+          var i = (y * w + x) * 4;
+          n++;
+          if (isRed(d[i], d[i + 1], d[i + 2])) rc++;
+          else if (isWhite(d[i], d[i + 1], d[i + 2])) wc++;
+        }
+      }
+      var rf = n ? rc / n : 0, wf = n ? wc / n : 0;
+      red.push(rf); white.push(wf);
+      if (rf >= 0.2) redCells++;
+    }
+  }
+  out.redShare = redCells / (G * G);
+  var notACard = redCells <= G * G * 0.25;
+  var half = Math.floor(G / 2), redRow = -1;
+  for (gy = 0; gy < half && redRow < 0; gy++) {
+    for (gx = 0; gx < G; gx++) {
+      var idx = gy * G + gx;
+      if (red[idx] < 0.2) continue;
+      var near = (gx > 0 && red[idx - 1] >= 0.2) || (gx < G - 1 && red[idx + 1] >= 0.2) || (gy > 0 && red[idx - G] >= 0.2) || (gy < G - 1 && red[idx + G] >= 0.2);
+      if (near || red[idx] >= 0.5) { redRow = gy; break; }
+    }
+  }
+  out.redMark = notACard && redRow >= 0;
+  if (out.redMark) {
+    for (gy = Math.max(0, redRow - 1); gy <= Math.min(half - 1, redRow + 1) && !out.whiteBand; gy++) {
+      var whites = 0;
+      for (gx = 0; gx < G; gx++) if (white[gy * G + gx] >= 0.55) whites++;
+      if (whites >= Math.ceil(G * 0.45)) out.whiteBand = true;
+    }
+  }
+  out.bars = barsIn(img);
+  return out;
+}
+
+/** A run of upright bars: windows 128 px wide where a row has many dark/light changes and the SAME pattern comes back 1.2% and 3% of the height lower. */
+function barsIn(img) {
+  var w = img.width, h = img.height, d = img.data;
+  if (w < 160) return false;
+  var step = Math.max(2, Math.floor(h / 120)), d1 = Math.max(2, Math.round(h * 0.012)), d2 = Math.max(d1 + 2, Math.round(h * 0.03));
+  var win = 128, hop = 64, cols = Math.floor((w - win) / hop) + 1;
+  var hits = [], c, y, x;
+  for (c = 0; c < cols; c++) hits.push(0);
+  var lum = function (row, xx) { var i = (row * w + xx) * 4; return (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; };
+  var limit = Math.floor(h * 0.7);
+  for (y = 0; y + d2 < h && y < limit; y += step) {
+    for (c = 0; c < cols; c++) {
+      var x0 = c * hop, sum = 0, sq = 0;
+      for (x = x0; x < x0 + win; x++) { var v = lum(y, x); sum += v; sq += v * v; }
+      var mean = sum / win, sd = Math.sqrt(Math.max(0, sq / win - mean * mean));
+      if (sd < 40) continue;
+      var t1 = 0, same1 = 0, same2 = 0, prev = lum(y, x0) < mean;
+      for (x = x0; x < x0 + win; x++) {
+        var b0 = lum(y, x) < mean;
+        if (b0 !== prev) t1++;
+        prev = b0;
+        if ((lum(y + d1, x) < mean) === b0) same1++;
+        if ((lum(y + d2, x) < mean) === b0) same2++;
+      }
+      if (t1 >= 8 && same1 / win >= 0.9 && same2 / win >= 0.85) hits[c]++;
+    }
+  }
+  for (c = 0; c < cols; c++) if (hits[c] >= 4) return true;
+  return false;
+}
+
+/** From labelSignals: the photo looks like a graded slab (a red mark on a white label band, or a barcode's bars). */
+function looksLikeSlab(signals) {
+  if (!signals) return false;
+  return !!(signals.bars || (signals.redMark && signals.whiteBand));
+}
+
+/**
+ * Where a photo goes. o = { kind ('auto' | 'slab' | 'raw'), found ([{ text, format }] the page's reader read from it, already confirmed),
+ * looks (labelSignals' answer or null), sendsItself }. Only Auto decides anything; every other kind is 'raw' exactly as before.
+ * -> { route: 'slab', raw, format, key } | { route: 'prompt', why: 'two' | 'label' } | { route: 'raw' }
+ */
+function route(o) {
+  o = o || {};
+  if (o.kind !== 'auto') return { route: 'raw' };
+  var cert = pickCert(o.found, o.sendsItself);
+  if (cert && cert.many) return { route: 'prompt', why: 'two' };
+  if (cert) return { route: 'slab', raw: cert.raw, format: cert.format, key: cert.key };
+  if (looksLikeSlab(o.looks)) return { route: 'prompt', why: 'label' };
+  return { route: 'raw' };
+}
+
+// ── reading the photo with the page's own reader ─────────────────────────────────────────────────────────────────────────────────
+
+/** Bilinear read of the source at (fx, fy) into out[o..o+3]; outside the picture is mid grey (as the camera's tilted draw fills it). */
+function sampleAt(img, fx, fy, out, o) {
+  var w = img.width, h = img.height, d = img.data;
+  if (fx < 0 || fy < 0 || fx > w - 1 || fy > h - 1) { out[o] = 128; out[o + 1] = 128; out[o + 2] = 128; out[o + 3] = 255; return; }
+  var x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+  var ax = fx - x0, ay = fy - y0;
+  var i00 = (y0 * w + x0) * 4, i10 = (y0 * w + x1) * 4, i01 = (y1 * w + x0) * 4, i11 = (y1 * w + x1) * 4;
+  for (var c = 0; c < 3; c++) {
+    var top = d[i00 + c] * (1 - ax) + d[i10 + c] * ax, bot = d[i01 + c] * (1 - ax) + d[i11 + c] * ax;
+    out[o + c] = top * (1 - ay) + bot * ay;
+  }
+  out[o + 3] = 255;
+}
+
+/**
+ * One view of the photo (scanDecode.watchPlan's region, size, up-scale and tilt) as RGBA. `scanDecode` gives tiltedSize. Pure; the camera draws the
+ * same view from a video with a canvas, this one from the photo's pixels.
+ */
+function sampleView(img, region, maxSide, allowUp, tilt, scanDecode) {
+  var r = region;
+  var k = allowUp ? Math.min(3, maxSide / Math.max(r.w, r.h)) : Math.min(1, maxSide / Math.max(r.w, r.h));
+  var w = Math.max(1, Math.round(r.w * k)), h = Math.max(1, Math.round(r.h * k));
+  var box = tilt && scanDecode && typeof scanDecode.tiltedSize === 'function' ? scanDecode.tiltedSize(w, h, tilt) : { w: w, h: h };
+  var out = new Uint8ClampedArray(box.w * box.h * 4);
+  var a = tilt ? -tilt * Math.PI / 180 : 0, cs = Math.cos(a), sn = Math.sin(a), x, y;
+  for (y = 0; y < box.h; y++) {
+    for (x = 0; x < box.w; x++) {
+      var u = x + 0.5 - box.w / 2, v = y + 0.5 - box.h / 2;
+      if (tilt) { var ru = u * cs - v * sn, rv = u * sn + v * cs; u = ru; v = rv; }
+      sampleAt(img, r.x + (u + w / 2) / k - 0.5, r.y + (v + h / 2) / k - 0.5, out, (y * box.w + x) * 4);
+    }
+  }
+  return { data: out, width: box.w, height: box.h };
+}
+
+/**
+ * Reads the photo for certs, one of scanDecode's views at a time (the upper band first), until a cert-shaped code reads or the time is up.
+ * `img` { data, width, height }; deps: { scanDecode (the page's ScanDecode), readBarcodes(image, options) -> Promise of zxing results, isCert(text, format)
+ * (the page's shape rule), now(), pause() -> Promise (a breath for the page between views), budgetMs, makeImage(rgba) (an ImageData when there is one) }.
+ * A type with no check digit (ITF, Code 39) counts only once two views read the same text (scanDecode.needsTwoReads), as the camera does.
+ * -> Promise of { found: [{ text, format }] (confirmed), views (how many were read), ms }. Never rejects: a reader that fails ends the read with what it has.
+ */
+function decodeViews(img, deps) {
+  var sd = deps.scanDecode, now = deps.now || function () { return 0; };
+  var t0 = now(), budget = typeof deps.budgetMs === 'number' ? deps.budgetMs : READ_BUDGET_MS;
+  var view = { x: 0, y: 0, w: img.width, h: img.height };
+  var seen = {}, i = 0, views = 0;
+  function done(found) { return { found: found || [], views: views, ms: now() - t0 }; }
+  function step() {
+    if (i >= VIEW_ORDER.length || now() - t0 > budget) return Promise.resolve(done([]));
+    var plan = sd.watchPlan(VIEW_ORDER[i++], view, READ_SIDE);
+    var picture, options;
+    try {
+      picture = sampleView(img, plan.region, plan.maxSide, plan.allowUp, plan.tilt, sd);
+      if (typeof sd.prepImage === 'function') picture = sd.prepImage(picture, plan.prep, plan.rotate);
+      options = sd.planOptions(plan);
+      if (typeof deps.makeImage === 'function') picture = deps.makeImage(picture) || picture;
+    } catch (e) { return Promise.resolve(done([])); }
+    views++;
+    return Promise.resolve(deps.readBarcodes(picture, options)).then(function (results) {
+      var got = sd.toFound(results);
+      var accepted = [];
+      got.forEach(function (f) {
+        if (typeof deps.isCert === 'function' && !deps.isCert(f.text, f.format)) return;
+        if (sd.needsTwoReads && sd.needsTwoReads(f.format)) {
+          var k = formatKey(f.format) + '|' + f.text;
+          seen[k] = (seen[k] || 0) + 1;
+          if (seen[k] < 2) return;
+        }
+        accepted.push({ text: f.text, format: f.format });
+      });
+      if (accepted.length) return done(accepted);
+      return Promise.resolve(typeof deps.pause === 'function' ? deps.pause() : null).then(step);
+    }, function () { return done([]); });
+  }
+  return step();
+}
+
+window.PhotoRoute = {
+  AUTO_PHOTO_WIDTH: AUTO_PHOTO_WIDTH,
+  AUTO_PHOTO_QUALITY: AUTO_PHOTO_QUALITY,
+  RAW_PHOTO_WIDTH: RAW_PHOTO_WIDTH,
+  RAW_PHOTO_QUALITY: RAW_PHOTO_QUALITY,
+  READ_BUDGET_MS: READ_BUDGET_MS,
+  VIEW_ORDER: VIEW_ORDER,
+  certKeyOf: certKeyOf,
+  pickCert: pickCert,
+  labelSignals: labelSignals,
+  looksLikeSlab: looksLikeSlab,
+  route: route,
+  sampleView: sampleView,
+  decodeViews: decodeViews,
+};
+})();
+
+(function () {
+'use strict';
 // Beep + vibrate on a scan, so the owner knows what happened without looking at the phone - he's
 // looking at the card in his other hand. Ported from Penguin's
 // web/src/lib/scanFeedback.ts (josh-scanner-parts): same tone table (a scanner's high "got it", a
@@ -17245,6 +17526,8 @@ var FLAG_KEY = 'iopUx3';
 var TEST_UID = '63d02341-e962-4c06-bede-621c6ffec45c'; // iphonetest
 var OWNER_UID = 'd3214c2a-4222-4171-9153-fe7ec466fc24'; // Josh's owner login
 var HALL_KEY = 'iopUx3Hall';
+/** Where the viewfinder's corner brackets start on Scan (px below the safe area): under the control row (14 + 44) and the chip row (70 + 44: the zoom pill and "Hidden. Tap to show"), plus a gap. The scan zone the page places also starts no higher. */
+var VF_TOP = 122;
 
 function esc(s) {
   return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -17410,11 +17693,12 @@ function baseCss() {
     // scan: controls and viewfinder
     '.u3-cam{position:absolute;inset:0 0 var(--u3-tabh) 0;pointer-events:none}',
     '.u3-ctl{position:absolute;left:16px;right:16px;top:calc(14px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:10px;z-index:3}.u3-ctl .u3-seg{flex:1;min-width:0}',
-    '.u3-vf{position:absolute;left:50%;top:calc(86px + env(safe-area-inset-top,0px));width:min(280px,76vw);height:min(360px,44vh);transform:translateX(-50%)}',
+    // the viewfinder starts BELOW the chip row (the zoom pill and "Hidden. Tap to show" sit at top 70, 44 high: their foot is 114, so the brackets begin at 122)
+    '.u3-vf{position:absolute;left:50%;top:calc(' + VF_TOP + 'px + env(safe-area-inset-top,0px));width:min(280px,76vw);height:min(360px,44vh);transform:translateX(-50%)}',
     '.u3-vf i{position:absolute;width:34px;height:34px;border:3px solid ' + C('ice') + ';border-radius:4px}.u3-vf[data-found] i{border-color:' + C('pos') + '}',
     '.u3-vf i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}.u3-vf i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}.u3-vf i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0}.u3-vf i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0}',
     '.u3-vf .sweep{position:absolute;left:8px;right:8px;top:0;height:2px;background:linear-gradient(90deg,transparent,' + C('ice') + ',transparent);box-shadow:0 0 14px ' + C('ice') + ';animation:u3-sweep 2000ms linear infinite}.u3-vf[data-found] .sweep,.u3-vf[data-still] .sweep{animation:none;opacity:0}',
-    '.u3-hint{position:absolute;left:0;right:0;text-align:center;font-size:13px;font-weight:600;color:' + C('text2') + ';top:calc(86px + min(360px,44vh) + 12px + env(safe-area-inset-top,0px))}.u3-hint b{color:' + C('pos') + '}',
+    '.u3-hint{position:absolute;left:0;right:0;text-align:center;font-size:13px;font-weight:600;color:' + C('text2') + ';top:calc(' + VF_TOP + 'px + min(360px,44vh) + 12px + env(safe-area-inset-top,0px))}.u3-hint b{color:' + C('pos') + '}',
     '.u3-camoff{position:absolute;left:16px;right:16px;top:calc(132px + env(safe-area-inset-top,0px));background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-lg);padding:20px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}',
     // the pull-up sheet
     '.u3-sheet{position:absolute;left:0;right:0;bottom:var(--u3-tabh);height:calc(100% - var(--u3-tabh) - 56px);background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-bottom:0;border-radius:var(--u3-r-lg) var(--u3-r-lg) 0 0;box-shadow:var(--u3-e-sheet);transform:translateY(calc(100% - var(--u3-vis,300px)));transition:transform var(--u3-m-slow) var(--u3-m-out);z-index:4;display:flex;flex-direction:column;overflow:hidden}',
@@ -17439,6 +17723,7 @@ function baseCss() {
     '.u3-empty[data-inline]{padding:6px 0;gap:2px;text-align:left;align-items:flex-start}.u3-empty[data-inline] .t{display:none}.u3-empty[data-inline] p{max-width:none}',
     '.u3-shim{border-radius:6px;background:linear-gradient(90deg,' + C('surface2') + ',' + C('surface3') + ',' + C('surface2') + ');background-size:200% 100%;animation:u3-shim 1200ms linear infinite}',
     // confirm-this-match
+    '.u3-slabagain,.u3-modechip{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:44px;padding:0 12px;border-radius:var(--u3-r-pill);border:1px solid ' + C('line2') + ';background:transparent;color:' + C('ice') + ';font-size:13px;font-weight:700;max-width:100%}.u3-modechip{color:' + C('text2') + ';font-weight:600;font-size:12.5px;background:' + C('surface2') + '}',
     '.u3-confirm{display:flex;flex-direction:column;gap:10px}.u3-cm{display:flex;gap:12px}.u3-cm .pic{width:84px;height:117px;flex:none;border-radius:var(--u3-r-sm);overflow:hidden;background:' + C('surface3') + ';box-shadow:var(--u3-e-thumb);position:relative}.u3-cm .pic img{width:100%;height:100%;object-fit:cover;display:block}',
     '.u3-cm .w{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}.u3-cm .w b{font:700 17px/1.2 var(--u3-display);letter-spacing:-.02em}.u3-cm .w small{font-size:12.5px;color:' + C('text2') + '}',
     '.u3-qty{display:inline-flex;align-items:center;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:var(--u3-bw) solid ' + C('line') + '}.u3-qty button{width:44px;height:36px;display:grid;place-items:center}.u3-qty span{min-width:2.2ch;text-align:center;font-weight:700}',
@@ -17870,9 +18155,16 @@ function failedPeek(m) {
   return '<div class="u3-peekrow">' + pill('Could not price this', 'neg', 'alert') + '</div><div class="u3-reason">' + esc(f.text || '') + (f.why ? '. ' + esc(f.why) : '') + '</div>' + typingRow(m) +
     pileStrip(m) + '<div class="u3-acts" data-u3-peekend="1">' + (f.key ? button('Try again', 'retry', { kind: 'secondary', grow: true, data: { key: f.key } }) : '') + button('Type a cert', 'manual', { kind: 'ghost', icon: 'keyboard' }) + '</div>';
 }
+/** The scan mode, said on Scan itself (Scan automatically or Tap to scan) with one tap to flip it; the same switch as Settings > Camera. m.scanModes = { mode, list } or nothing. Raw never reads by itself, so it says nothing there. */
+function scanModeChip(m) {
+  var sm = m && m.scanModes;
+  if (!sm || !arr(sm.list).length || m.kind === 'raw') return '';
+  var auto = sm.mode === 'auto';
+  return '<button type="button" class="u3-modechip" data-u3="scanmode" data-u3-act="scanmode:' + (auto ? 'tap' : 'auto') + '" aria-label="' + (auto ? 'Scanning automatically. Tap to switch to tap to scan' : 'Tap to scan is on. Tap to scan automatically') + '">' + icon('scan', 16) + (auto ? 'Scanning automatically' : 'Tap to scan') + '</button>';
+}
 function idlePeek(m) {
-  return '<div class="u3-peekrow" style="justify-content:space-between"><div class="u3-id"><div class="t"><b>Ready to scan</b><small>' + esc(m.kind === 'raw' ? 'Fill the frame with one card, then tap the camera' : 'Point at the label or the barcode') + '</small></div></div></div>' +
-    modeSeg(m) + typingRow(m) + pileStrip(m) +
+  return '<div class="u3-peekrow" style="justify-content:space-between"><div class="u3-id"><div class="t"><b>Ready to scan</b><small>' + esc(m.kind === 'raw' ? 'Fill the frame with one card, then tap the camera' : m.scanModes && m.scanModes.mode === 'tap' ? 'Point at the label, then tap the camera' : 'Point at the label or the barcode') + '</small></div></div></div>' +
+    modeSeg(m) + scanModeChip(m) + typingRow(m) + pileStrip(m) +
     '<div class="u3-acts" data-u3-peekend="1">' + button(m.manualOpen ? 'Close typing' : 'Type a cert', 'manual', { kind: 'secondary', icon: 'keyboard', grow: true }) +
     '<button type="button" class="u3-disc" data-u3-act="hide" aria-label="' + (m.hidden ? 'Numbers are hidden' : 'Hide the numbers') + '">' + icon(m.hidden ? 'eye-off' : 'eye') + '</button>' +
     '<button type="button" class="u3-disc" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button></div>';
@@ -17917,6 +18209,8 @@ function confirmCard(s, hidden, conds) {
   if (!s.off) {
     h += '<div class="u3-conds" role="group" aria-label="Condition">' + arr(conds).map(function (c) { return '<button type="button" data-u3-raw="cond" data-val="' + esc(c) + '" data-sid="' + esc(s.id) + '" aria-pressed="' + (c === s.condition ? 'true' : 'false') + '">' + esc(c) + '</button>'; }).join('') + '</div>';
   }
+  // a slab the camera guessed as a raw card (Auto, 12/09): one tap goes back to the slab read, the match card goes away
+  h += '<button type="button" class="u3-slabagain" data-u3-raw="slab" data-sid="' + esc(s.id) + '">' + icon('scan', 16) + 'It&#39;s a slab, scan again</button>';
   h += '<div class="u3-acts" data-u3-peekend="1">';
   if (!s.off) h += (s.oneVersion ? button('Yes, add this card', 'raw', { data: { 'u3-raw': 'addit', sid: s.id }, icon: 'check' }) : button('Choose the version', 'raw', { data: { 'u3-raw': 'ver', sid: s.id }, icon: 'check' }));
   h += button('Not this one', 'raw', { kind: s.off ? 'primary' : 'secondary', sm: !s.off, grow: !!s.off, data: { 'u3-raw': 'remove', sid: s.id } }) + '</div></section>';
@@ -18656,6 +18950,7 @@ window.Ux3 = {
   greetingText: greetingText,
   homeBar: homeBar,
   openLane: openLane,
+  VF_TOP: VF_TOP,
   usd: usd,
   pctOf: pctOf,
   dayText: dayText,
@@ -24864,6 +25159,7 @@ window.SinglesPrice = {
     /** The one screen goes (another tab, the Sheet, signed out). The page stops its camera itself. */
     function hide() {
       if (!on) return;
+      dismissSlabAsk();
       closeZoom();
       try { var f = document.activeElement; if (f && el.root.contains(f) && f.blur) f.blur(); } catch (e) { /* nothing focused */ }
       camAsking = false;
@@ -24912,6 +25208,7 @@ window.SinglesPrice = {
         el.search.setAttribute('aria-label', k === 'slab' ? "Type a slab's cert number" : k === 'auto' ? "Type a slab's cert, or a card's name and number, like Pikachu 25" : "Type a card's name and number, like Pikachu 25");
       }
       kindShown = k;
+      dismissSlabAsk(); // the switch moved: the "Looks like a slab" question was about the old one
       if (showing !== pileShownNow) slabSeen = null; // the other pile comes up: its rows were there all along, none slides in
       pileShownNow = showing;
       try { el.root.setAttribute('data-kind', k); } catch (e) { /* a test double */ }
@@ -25444,7 +25741,7 @@ window.SinglesPrice = {
       renderCam();
       var ask;
       // Raw asks for the picture at once (`instant`: an app that knows it does not wait for the focus; an older one ignores it)
-      try { ask = Promise.resolve(host.nativePhoto({ slabFirst: !!slabFirst, point: tapBox || null, instant: kindAt === 'raw' })); } catch (e) { ask = Promise.resolve(null); }
+      try { ask = Promise.resolve(host.nativePhoto({ slabFirst: !!slabFirst, point: tapBox || null, instant: kindAt === 'raw', big: !!slabFirst && kindAt === 'auto' })); } catch (e) { ask = Promise.resolve(null); }
       ask.catch(function () { return null; }).then(function (a) {
         capturing = false;
         if (a && a.took === 'slab') clearShots(); // the cert came in: a queued Auto tap would only scan the same cert again
@@ -25455,7 +25752,75 @@ window.SinglesPrice = {
         if (a && a.took === 'slab') { renderCam(); return; }
         if (!on || kindNow() !== kindAt) { renderCam(); return; } // flipped (or closed) meanwhile: no raw card from a tap made in another mode
         if (!a || a.took !== 'photo' || !a.jpeg) { renderCam(); if (on) say("Couldn't take the picture. Try again or type it."); return; }
+        if (kindAt === 'auto' && slabFirst && typeof host.photoRead === 'function') { autoPhoto(a.jpeg, forSeller, kindAt); return; } // Auto: a cert on the photo is a slab, never a raw guess
         shutter(a.jpeg, forSeller);
+      });
+    }
+    // ── Auto, a photo from the app when the app read no cert (12/09, Josh: a PSA slab in view was matched as a raw card, "Confirm this match").
+    // The app's own decoder missed the code in time and sent the photo. Before any raw match this page reads the photo itself (host.photoRead:
+    // the page's zxing reader over scanner/photoRoute.js's views): a cert is a slab and goes to the slab flow; a photo that still looks like a slab
+    // asks instead of guessing; anything else is the raw match as it always was. ──────────────────────────────────────────────────────────────────
+    var slabAsk = null; // the question on screen: { root, photo, seller }
+    function dismissSlabAsk() {
+      var a = slabAsk;
+      slabAsk = null;
+      if (!a) return;
+      try { if (a.root && a.root.parentNode && a.root.parentNode.removeChild) a.root.parentNode.removeChild(a.root); } catch (e) { /* already gone */ }
+      try { if (a.root && a.root.hidden !== undefined) a.root.hidden = true; } catch (e) { /* a test double */ }
+    }
+    function slabAskTap(what) {
+      var a = slabAsk;
+      if (!a) return;
+      dismissSlabAsk();
+      if (what === 'type') { var opened = false; try { opened = host.openTyped() === true; } catch (e) { opened = false; } if (!opened) openType(null); return; } // the new looks' typing row, else this pane's own search box (a cert works there in Auto)
+      if (what === 'raw') { if (on) shutter(a.photo, a.seller); return; } // the person says it is a raw card: the match goes ahead
+      if (what === 'scan') { slabAgain(null); }
+    }
+    /** "Looks like a slab": scan the barcode again, type the cert, or say it is a raw card (then the photo is matched as one). */
+    function showSlabAsk(photo, forSeller, why) {
+      dismissSlabAsk();
+      var root = null;
+      try {
+        root = document.createElement('div');
+        root.className = 'sc-slabask';
+        root.setAttribute('role', 'alertdialog');
+        root.setAttribute('aria-label', 'This looks like a slab');
+        root.setAttribute('data-slabask-why', why || 'label');
+        root.innerHTML = '<b>' + (why === 'two' ? 'More than one slab in view' : 'Looks like a slab') + '</b><span>' + (why === 'two' ? 'Show one barcode at a time, or type the cert.' : 'Scan the barcode again or type the cert.') + '</span>' +
+          '<div class="sc-slabask-row"><button type="button" data-slabask="scan">Scan again</button><button type="button" data-slabask="type">Type the cert</button></div>' +
+          '<div class="sc-slabask-row"><button type="button" data-slabask="raw" class="sc-slabask-quiet">It&#39;s a raw card</button></div>';
+        root.addEventListener('click', function (ev) {
+          var b = ev && ev.target && ev.target.closest ? ev.target.closest('[data-slabask]') : null;
+          if (b) slabAskTap(b.getAttribute('data-slabask'));
+        });
+        document.body.appendChild(root);
+      } catch (e) { root = null; }
+      if (!root) { shutter(photo, forSeller); return; } // no way to ask: the raw match, as before
+      slabAsk = { root: root, photo: photo, seller: forSeller };
+      say(why === 'two' ? 'More than one slab in view.' : 'Looks like a slab.');
+    }
+    /** "It's a slab, scan again" (the raw Confirm this match card, or the question above): back to the slab read, with the app's tap look for a cert. */
+    function slabAgain(sid) {
+      if (!on) return;
+      if (sid) removeSlide(sid);
+      if (kindNow() === 'raw') { try { setKind('auto'); } catch (e) { /* the switch stays */ } }
+      var r = null, box = lastTapBox;
+      try { r = el.cam.getBoundingClientRect(); } catch (e) { r = null; }
+      if (!box && r) box = { x: r.width / 2, y: r.height / 2 };
+      say('Hold the barcode in the frame.');
+      try { if (box) host.slabTap(box); } catch (e) { /* the automatic read carries on */ }
+    }
+    function autoPhoto(jpeg, forSeller, kindAt) {
+      var asked;
+      say('Reading the label');
+      try { asked = Promise.resolve(host.photoRead(jpeg)); } catch (e) { asked = Promise.resolve(null); }
+      asked.catch(function () { return null; }).then(function (r) {
+        if (!on || kindNow() !== kindAt) { renderCam(); return; }
+        var small = r && typeof r.small === 'string' && r.small ? r.small : jpeg; // the matcher gets the small photo it always got
+        var v = window.PhotoRoute.route({ kind: kindAt, found: r ? r.found : [], looks: r ? r.looks : null, sendsItself: host.certShape });
+        if (v.route === 'slab') { dismissSlabAsk(); renderCam(); try { host.photoCert(v.raw, v.format); } catch (e) { /* the slab flow answers for itself */ } return; }
+        if (v.route === 'prompt') { renderCam(); showSlabAsk(small, forSeller, v.why); return; }
+        shutter(small, forSeller);
       });
     }
     /** Auto's tap with no cert in view: the photo is taken now (the card as it was at the tap), the slab look runs, and the photo is
@@ -25802,6 +26167,14 @@ window.SinglesPrice = {
           top = Math.max(top, Math.round(b.getBoundingClientRect().bottom - r.top) + 8);
         });
       } catch (e) { top = 12; }
+      // UX v3: the card frame (the scan zone, and the brackets drawn on it) starts under the controls and the chip row (the zoom pill, "Hidden. Tap to show"), never over them
+      try {
+        if (document.body && document.body.classList && document.body.classList.contains('u3') && window.Ux3 && window.Ux3.VF_TOP) {
+          var ctl = document.querySelector('.u3-ctl'), safeTop = 0;
+          if (ctl && ctl.getBoundingClientRect) safeTop = Math.max(0, Math.round(ctl.getBoundingClientRect().top - 14)); // the controls sit 14 px under the safe area
+          top = Math.max(top, Math.round(window.Ux3.VF_TOP + safeTop - r.top));
+        }
+      } catch (e) { /* the guide keeps its own top */ }
       guide = motion.viewfinderGuide(r.width, r.height, top, bottom) || flow.guideRect(r.width, r.height, 12, 72);
       var s = el.guide.style;
       s.left = guide.x + 'px'; s.top = guide.y + 'px'; s.width = guide.width + 'px'; s.height = guide.height + 'px';
@@ -27145,6 +27518,7 @@ window.SinglesPrice = {
       else if (act === 'addit') addOnlyVersion(sid);
       else if (act === 'retry') retrySlide(sid);
       else if (act === 'type') openType(null);
+      else if (act === 'slab') slabAgain(sid);
       else return false;
       return true;
     }
@@ -38126,6 +38500,7 @@ var CompsPane = (function () {
       try { m.canSheet = !!SheetPane.canAdd(); } catch (e) { m.canSheet = false; }
       m.added = ux3.added && ux3.added === currentKey;
       m.hiddenChip = !!sellerMode;
+      try { var smi = window.IOPAccount && typeof window.IOPAccount.scanModes === 'function' ? window.IOPAccount.scanModes() : null; m.scanModes = smi && smi.supported ? smi : null; } catch (e) { m.scanModes = null; } // Scan says "Scanning automatically" / "Tap to scan" (the Settings switch)
       try { var ze = document.getElementById('sc-sg-zoom'); m.zoom = ze && !ze.hidden ? String(ze.textContent || '').trim() : ''; } catch (e) { m.zoom = ''; }
       if (m.kind === 'raw' || m.rawPanel) { m.raw = SinglesPane.v3(); if (m.raw) m.raw.hidden = !!sellerMode || !!m.raw.hidden; m.noPile = true; }
       try {
@@ -40402,9 +40777,63 @@ var CompsPane = (function () {
       if (!surfaceCamOn() || !g) return Promise.resolve({ took: 'none', jpeg: null, reason: 'nocamera' });
       var rq = surfPhotos.open();
       var point = opts.point && typeof opts.point.x === 'number' ? { x: opts.point.x, y: opts.point.y } : null;
-      var sent = bridge.takePhoto({ id: rq.id, crop: { x: g.x, y: g.y, w: g.width, h: g.height }, pad: 0.04, maxWidth: 640, quality: 0.82, slabFirst: opts.slabFirst === true, point: point, instant: opts.instant === true });
+      // Auto (`big`): a bigger photo, for this page's own barcode read of it (PhotoRoute); Raw's stays the 640 px the matcher was built on
+      var big = opts.big === true;
+      var sent = bridge.takePhoto({ id: rq.id, crop: { x: g.x, y: g.y, w: g.width, h: g.height }, pad: 0.04, maxWidth: big ? PhotoRoute.AUTO_PHOTO_WIDTH : PhotoRoute.RAW_PHOTO_WIDTH, quality: big ? PhotoRoute.AUTO_PHOTO_QUALITY : PhotoRoute.RAW_PHOTO_QUALITY, slabFirst: opts.slabFirst === true, point: point, instant: opts.instant === true });
       if (!sent) surfPhotos.answer({ id: rq.id, took: 'none', jpeg: null, reason: 'failed' });
       return rq.promise;
+    }
+
+    // ── Auto's photo from the app: read it for a cert with this page's own zxing reader before any raw match (scanner/photoRoute.js) ──
+    var photoZx = null;
+    function photoReader() {
+      if (!photoZx) {
+        photoZx = Promise.resolve().then(function () { return import(ZXING_READER_URL); }).then(function (m) {
+          m.prepareZXingModule({ overrides: { locateFile: function (p, prefix) { return /\.wasm$/.test(p) ? ZXING_WASM_URL : prefix + p; } } });
+          return m;
+        }).catch(function (e) { photoZx = null; throw e; });
+      }
+      return photoZx;
+    }
+    /** The photo (base64 JPEG, no prefix) -> { found: [{ text, format }], looks: the slab look's facts, small: the photo the raw matcher gets }, or null
+        when this page cannot read it (no canvas, no reader): the photo is then matched as a raw card exactly as before. Never rejects. */
+    function photoRead(b64) {
+      try { if (typeof window.IOP_TEST_PHOTO_READER === 'function') return Promise.resolve(window.IOP_TEST_PHOTO_READER(b64)).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); }
+      if (typeof Image !== 'function' || !b64) return Promise.resolve(null);
+      var work = new Promise(function (ok, fail) {
+        var im = new Image();
+        im.onload = function () { ok(im); };
+        im.onerror = function () { fail(new Error('photo')); };
+        im.src = 'data:image/jpeg;base64,' + b64;
+      }).then(function (im) {
+        var w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+        if (!w || !h) return null;
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        var g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(im, 0, 0);
+        var small = b64;
+        if (w > PhotoRoute.RAW_PHOTO_WIDTH) {
+          var k = PhotoRoute.RAW_PHOTO_WIDTH / w, c2 = document.createElement('canvas');
+          c2.width = PhotoRoute.RAW_PHOTO_WIDTH; c2.height = Math.max(1, Math.round(h * k));
+          c2.getContext('2d').drawImage(im, 0, 0, c2.width, c2.height);
+          var url = c2.toDataURL('image/jpeg', PhotoRoute.RAW_PHOTO_QUALITY), comma = url.indexOf(',');
+          if (comma > 0) small = url.slice(comma + 1);
+        }
+        var img = g.getImageData(0, 0, w, h);
+        var looks = PhotoRoute.labelSignals(img);
+        return photoReader().then(function (m) {
+          return PhotoRoute.decodeViews(img, {
+            scanDecode: ScanDecode, isCert: AutoScan.sendsItself,
+            readBarcodes: function (image, o) { return m.readBarcodes(image, o); },
+            now: function () { return Date.now(); },
+            pause: function () { return new Promise(function (r) { setTimeout(r, 0); }); },
+            makeImage: function (p) { return typeof ImageData === 'function' ? new ImageData(p.data, p.width, p.height) : p; }
+          });
+        }).then(function (r) { return { found: r.found, looks: looks, small: small }; }, function () { return { found: [], looks: looks, small: small }; });
+      }).catch(function () { return null; });
+      // a read that hangs (the reader still downloading) is not waited on for ever: the photo goes on as it always did
+      return Promise.race([work, new Promise(function (r) { setTimeout(function () { r(null); }, PhotoRoute.READ_BUDGET_MS + 4000); })]);
     }
 
     // ── Scan automatically, in a phone's BROWSER (scanner/autoScan.js; Josh, 11/19, on Safari: "it should be like the app when
@@ -41651,6 +42080,21 @@ var CompsPane = (function () {
       nativeSurface: function () { return surfaceCamOn(); },
       /** App 1.14: Raw's / Auto's tap: the app's photo of the card frame (or in Auto, `slabFirst`, a slab when it finds a cert). */
       nativePhoto: function (opts) { userGesture = true; return surfacePhoto(opts); },
+      /** Auto's photo from the app with no cert read natively: this page's own read of it (PhotoRoute), before any raw match. */
+      photoRead: function (b64) { return photoRead(b64); },
+      /** The page's cert-shape rule (AutoScan.sendsItself), the one a barcode must pass to be taken by itself. */
+      certShape: function (text, format) { return AutoScan.sendsItself(text, format); },
+      /** A cert read from a photo: the slab flow, exactly as a cert the app read (handleScanned). */
+      photoCert: function (raw, format) { handleScanned(raw, true, format); },
+      /** The typed-cert entry: the box on the frame, with the slab list up. */
+      openTyped: function () {
+        // the new looks draw their own typing row (ux2.manual): open it, with the keypad on it. false: the old look, whose entry is the pane's own search box
+        try {
+          if (ux3.on) { ux2.manual = true; ux3.stop = 'peek'; ux3Render(); var ti = ux3.parts.sheet && ux3.parts.sheet.querySelector ? ux3.parts.sheet.querySelector('.u3-in') : null; if (ti) ti.focus(); return true; }
+          if (ux2.on) { ux2.manual = true; ux2.last = ''; ux2Touch(); return true; }
+        } catch (e) { /* the old box is used */ }
+        return false;
+      },
       /** A tap on the camera that is a slab tap (Slab; Auto with a cert in view): the old tap, under the finger (camera box px). */
       slabTap: function (tapBox) { userGesture = true; if (surfaceCamOn()) surfaceTap(tapBox); else if (cam) take(tapBox); },
       /** Auto's tap with no cert in view (OneScan 'seek'): Slab's hard look first. Resolves 'slab' (taken as a slab) or 'photo'. */
