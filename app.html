@@ -17649,12 +17649,12 @@ function baseCss() {
     '.u3-eyebrow{font-size:11.5px;font-weight:700;color:' + C('text2') + '}',
     '.u3-note{font-size:12.5px;color:' + C('text2') + '}',
     // hero offer
-    '.u3-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:8px}',
+    '.u3-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}',
     '.u3-big{font-weight:800;font-size:var(--u3-hero);line-height:.92;letter-spacing:-.035em;white-space:nowrap}',
     '.u3-big small{font-size:28px;color:' + C('ice') + ';vertical-align:top;position:relative;top:6px;font-weight:700;letter-spacing:0}',
     '.u3-big .u3-dec{font-size:28px;color:' + C('text2') + ';font-weight:700;letter-spacing:0}',
     '.u3-big[data-size=md]{font-size:calc(var(--u3-hero) - 14px)}.u3-big[data-size=sm]{font-size:calc(var(--u3-hero) - 20px)}',
-    '.u3-pctcol{text-align:right;padding-bottom:2px;min-width:0}.u3-pct{font:800 30px/1 var(--u3-display);letter-spacing:-.02em;color:' + C('ice') + '}.u3-of{font-size:11.5px;color:' + C('text2') + ';font-weight:600;margin-top:2px}',
+    '.u3-pctcol{text-align:right;padding-bottom:2px;min-width:0}.u3-pct{white-space:nowrap;font:800 30px/1 var(--u3-display);letter-spacing:-.02em;color:' + C('ice') + '}.u3-of{font-size:11.5px;color:' + C('text2') + ';font-weight:600;margin-top:2px}',
     '.u3-pct[data-flash]{animation:u3-warnflash 220ms ease-out}',
     // stats
     '.u3-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}',
@@ -17719,7 +17719,7 @@ function baseCss() {
     '.u3-sales h2{margin-bottom:6px}.u3-spark{display:block;width:100%;height:42px;color:' + C('ice') + '}.u3-spark .area{fill:url(#u3-fill)}.u3-spark .ln{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0;animation:u3-draw 420ms ease-out both}.u3-spark .base{stroke:' + C('line2') + ';stroke-width:1;stroke-dasharray:3 3}',
     '.u3-sale{display:grid;grid-template-columns:58px 1fr auto;gap:8px;align-items:center;min-height:28px;font-size:13px}.u3-sale .d{font-size:12px;color:' + C('text2') + ';font-weight:500}.u3-sale .p{font:700 16px var(--u3-display);letter-spacing:-.02em}',
     '.u3-empty{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:20px 16px}.u3-empty .t{width:44px;height:44px;border-radius:var(--u3-r-md);background:' + C('surface3') + ';color:' + C('ice') + ';display:grid;place-items:center;margin-bottom:4px}.u3-empty .t .u3-ic{width:20px;height:20px}',
-    '.u3-empty b{font-size:15px;font-weight:600}.u3-empty p{font-size:13px;color:' + C('text2') + ';max-width:30ch}.u3-empty small{font-size:11.5px;color:' + C('text3') + '}.u3-empty .u3-btn{margin-top:8px}',
+    '.u3-empty b{font-size:15px;font-weight:600}.u3-empty p{font-size:13px;color:' + C('text2') + ';max-width:30ch}.u3-empty small{font-size:11.5px;color:' + C('text3') + '}.u3-empty small[data-u3-src]{display:none}.u3-empty .u3-btn{margin-top:8px}',
     '.u3-empty[data-inline]{padding:6px 0;gap:2px;text-align:left;align-items:flex-start}.u3-empty[data-inline] .t{display:none}.u3-empty[data-inline] p{max-width:none}',
     '.u3-shim{border-radius:6px;background:linear-gradient(90deg,' + C('surface2') + ',' + C('surface3') + ',' + C('surface2') + ');background-size:200% 100%;animation:u3-shim 1200ms linear infinite}',
     // confirm-this-match
@@ -18403,7 +18403,7 @@ RENDER.open = function (m) {
   if (!m.hasAlloc && m.err) return h + card(empty('Could not load what is open', m.err, 'the Triumph allocation', { icon: 'alert', button: { text: 'Try again', act: 'refresh-alloc', kind: 'secondary' } }), { id: 'error' }) + '</div>';
   h += openStatusRow(m, groups);
   if (m.err) h += '<div class="u3-warnrow" role="alert" data-u3="stale">' + icon('alert', 16) + '<span>' + esc(m.err) + ' Showing the last numbers.</span><button type="button" data-u3-act="refresh-alloc">Try again</button></div>';
-  if (!groups.length) return h + card(empty('Nothing is open right now', m.empty || 'No price ranges have room in this category.', '', { icon: 'open', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'none' }) + '</div>';
+  if (!groups.length) return h + card(empty('Nothing is open right now', m.empty && !/^Nothing is open right now.?$/.test(m.empty) ? m.empty : 'Lanes open again with next week’s allocation. Scan a slab to see where it would fit.', '', { icon: 'open', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'none' }) + '</div>';
   var open = groups.filter(function (g) { return !g.full; });
   if (!open.length) h += card(empty('Every lane is full', 'Lanes open again with next week’s allocation. Cards you queue lock when the window opens.', '', { icon: 'lock' }), { id: 'allfull' });
   h += groups.map(function (g) { return openLane(g, !!m.hidden); }).join('');
@@ -18728,7 +18728,7 @@ RENDER['card-detail'] = function (m) {
   var editorH = '';
   if (m.editor) {
     editorH = card('<h2>' + icon('sheet', 16) + 'Price paid</h2><form class="u3-fields" data-u3-sform="cost" data-key="' + esc(m.editor.key) + '">' + fieldHtml('Price paid ($)', 'cost', { mode: 'decimal', ph: 'Like 1250.50' }) +
-      '<div class="u3-acts"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1" data-grow="1">Save price</button>' + button('Clear', 'cost-clear', { kind: 'secondary', sm: true, data: { key: m.editor.key } }) + '</div></form>' +
+      '<div class="u3-acts"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1" data-grow="1">Save price</button>' + button('Clear', 'cost-clear', { kind: 'secondary', sm: true, data: { key: m.editor.key } }) + '</div></form>' + '<div class="u3-acts" style="margin-top:8px">' + button(m.editor.armRm ? 'Tap again to remove' : 'Remove from this sheet', 'rmrow', { kind: 'ghost', sm: true, grow: true, data: { key: m.editor.key } }) + '</div>' +
       (m.editNote && m.editNote.text ? '<p class="u3-note" role="status" data-u3="editnote"' + (m.editNote.bad ? ' data-bad="1"' : '') + '>' + esc(m.editNote.text) + '</p>' : '') + (m.editor.lot ? '<p class="u3-note">This card is part of a lot. Typing a price re-splits the rest of the lot.</p>' : ''), { id: 'editor' });
   }
   if (m.kind !== 'raw' || m.salesState) h += salesRangeCard(m);
@@ -30226,6 +30226,12 @@ window.SheetSync = {
         render(); changed(); v3Ping();
         return Promise.resolve(did ? { ok: true, words: cents == null ? 'Price cleared.' : 'Price paid saved.' } : { ok: false, words: 'That card is not on this sheet.' });
       }
+      if (act === 'rmrow') {
+        var open2 = book.open(), gone = open2 ? book.removeRow(open2.id, String(a)) : null;
+        if (!gone) return Promise.resolve({ ok: false, words: 'That card is not on this sheet.' });
+        render(); changed(); v3Ping();
+        return Promise.resolve({ ok: true, words: 'Removed ' + gone.row.cert + ' from ' + open2.name + '.' });
+      }
       if (!ownerHere()) return Promise.resolve({ ok: false, words: 'The Google Sheet link is the owner login only.' });
       if (!sync) return none;
       if (act === 'connect') return sync.connect(a, b).then(function (r) { v3Ping(); return v3Words(r, function (x) { return x.linked ? 'Connected. Your Google Sheet is linked.' : 'Connected. Now create your sheet, or paste a link to one you own.'; }); });
@@ -38359,6 +38365,7 @@ var CompsPane = (function () {
     }
     function ux3Unmount() {
       ux3.on = false;
+      ux3SyncBack();
       try { SheetPane.v3('listen', null); } catch (e) { /* gone */ }
       ux3.searchHooked = false; try { SearchPane.v3('listen', null); } catch (e) { /* gone */ }
       try { document.body.classList.remove('u3'); } catch (e) { /* gone */ }
@@ -38735,7 +38742,7 @@ var CompsPane = (function () {
           m.salesState = so.state; m.sales = so.rows; m.clvCents = so.clv;
         } else { m.salesState = 'none'; m.salesText = 'No sales are loaded for this card on this phone.'; m.salesSrc = 'Card Ladder recent sales (scan the cert again to load them)'; }
         m.tx = c.tx;
-        m.editor = { key: c.key, lot: !!c.lot };
+        m.editor = { key: c.key, lot: !!c.lot, armRm: ux3.rmArm === c.key };
         m.editNote = ux3.editNote;
         m.shareText = Ux3.shareTextOf(m);
         return m;
@@ -38933,6 +38940,40 @@ var CompsPane = (function () {
       for (var k = 0; k < list.length; k++) { if (list[k].vis > now + 20) { next = list[k].name; break; } } // the next stop up; from the top, back to the peek
       ux3SetStop(next);
     }
+    /** Android's Back inside the new look (phone test 12/9: Back from a card, Search or Connection left the app). The app's Back goes back through
+        the page's history, so while the screen is not Scan ONE history entry of ours is kept; Back takes it and the page steps up one screen
+        (a card to where it came from, Search to Home or Sheet, a sub-screen to Settings, any other tab to Scan); Back from Scan is Scan's own
+        (below) and then leaves. Only inside the Android app. */
+    var ux3BackPushed = false, ux3BackSkip = 0;
+    function ux3BackTarget() {
+      var t = ux3.tab;
+      if (!ux3.on || !t || t === 'scan') return '';
+      if (t === 'card-detail') return ux3.detail && ux3.detail.back ? ux3.detail.back : 'sheet';
+      if (t === 'search') return ux3.searchBack || 'home';
+      if (t === 'system') return 'settings';
+      return 'scan';
+    }
+    function ux3SyncBack() {
+      if (platform !== 'androidnative' || !window.history || typeof window.history.pushState !== 'function') return;
+      var want = !!ux3BackTarget();
+      if (want && !ux3BackPushed) {
+        try { window.history.pushState({ iopUx3Back: 1 }, ''); ux3BackPushed = true; } catch (e) { /* no history: Back leaves, as before */ }
+      } else if (!want && ux3BackPushed) {
+        ux3BackPushed = false;
+        ux3BackSkip++;
+        try { window.history.back(); } catch (e) { ux3BackSkip--; }
+      }
+    }
+    window.addEventListener('popstate', function () {
+      if (ux3BackSkip) { ux3BackSkip--; return; }
+      if (!ux3BackPushed) return;
+      ux3BackPushed = false;
+      var to = ux3BackTarget();
+      if (to) ux3SetTab(to);
+      setTimeout(ux3SyncBack, 0);
+    });
+    // (Android's web view skips an entry made with no tap since, so it is also re-made on a tap, as Scan's is.)
+    document.addEventListener('pointerdown', function () { try { if (ux3.on) ux3SyncBack(); } catch (e) { /* Back follows on the next change */ } }, true);
     function ux3SetTab(tab) {
       if (!tab) return;
       if (tab === 'search' && ux3.tab !== 'search') ux3.searchBack = ux3.tab === 'home' ? 'home' : 'sheet';
@@ -38942,6 +38983,7 @@ var CompsPane = (function () {
       if ((tab === 'home' || tab === 'open') && lkLocks(lk.mode)) lkLoadAlloc(false);
       if ((tab === 'home' || tab === 'locks') && lkLocks(lk.mode)) lkLoadLocks(false);
       ux3Render();
+      ux3SyncBack();
     }
 
     // ── taps: group 3 (Sheet, sync, Search, Card detail, Settings). true when the tap was one of these ──
@@ -38991,6 +39033,19 @@ var CompsPane = (function () {
         return true;
       }
       if (act === 'sync-open-settings') { ux3.sview = 'coll'; ux3SetTab('sheet'); return true; }
+      if (act === 'rmrow') {
+        var rk = a.getAttribute('data-key');
+        if (ux3.rmArm !== rk) { // first tap arms it (the same two taps as Sign out), a second one within 4 s takes the card off this sheet
+          ux3.rmArm = rk; if (ux3.rmTimer) clearTimeout(ux3.rmTimer);
+          ux3.rmTimer = setTimeout(function () { ux3.rmTimer = 0; ux3.rmArm = null; ux3Render(); }, 4000);
+          ux3Render(); return true;
+        }
+        ux3.rmArm = null; if (ux3.rmTimer) { clearTimeout(ux3.rmTimer); ux3.rmTimer = 0; }
+        var rp = null;
+        try { rp = SheetPane.v3('rmrow', rk); } catch (e) { rp = null; }
+        Promise.resolve(rp).then(function (r) { if (r && r.ok) { ux3.sview = 'visit'; ux3SetTab('sheet'); ux3Toast(r.words); } else { ux3.editNote = { text: (r && r.words) || 'Could not remove it.', bad: true }; ux3Render(); } });
+        return true;
+      }
       if (act === 'cost-clear') {
         var ck = a.getAttribute('data-key');
         var cp = null;
@@ -39739,7 +39794,7 @@ var CompsPane = (function () {
         if (b) return b;
         var w = LockMode.windowLine(st, Date.now());
         if (w) return w;
-        return lk.alloc && !lk.win ? { tone: 'info', text: 'Checking if locking is open this week' } : null;
+        return lk.alloc && !lk.win && lk.allocBusy ? { tone: 'info', text: 'Checking if locking is open this week' } : null; // (only while the read is out: with no window in the answer it stayed on screen for good, phone test 12/9)
       } catch (e) { return null; }
     }
     function ux2OpenModel() {
