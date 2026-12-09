@@ -17636,7 +17636,7 @@ function baseCss() {
     '.u3-disc:active,.u3-tab:active{opacity:.7}.u3-disc,.u3-grab{position:relative}.u3-disc::after{content:"";position:absolute;inset:-2px}.u3-grab::after{content:"";position:absolute;left:0;right:0;top:-14px;bottom:0}',
     '.u3-disc.u3-zoom{position:absolute;right:max(16px,env(safe-area-inset-right,0px));left:auto;top:calc(70px + env(safe-area-inset-top,0px));width:auto;min-width:48px;height:44px;padding:0 12px;font:700 13px var(--u3-display);pointer-events:auto}',
     '.u3-hiddenchip{white-space:nowrap;position:absolute;left:max(16px,env(safe-area-inset-left,0px));top:calc(70px + env(safe-area-inset-top,0px));height:44px;max-width:calc(100% - 120px);padding:0 14px;border-radius:var(--u3-r-pill);background:' + C('surface3') + ';color:' + C('text') + ';font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;pointer-events:auto;border:1px solid ' + C('line2') + '}',
-    '.u3-offline{height:28px;margin:0 var(--u3-s4);border-radius:var(--u3-r-sm);background:' + C('warn-bg') + ';color:' + C('warn') + ';font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;padding:0 10px}.u3-offline .u3-ic{width:16px;height:16px}.u3-cam>.u3-offline{position:absolute;left:0;right:0;top:calc(72px + env(safe-area-inset-top,0px));z-index:2}.u3-cam>.u3-offline~.u3-offline{top:calc(106px + env(safe-area-inset-top,0px))}',
+    '.u3-offline{height:28px;margin:0 var(--u3-s4);border-radius:var(--u3-r-sm);background:' + C('warn-bg') + ';color:' + C('warn') + ';font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;padding:0 10px}.u3-offline .u3-ic{width:16px;height:16px}.u3-cam>.u3-offline{position:absolute;left:0;right:0;top:calc(120px + env(safe-area-inset-top,0px));z-index:2}.u3-cam>.u3-offline~.u3-offline{top:calc(154px + env(safe-area-inset-top,0px))}',
     // pills, chips
     '.u3-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px 0 8px;border-radius:var(--u3-r-pill);font-weight:700;font-size:13.5px;border:var(--u3-bw) solid transparent;white-space:nowrap;flex:none;animation:u3-pill-in 160ms var(--u3-m-out) both}',
     '.u3-pill .u3-ic{width:17px;height:17px;stroke-width:2.5}',
@@ -17709,7 +17709,7 @@ function baseCss() {
     '.u3-vf i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}.u3-vf i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}.u3-vf i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0}.u3-vf i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0}',
     '.u3-vf .sweep{position:absolute;left:8px;right:8px;top:0;height:2px;background:linear-gradient(90deg,transparent,' + C('ice') + ',transparent);box-shadow:0 0 14px ' + C('ice') + ';animation:u3-sweep 2000ms linear infinite}.u3-vf[data-found] .sweep,.u3-vf[data-still] .sweep{animation:none;opacity:0}',
     '.u3-hint{position:absolute;left:0;right:0;text-align:center;font-size:13px;font-weight:600;color:' + C('text2') + ';top:calc(' + VF_TOP + 'px + min(360px,44vh) + 12px + env(safe-area-inset-top,0px))}.u3-hint b{color:' + C('pos') + '}',
-    '.u3-camoff{position:absolute;left:16px;right:16px;top:calc(132px + env(safe-area-inset-top,0px));background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-lg);padding:20px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}',
+    '.u3-camoff{position:absolute;left:16px;right:16px;top:calc(190px + env(safe-area-inset-top,0px));background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-lg);padding:20px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}',
     // the pull-up sheet
     '.u3-sheet{position:absolute;left:0;right:0;bottom:var(--u3-tabh);height:calc(100% - var(--u3-tabh) - 56px);background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-bottom:0;border-radius:var(--u3-r-lg) var(--u3-r-lg) 0 0;box-shadow:var(--u3-e-sheet);transform:translateY(calc(100% - var(--u3-vis,300px)));transition:transform var(--u3-m-slow) var(--u3-m-out);z-index:4;display:flex;flex-direction:column;overflow:hidden}',
     // the sheet is a plain vertical drag: touch-action none on the sheet (the browser never claims the move for a page scroll, so no pointercancel half-drag); only the full stop's body scrolls (pan-y)
@@ -38670,6 +38670,14 @@ var CompsPane = (function () {
           if (co && !co.hidden && !nativeSurfaceHere()) { var ct = document.getElementById('sc-sg-cam-text'); m.camera = { off: true, text: ct ? String(ct.textContent || '') : '' }; }
         }
       } catch (e) { m.camera = null; }
+      // In the Android/iPhone app the camera is the app's own, so the pane's off card is not drawn. With it off while Auto or Slab need it (Raw starts with its camera off, and a flip never turns it
+      // back on), say so and give the button: after a second, so the moment the app's camera is starting is never a flash of this card (phone test 12/9: a black screen with no way back).
+      try {
+        if (!m.camera && oneScreen() && nativeSurfaceHere() && SinglesPane.readsBarcodes() && !surfBusy() && session) {
+          if (!ux3.camOffAt) { ux3.camOffAt = Date.now(); setTimeout(function () { if (ux3.on) ux3Render(); }, 1300); }
+          if (Date.now() - ux3.camOffAt > 1200) m.camera = { off: true, text: 'Turn it on, or type the cert number.' };
+        } else ux3.camOffAt = 0;
+      } catch (e) { /* no card */ }
       if (m.phase === 'card') ux3CardExtra(m);
       if (m.batch) { // every batch row and the total say their percent of market (offer over market, from the figures the batch already holds)
         var cents = function (t) { return Number(String(t || '').replace(/[^\d]/g, '')) || 0; };
@@ -42341,6 +42349,7 @@ var CompsPane = (function () {
       },
       /** The switch moved (or the pane changed what it does): the reading rate, the pause and the switch follow; nothing else moves. */
       kindChanged: function () { setOneUp(false); applyCamWatch(); renderScanSwitch(); surfacePurpose(false); if (!SinglesPane.readsBarcodes()) seenOff(); },
+
       /** UX v2: the raw tray changed (a card, a match, the tray pulled up or down): the new Scan screen follows. Nothing at all with the new look off. */
       rawChanged: function () { if (ux2.on || ux3.on) ux2Touch(); },
       /** The slab pile for the tray: the header's figures (PileRates.pileTotals, the very numbers the pile shows) and the compact rows. */
