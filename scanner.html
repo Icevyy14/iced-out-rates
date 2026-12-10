@@ -3398,6 +3398,9 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   @starting-style{
     #tab-scanner .sc-result{opacity:0;}
   }
+  /* SIGNED OUT = THE SIGN-IN SCREEN ONLY (Josh 12/10): no camera, cert box, tabs, pile, search, Sheet, Open, Locks or prices behind it */
+  html[data-iop-locked] #tab-scanner #sc-layout > :not(.sc-brand):not(#sc-signin){display:none !important;}
+  html[data-iop-locked] #tab-scanner .sc-brand-gear,html[data-iop-locked] #tab-scanner .sc-tabbar,html[data-iop-locked] #tab-scanner .iop-pane,html[data-iop-locked] #sc-settings,html[data-iop-locked] #ux3-root{display:none !important;}
 </style>
 <div class="tab active" id="tab-scanner">
 <!-- The Scanner's styles are in and its panel is open: the head's first-frame stand-in (the theme's plain background) steps aside. -->
@@ -35065,7 +35068,19 @@ var CompsPane = (function () {
       return answerWithin(waited.promise, SETUP_WAIT_MS, function () { waited.gaveUp = true; return { ok: false, noSignal: true }; });
     }
 
+    /** Signed out: the page shows the sign-in card only (CSS on html[data-iop-locked]) and every camera is let go. */
+    var lockWasSignedIn = !!session;
+    function lockWhenSignedOut() {
+      try { if (session) document.documentElement.removeAttribute('data-iop-locked'); else document.documentElement.setAttribute('data-iop-locked', ''); } catch (e) { /* the guards below still hold */ }
+      var leaving = lockWasSignedIn && !session; lockWasSignedIn = !!session;
+      if (!leaving) return; // (only the moment of signing out lets the cameras go: the page never opens one signed out)
+      try { if (ux3.on) ux3Unmount(); } catch (e) { /* gone */ }
+      try { if (cam) closeCamera(); } catch (e) { /* none open */ }
+      try { if (surf && surf.shown) surfaceHide(); } catch (e) { /* no app camera */ }
+      // (the old app panel already goes with setPanel(false) in renderAuthState)
+    }
     function renderAuthState() {
+      lockWhenSignedOut();
       dom.signin.hidden = !!session;
       if (!session && panelShown) setPanel(false); // signed out: the sign-in form is never under the camera panel
       renderCamButton(); // app 1.10+: no camera button until signed in
@@ -37149,6 +37164,7 @@ var CompsPane = (function () {
         same card was already waiting). Either way it WILL be priced. */
     function priceCert(cert, grader, attempt) {
       if (lkOn()) { lkCheck(cert, grader); return true; } // a sourcer's scan is a lock check: no rate sheets, no average, no pile
+      if (!session) return false; // signed out: nothing is read, priced or locked
       attempt = attempt || 0;
       pendPricing(cert, grader); // the tray shows it at once: "Pricing…" (1.14.2)
       if (busy) {
@@ -40792,6 +40808,7 @@ var CompsPane = (function () {
       // Singles on (the old flow), or the one screen in Raw: "That's a slab: switch to Slab?", nothing priced. One screen in Auto or Slab:
       // the slab flow below, exactly as it always was (OneScan.routeCert).
       if (singlesOn() && (!oneScreen() || SinglesPane.kind() === 'raw')) { SinglesPane.slabScanned(raw); return; }
+      if (!session) return; // signed out: a barcode, a typed cert or the external scanner does nothing
       if (sheetOn()) { SheetPane.scanned(raw, !!viaApp, format || ''); return; } // the Sheet: the cert goes on the open sheet, never priced or locked
       try { ux2ScanNote(raw, viaApp, format); } catch (e) { /* History is optional */ }
       var parsed = Certs.parseOneCert(raw, { scan: true, format: format || '', buyGraders: scanBuyGraders() });
