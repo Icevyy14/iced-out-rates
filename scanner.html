@@ -16723,6 +16723,51 @@ window.LockMode = {
 
 (function () {
 'use strict';
+// The owner's "offer the seller" number for the Triumph portal: Triumph's own percent minus a few points. DISPLAY ONLY: nothing here is
+// ever sent to a server, used to price a pile or a lock, or shown to a sourcer (a sourcer sees Triumph minus their own cut, as always).
+// One named setting, kept in one place: the page's price + lock comparison and the owner's Open / scan screens all read the same number.
+'use strict';
+
+/** The points we keep between what Triumph pays us and what we offer a seller. Owner-editable in Settings (key below), per phone. */
+const OFFER_CUT_POINTS_DEFAULT = 5;
+const OFFER_CUT_MAX = 20;
+const OFFER_CUT_KEY = 'iopOfferCut';
+
+/** A stored or typed cut as a number of points: 0 to 20 in half points; anything else (empty, text, out of range stays clamped, null) is the default. */
+function offerCutPoints(v) {
+  if (v === null || v === undefined || v === '' || typeof v === 'boolean') return OFFER_CUT_POINTS_DEFAULT;
+  const n = Number(v);
+  if (!isFinite(n)) return OFFER_CUT_POINTS_DEFAULT;
+  return Math.max(0, Math.min(OFFER_CUT_MAX, Math.round(n * 2) / 2));
+}
+
+/** What we offer the seller, in percent: Triumph's percent less the cut, never below 0, to 2 decimals. null / not a number stays null. */
+function offerPct(paid, cut) {
+  if (paid === null || paid === undefined || paid === '' || typeof paid === 'boolean') return null;
+  const p = Number(paid);
+  if (!isFinite(p)) return null;
+  const c = cut === undefined ? OFFER_CUT_POINTS_DEFAULT : offerCutPoints(cut);
+  return Math.max(0, Math.round((p - c) * 100) / 100);
+}
+
+/** The setting's words on the stepper: "5 points", "2.5 points", "1 point", "None" for 0. */
+function offerCutText(cut) {
+  const c = offerCutPoints(cut);
+  return c === 0 ? 'None' : (c === 1 ? '1 point' : c + ' points');
+}
+
+window.OfferCut = {
+  OFFER_CUT_POINTS_DEFAULT: OFFER_CUT_POINTS_DEFAULT,
+  OFFER_CUT_MAX: OFFER_CUT_MAX,
+  OFFER_CUT_KEY: OFFER_CUT_KEY,
+  offerCutPoints: offerCutPoints,
+  offerPct: offerPct,
+  offerCutText: offerCutText,
+};
+})();
+
+(function () {
+'use strict';
 // A pasted list of certs on the Scanner page: how it is split into calls, and the words that say how it went.
 //
 // The cert box takes one cert or a whole list (certs.js parseCertList reads it). An owner's list is priced one card after another
@@ -16833,6 +16878,9 @@ var THEME_KEY = 'iopTheme';
 var FLAG_KEY = 'iopUx2';
 var DEFAULT_THEME = 'iced-out';
 
+
+// The owner's "offer the seller" number (scanner/offerCut.js): Triumph's own percent less a few points. Display only. In the page that file is window.OfferCut.
+var OfferCut = typeof window !== 'undefined' && window.OfferCut ? window.OfferCut : require('./offerCut');
 
 function isNum(n) { return typeof n === 'number' && isFinite(n); }
 function hasNum(n) { return n !== null && n !== undefined && n !== '' && isNum(Number(n)); }
@@ -17509,7 +17557,24 @@ function usedPctOf(r, unl) {
  * (Open / Almost full / Full), with the function's backfill rate. Nothing is worked out here: every percent is one the function sent.
  *   state: 'open' | 'nearly' | 'full'  (the function's `fill`, and a range that cannot take a card worth hunting counts as full, as the lane does)
  */
-function rangeRow(r, openFn) {
+function rangeRow(r, openFn, cut) {
+  var o = rangeRowBase(r, openFn);
+  // the owner's view only (cut is a number of points): what we offer a seller for this range, and for its backfill rate. Added fields; every old field is as it was.
+  if (typeof cut === 'number') {
+    var mo = rangeRowBase(mapRangePcts(r, cut), openFn);
+    o.offer = mo.pct;
+    o.offerNote = /once full$/.test(mo.note) ? mo.note : '';
+  }
+  return o;
+}
+/** A copy of a range (or group) with each Triumph percent turned into the offer (Triumph less the cut). Nothing else changes. */
+function mapRangePcts(r, cut) {
+  var c = {};
+  Object.keys(r).forEach(function (k) { c[k] = r[k]; });
+  ['youGetPct', 'youGetPctHigh', 'overflowPct'].forEach(function (k) { if (hasNum(r[k])) c[k] = OfferCut.offerPct(r[k], cut); });
+  return c;
+}
+function rangeRowBase(r, openFn) {
   var unl = r.unlimited === true;
   var isOpen = openFn(r);
   var state = r.full === true || r.fill === 'full' || !isOpen ? 'full' : (r.fill === 'nearly' ? 'nearly' : 'open');
@@ -17540,7 +17605,7 @@ function groupSpan(g, ranges, open) {
   return distinct.length > 1 && distinct.indexOf(Number(lo)) >= 0 && Math.min.apply(null, distinct) === Number(lo) ? 'from ' + pctText(lo) : pctText(lo);
 }
 /** The specialty pots of a category: one card per pot name (its names once), its steps as rows. */
-function potsOf(a, cur, openFn) {
+function potsOf(a, cur, openFn, cut) {
   var spec = a && Array.isArray(a.specialty) ? a.specialty : [];
   var by = {}, order = [];
   spec.forEach(function (s) {
@@ -17553,7 +17618,7 @@ function potsOf(a, cur, openFn) {
   });
   return order.map(function (label) {
     var p = by[label];
-    var rows = p.steps.map(function (s) { return rangeRow(s, openFn); });
+    var rows = p.steps.map(function (s) { return rangeRow(s, openFn, cut); });
     var openN = rows.filter(function (r) { return r.state !== 'full'; }).length;
     var lo = null, hi = 0, unb = false;
     p.steps.forEach(function (s) { var mn = hasNum(s.min) ? Number(s.min) : 0; if (lo === null || mn < lo) lo = mn; if (s.max === null || s.max === undefined || !hasNum(s.max)) unb = true; else if (Number(s.max) > hi) hi = Number(s.max); });
@@ -17563,6 +17628,8 @@ function potsOf(a, cur, openFn) {
 }
 function openView(a, st, isOpen) {
   st = st || {};
+  // owner: the allocation answer is the owner's (Triumph's own percents). Then every lane and range also carries what we would offer a seller (Triumph less the cut, default 5 points).
+  var cut = st.owner === true ? OfferCut.offerCutPoints(st.offerCut) : undefined;
   // open = the function says so (a rate covers it, not full) and something is left; a range with less left than its lowest price still holds one cheaper card
   var openFn = typeof isOpen === 'function' ? isOpen : function (r) { return !!r && r.open !== false && r.full !== true && (r.unlimited === true || (hasNum(r.left) && Number(r.left) > 0)); };
   var cats = a && Array.isArray(a.categories) ? a.categories : [];
@@ -17594,12 +17661,16 @@ function openView(a, st, isOpen) {
         subs: open.map(function (r) { return { range: rangeText(r.min, r.max), pct: rangePct(r), note: rangeNote(r), usedPct: isNum(Number(r.usedPct)) ? Math.max(0, Math.min(100, Math.round(Number(r.usedPct)))) : 0, room: roomText(r), status: statusOf(r) }; }),
         fullCount: full.length, fullList: full.map(function (r) { return rangeText(r.min, r.max); }), fullsOpen: !!(st.fullsOpen || {})[id],
         // v3 shows every range of every group, whatever its state: the function's own span, one row per range (its bar, percent and Open / Almost full / Full)
-        rangeCount: ranges.length, span: groupSpan(g, ranges, open), rows: ranges.map(function (r) { return rangeRow(r, openFn); })
+        rangeCount: ranges.length, span: groupSpan(g, ranges, open), rows: ranges.map(function (r) { return rangeRow(r, openFn, cut); })
       });
+      if (typeof cut === 'number') {
+        var mg = mapRangePcts(g, cut), mr = ranges.map(function (r) { return mapRangePcts(r, cut); });
+        groups[groups.length - 1].offerSpan = groupSpan(mg, mr, mr.filter(openFn));
+      }
     });
   }
   return {
-    cats: cats.map(function (c) { return { key: c.key, label: c.label, active: c.key === key }; }), cat: key, label: cur ? cur.label : '', groups: groups, pots: potsOf(a, cur, openFn),
+    cats: cats.map(function (c) { return { key: c.key, label: c.label, active: c.key === key }; }), cat: key, label: cur ? cur.label : '', groups: groups, pots: potsOf(a, cur, openFn, cut), ownerOffer: typeof cut === 'number' ? { cutPoints: cut } : null,
     fullGroups: groups.filter(function (g) { return g.full; }).map(function (g) { return { id: g.id, name: g.name }; }), fullsOpen: !!(st.fullsOpen || {})._all,
     empty: !cats.length ? 'Nothing is open right now.' : (!groups.length ? 'Nothing is open in ' + (cur ? cur.label : 'this category') + ' right now.' : '')
   };
@@ -18926,6 +18997,7 @@ function cardPeek(m) {
   if (v.reason) h += '<div class="u3-reason">' + esc(v.reason) + '</div>';
   if (c.offer && v.tone !== 'neg') h += offerBlock(c, hidden);
   else if (c.wait || c.avgPending) h += '<div class="u3-hero"><div class="u3-shim" style="width:200px;height:56px"></div></div>';
+  if (c.triumphLine && !hidden) h += '<div class="u3-note" data-u3="triumphline">' + esc(c.triumphLine) + '</div>';
   h += '<div class="u3-id">' + thumbHtml(c.imageUrl, '', c.name) + '<div class="t"><b>' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</b><small>' + esc(c.set || '') + (c.set && m.stop === 'peek' ? ' &middot; ' : '') + (m.stop === 'peek' ? 'Drag up for sales' : '') + '</small></div><button type="button" data-u3-act="sheet" aria-label="' + (m.stop === 'full' ? 'Show less' : 'Show more') + '">' + icon('chevron-up', 22) + '</button></div>';
   if (c.lock) h += lockBlock(c.lock);
   h += typingRow(m) + pileStrip(m);
@@ -19160,6 +19232,12 @@ function lockOnly(what) {
   return card(empty('Lock accounts only', 'This login prices cards. ' + what + ' show here for lock accounts.', 'a lock account on the Triumph feed', { icon: 'lock', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }));
 }
 function skeletonCard(n) { var h = ''; for (var i = 0; i < (n || 1); i++) h += '<div class="u3-card u3-ln" aria-busy="true"><div class="u3-shim" style="height:20px;width:55%"></div><div class="u3-shim" style="height:8px;width:100%"></div><div class="u3-shim" style="height:12px;width:70%"></div></div>'; return h; }
+/** The owner's scan card line: what Triumph pays us for this card and what we offer the seller, "Triumph pays 90% · offer 85%". t: { paid, offer } in percent; '' when Triumph's percent is not known. */
+function triumphLine(t) {
+  if (!t || t.paid === null || t.paid === undefined || !isFinite(Number(t.paid))) return '';
+  var f = function (n) { return String(Math.round(Number(n) * 100) / 100) + '%'; };
+  return 'Triumph pays ' + f(t.paid) + (t.offer !== null && t.offer !== undefined && isFinite(Number(t.offer)) ? ' \u00b7 offer ' + f(t.offer) : '');
+}
 function lanePct(g) { return g.full ? 'full' : g.span || g.pct || ''; }
 
 /** The state of a range in words, with its tone (never colour alone): Open, Almost full, Full. */
@@ -19174,7 +19252,7 @@ function rangeRows(rows, hidden) {
     var pc = s.rateOnScan ? s.scanText || 'Rate on scan' : s.pct || '';
     return '<div class="sr" data-u3-range="' + esc(st) + '"><div class="a"><span class="u3-num rn">' + esc(s.range) + (s.rules ? ' <em>' + esc(s.rules) + '</em>' : '') + '</span><b class="u3-num"' + (s.rateOnScan ? ' data-u3="scanrate"' : '') + '>' + esc(pc) + '</b></div>' +
       meter(st === 'full' ? 100 : s.usedPct, st === 'full' ? 'full' : st === 'nearly' ? 'warn' : 'none') +
-      '<div class="b">' + chip(s.stateText || (st === 'full' ? 'Full' : st === 'nearly' ? 'Almost full' : 'Open'), { tone: STATE_TONE[st] }) + (hidden || st === 'full' ? '' : '<span class="u3-num">' + esc(s.leftText) + '</span>') + (s.note ? '<span class="nt">' + esc(s.note) + '</span>' : '') + '</div>' +
+      '<div class="b">' + chip(s.stateText || (st === 'full' ? 'Full' : st === 'nearly' ? 'Almost full' : 'Open'), { tone: STATE_TONE[st] }) + (hidden || st === 'full' ? '' : '<span class="u3-num">' + esc(s.leftText) + '</span>') + (s.note ? '<span class="nt">' + esc(s.note) + '</span>' : '') + (s.offer && !s.rateOnScan && !hidden ? '<span class="nt" data-u3="roffer">' + esc('offer ' + s.offer) + '</span>' : '') + (s.offerNote && !hidden ? '<span class="nt" data-u3="roffer-fill">' + esc('offer ' + s.offerNote) + '</span>' : '') + '</div>' +
       (s.room && !hidden ? '<small>' + esc(s.room) + '</small>' : '') + '</div>';
   }).join('') + '</div>';
 }
@@ -19220,7 +19298,7 @@ function openLane(g, hidden) {
   var rangeWords = allRows ? nR + ' ranges' + (g.full ? ', all full' : g.openCount < nR ? ', ' + g.openCount + ' open' : ' open') : g.openCount + ' ranges open';
   var usedHtml = (canOpen ? esc(g.usedText) + ' &middot; ' + esc(rangeWords) : esc(g.usedText)) + (tone === 'warn' ? ' &middot; tight' : '');
   var inner = '<div class="top"><div class="rg"><span>' + esc(g.name) + '</span>' + (g.rules ? chip(g.rules, { kind: 'quiet' }) : '') + '</div>' +
-    '<div class="pc"><b class="u3-num">' + esc(lanePct(g)) + '</b>' + (cap ? '<small' + (g.overflow && !g.full && tone !== 'warn' ? ' data-u3="overflow"' : '') + '>' + esc(cap) + '</small>' : '') + '</div></div>' +
+    '<div class="pc"><b class="u3-num">' + esc(lanePct(g)) + '</b>' + (cap ? '<small' + (g.overflow && !g.full && tone !== 'warn' ? ' data-u3="overflow"' : '') + '>' + esc(cap) + '</small>' : '') + (g.offerSpan && !g.full && !hidden ? '<small data-u3="offer">' + esc('Offer sellers ' + g.offerSpan + (g.offerOverflow && !tone ? ', then ' + g.offerOverflow + ' once full' : '')) + '</small>' : '') + '</div></div>' +
     meter(g.full ? 100 : g.usedPct, tone || undefined) +
     '<div class="st"><span>' + usedHtml + '</span>' + (hidden ? '' : '<b class="u3-num">' + esc(g.full ? 'Full' : g.leftText) + '</b>') + '</div>';
   if (g.expanded && allRows) inner += rangeRows(g.rows, hidden);
@@ -19833,6 +19911,7 @@ RENDER.settings = function (m) {
   if (m.ext) h += setGroup('External scanner', extScannerRows(m.ext), 'extscan');
   var pr = srwToggle('eye-off', !!m.hidden, 'hide', 'Hide staff numbers', 'Market value and percent leave the screen');
   if (m.adjust !== null && m.adjust !== undefined) pr += '<div class="u3-srw u3-adj" data-u3="adjust"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Offers up or down</b><small>Points of market</small></span><span class="u3-step"><button type="button" data-u3-act="adj:-0.5" aria-label="Lower every offer by half a point">' + icon('minus', 18) + '</button><b class="u3-num" data-u3="adjv">' + esc(m.adjustText || 'No change') + '</b><button type="button" data-u3-act="adj:0.5" aria-label="Raise every offer by half a point">' + icon('plus', 18) + '</button></span></div>';
+  if (m.offerCut) pr += '<div class="u3-srw u3-adj" data-u3="offercut"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Seller offer</b><small>Triumph minus ' + esc(m.offerCut.text) + '</small></span><span class="u3-step"><button type="button" data-u3-act="offercut:-0.5" aria-label="Offer sellers half a point more"' + (m.offerCut.points <= 0 ? ' disabled' : '') + '>' + icon('minus', 18) + '</button><b class="u3-num" data-u3="offercutv">' + esc(m.offerCut.text) + '</b><button type="button" data-u3-act="offercut:0.5" aria-label="Offer sellers half a point less"' + (m.offerCut.points >= 20 ? ' disabled' : '') + '>' + icon('plus', 18) + '</button></span></div>';
   h += setGroup('Pricing', pr, 'pricing');
   h += setGroup('Screen', srwToggle('sun', !!m.hall, 'hall', 'Bright hall', 'Whiter text, lighter panels, bigger offer'), 'screen');
   var more = '';
@@ -20034,6 +20113,7 @@ window.Ux3 = {
   onboardCss: onboardCss,
   greetingText: greetingText,
   homeBar: homeBar,
+  triumphLine: triumphLine,
   openLane: openLane,
   potCard: potCard,
   parseDollars: parseDollars,
@@ -36764,7 +36844,9 @@ var CompsPane = (function () {
         // Same fallback the bot uses when Triumph gives no category/year (triumph.js's mapSport/mapYear):
         // read it off the card title. SportCore IS that code.
         sport: SportCore.mapSport({ category: lookup.category }, title), year: SportCore.mapYear({ year: lookup.year }, title), language: PriceCore.languageOf(title),
-        avgStatus: 'pending', avg3Cents: null, avgReason: null
+        avgStatus: 'pending', avg3Cents: null, avgReason: null,
+        // Triumph's own percent for this card: only an owner's lookup carries it (the function sends it to nobody else); shown on the owner's scan card, never used to price
+        lockRatePct: lookup.lockRatePct !== null && lookup.lockRatePct !== undefined && lookup.lockRatePct !== '' && isFinite(Number(lookup.lockRatePct)) ? Number(lookup.lockRatePct) : null
       };
       if (prev && prev.avgStatus === 'done') { // a re-scan shows the average it already had while it re-checks
         facts.avgStatus = 'done'; facts.avg3Cents = prev.avg3Cents; facts.sales = prev.sales || null; facts.clClvCents = prev.clClvCents == null ? null : prev.clClvCents;
@@ -39524,10 +39606,10 @@ var CompsPane = (function () {
       if (!isFinite(dollars) || dollars <= 0 || !isFinite(pct)) return price;
       var cents = Math.round(dollars * 100);
       if (cents <= price.payoutCents) return price;
-      // Where the account may see Triumph's own percentage (the owner and the test logins), compare on the SAME basis as our row: its percent plus the 5 points
-      // we keep, against the portal's percent, so a lock only wins when the portal's percent is above that.
+      // Where the account may see Triumph's own percentage (the owner and the test logins), compare on the SAME basis as our row: its percent plus the points
+      // we keep (OfferCut, 5 unless the owner changed it in Settings), against the portal's percent, so a lock only wins when the portal's percent is above that.
       var tri = item.lockRatePct;
-      if (tri !== null && tri !== undefined && isFinite(Number(tri)) && typeof price.pct === 'number' && Number(tri) <= price.pct + 5) return price;
+      if (tri !== null && tri !== undefined && isFinite(Number(tri)) && typeof price.pct === 'number' && Number(tri) <= price.pct + OfferCut.offerCutPoints(ownerOfferCut())) return price;
       var row = price.row && typeof price.row === 'object' ? Object.assign({}, price.row, { label: 'Triumph lock rate (higher than our rate)' }) : price.row;
       return Object.assign({}, price, { payoutCents: cents, pct: pct, basis: 'lock', rateName: 'Triumph lock', row: row, lockRate: true });
     }
@@ -39920,6 +40002,10 @@ var CompsPane = (function () {
       var meta = currentKey && pileMeta[currentKey];
       var f = !lkOn() && meta && meta.facts ? meta.facts : null;
       var li = null;
+      try {
+        var tpay = ux3IsOwner() && meta && meta.facts && typeof meta.facts.lockRatePct === 'number' && isFinite(meta.facts.lockRatePct) ? meta.facts.lockRatePct : null;
+        c.triumphLine = tpay === null ? '' : Ux3.triumphLine({ paid: tpay, offer: OfferCut.offerPct(tpay, ownerOfferCut()) });
+      } catch (eT) { c.triumphLine = ''; }
       if (f) {
         var cl = triumphValue(f);
         var sv = null;
@@ -40077,15 +40163,34 @@ var CompsPane = (function () {
         return t && String(shown || '').indexOf(t) < 0 ? t : ''; // not said twice: a "from 72%" lane already shows the overflow rate
       } catch (e) { return ''; }
     }
+    // The owner's "offer the seller" cut (Triumph minus N points). Per phone, owner only; display only. Default 5 (OfferCut.OFFER_CUT_POINTS_DEFAULT).
+    function ux3IsOwner() { try { return barRole() === 'owner'; } catch (e) { return false; } }
+    function ownerOfferCut() {
+      var raw = null;
+      try { raw = localStorage.getItem(OfferCut.OFFER_CUT_KEY); } catch (e) { raw = null; }
+      return OfferCut.offerCutPoints(raw);
+    }
+    function setOwnerOfferCut(v) {
+      var n = OfferCut.offerCutPoints(v);
+      try { localStorage.setItem(OfferCut.OFFER_CUT_KEY, String(n)); } catch (e) { /* this visit keeps the old number */ }
+      return n;
+    }
+    /** The owner's offer for a lane's backfill rate ("77%" -> "72%" at 5 points); '' unless this is the owner's view. */
+    function ux3OfferOverflow(text, offerSpan) {
+      var n = parseFloat(String(text || ''));
+      if (!offerSpan || !isFinite(n)) return '';
+      var o = OfferCut.offerPct(n, ownerOfferCut());
+      return o === null ? '' : (Math.round(o * 100) / 100) + '%';
+    }
     function ux3OpenGroups() {
-      var v = Ux2.openView(lk.alloc, { cat: ux3.cat, expanded: ux3.exp, fullsOpen: {} });
+      var v = Ux2.openView(lk.alloc, { cat: ux3.cat, expanded: ux3.exp, fullsOpen: {}, owner: !!(lk.alloc && lk.alloc.ownerView === true), offerCut: ownerOfferCut() });
       ux3.cat = v.cat;
-      var fixRow = function (r) { return { range: r.range.replace('-', ' to '), rules: r.rules, usedPct: r.usedPct, leftText: r.leftText, pct: r.pct, rateOnScan: r.rateOnScan, scanText: r.scanText, state: r.state, stateText: r.stateText, note: r.note, room: r.room }; };
+      var fixRow = function (r) { return { range: r.range.replace('-', ' to '), rules: r.rules, usedPct: r.usedPct, leftText: r.leftText, pct: r.pct, rateOnScan: r.rateOnScan, scanText: r.scanText, state: r.state, stateText: r.stateText, note: r.note, room: r.room, offer: r.offer, offerNote: r.offerNote }; };
       v.groups = v.groups.map(function (g) {
         // every range of a lane is a row, full ones too (v3 hides none): a lane with more than one range opens on a tap
         var rows = (g.rows || []).map(fixRow), expandable = rows.length > 1;
         var shown = g.span || g.pct;
-        return { id: g.id, name: g.name.replace('-', ' to '), rules: g.rules, pct: g.pct, span: g.span, overflow: ux3Overflow(v.cat, g.id, shown), usedPct: g.usedPct, usedText: g.usedText, leftText: g.leftText, status: g.status, full: g.full, openCount: g.openCount, rangeCount: rows.length, expandable: expandable, expanded: expandable && !!ux3.exp[g.id],
+        return { id: g.id, name: g.name.replace('-', ' to '), rules: g.rules, pct: g.pct, span: g.span, offerSpan: g.offerSpan, overflow: ux3Overflow(v.cat, g.id, shown), offerOverflow: ux3OfferOverflow(ux3Overflow(v.cat, g.id, shown), g.offerSpan), usedPct: g.usedPct, usedText: g.usedText, leftText: g.leftText, status: g.status, full: g.full, openCount: g.openCount, rangeCount: rows.length, expandable: expandable, expanded: expandable && !!ux3.exp[g.id],
           rows: rows, subs: g.subs.map(function (s) { return { range: s.range.replace('-', ' to '), pct: s.pct, usedPct: s.usedPct, room: s.room }; }) };
       });
       // the specialty pots of the category on show: the steps as rows, the names once (their list opens on a tap and is searched in place)
@@ -40467,7 +40572,8 @@ var CompsPane = (function () {
       var role = '';
       try { role = barRole(); } catch (e) { role = ''; }
       var m = { name: ux3Name() || 'Your account', role: role === 'owner' ? 'Owner' : role === 'sourcer' ? 'Sourcer' : 'Signed in', hall: ux3Hall(), theme: ux3Theme(), hidden: !!sellerMode, offline: ux3Offline(), scanModes: base.scanModes, sound: base.sound, rawScope: base.rawScope,
-        adjust: base.adjust, adjustText: base.adjust === null || base.adjust === undefined ? '' : Ux2.adjustText(base.adjust), version: ux3VersionText(), armedOut: ux3.armedOut, sync: null, ext: extModel() };
+        adjust: base.adjust, adjustText: base.adjust === null || base.adjust === undefined ? '' : Ux2.adjustText(base.adjust), version: ux3VersionText(), armedOut: ux3.armedOut, sync: null, ext: extModel(),
+        offerCut: role === 'owner' ? { points: ownerOfferCut(), text: OfferCut.offerCutText(ownerOfferCut()) } : null };
       try { var sh = SheetPane.v3(); if (sh && sh.owner && sh.sync) m.sync = { words: !sh.sync.setUp ? 'Not connected' : sh.sync.words, tone: sh.sync.tone === 'bad' ? 'bad' : sh.sync.tone === 'good' ? 'good' : '', setUp: sh.sync.setUp, linked: sh.sync.linked }; } catch (e) { m.sync = null; }
       return m;
     }
@@ -40785,6 +40891,11 @@ var CompsPane = (function () {
       if (act === 'sound') { try { var sb = document.getElementById('sc-sound'); if (sb && sb.click) sb.click(); } catch (e) { /* stays */ } ux3Render(); return true; }
       if (act.indexOf('adj:') === 0) {
         try { var cur = myAdjust() || 0, nx = Math.max(-10, Math.min(10, Math.round((cur + Number(act.slice(4))) * 10) / 10)); setAdjust(nx); } catch (e) { /* the number stays */ }
+        ux3Render();
+        return true;
+      }
+      if (act.indexOf('offercut:') === 0) {
+        if (ux3IsOwner()) { try { setOwnerOfferCut(ownerOfferCut() + Number(act.slice(9))); } catch (e) { /* the number stays */ } }
         ux3Render();
         return true;
       }
