@@ -38988,7 +38988,7 @@ var CompsPane = (function () {
       ux3.root.addEventListener('dragstart', ux3NoMenu);
       ux3.root.addEventListener('focusin', ux3Viewport);
       ux3.root.addEventListener('focusout', function () { setTimeout(ux3Viewport, 60); });
-      try { window.addEventListener('resize', ux3Align); window.addEventListener('resize', ux3Viewport); window.addEventListener('online', ux3Touch); window.addEventListener('offline', ux3Touch); if (window.visualViewport) { window.visualViewport.addEventListener('resize', ux3Viewport); window.visualViewport.addEventListener('scroll', ux3Viewport); } } catch (e) { /* no window events */ }
+      try { window.addEventListener('resize', ux3Align); window.addEventListener('resize', function () { ux3Viewport(true); }); window.addEventListener('online', ux3Touch); window.addEventListener('offline', ux3Touch); if (window.visualViewport) { window.visualViewport.addEventListener('resize', ux3Viewport); window.visualViewport.addEventListener('scroll', ux3Viewport); } } catch (e) { /* no window events */ }
       document.body.appendChild(ux3.root);
       try { document.body.classList.add('u3'); } catch (e) { /* no class list */ }
       ux2Wrap(); // the page's own redraws (a card, the pile, the locks, a cert being read, the raw tray) reach ux2Touch, which now draws v3
@@ -40238,7 +40238,7 @@ var CompsPane = (function () {
     function ux3NoMenu(ev) { var t = ev && ev.target; if (t && t.closest && t.closest('input,textarea')) return; try { ev.preventDefault(); } catch (e) { /* nothing to stop */ } }
     function ux3NoSelect(ev) { ux3NoMenu(ev); }
     /** The visible part of the screen: when the keyboard is up (the visual viewport is much shorter than the window was) the root follows it, the tab bar steps away and the typing box stays in view. */
-    function ux3Viewport() {
+    function ux3Viewport(force) {
       if (!ux3.on || !ux3.root || !ux3.root.style) return;
       try {
         var vv = window.visualViewport, ih = window.innerHeight || 0;
@@ -40248,10 +40248,13 @@ var CompsPane = (function () {
         var typing = false;
         try { var ae = document.activeElement; typing = !!(ae && ae.classList && ae.classList.contains('u3-in')); } catch (e) { typing = false; }
         var kb = typing && ux3.maxH - vh > 120;
-        if (kb !== ux3.kb) { ux3.kb = kb; if (kb) ux3.root.setAttribute('data-kb', '1'); else ux3.root.removeAttribute('data-kb'); }
+        var kbChanged = kb !== ux3.kb;
+        if (kbChanged) { ux3.kb = kb; if (kb) ux3.root.setAttribute('data-kb', '1'); else ux3.root.removeAttribute('data-kb'); }
         if (kb) { ux3.root.style.setProperty('--u3-vh', Math.round(vh) + 'px'); ux3.root.style.setProperty('--u3-vtop', Math.round(top) + 'px'); }
         else { ux3.root.style.removeProperty('--u3-vh'); ux3.root.style.removeProperty('--u3-vtop'); }
-        ux3Render();
+        // A redraw only when the keyboard came or went. A focus alone (a finger landing on a button) must NOT redraw: the button under the finger would be replaced
+        // before the tap's click and the tap would be lost (phone test 12/10: the Open category tabs did nothing, the age text had changed since the last draw).
+        if (kbChanged || force === true) ux3Render();
       } catch (e) { /* the css default (the whole window) stands */ }
     }
     /* UX3:END */
