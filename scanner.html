@@ -5678,7 +5678,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     }
     function certsOf(body) { var a = body && body.certs; if (!Array.isArray(a)) return []; var o = []; for (var i = 0; i < a.length; i++) o.push(String(a[i]).replace(/\D/g, '')); return o; }
     function sales(s) { // newest first, round numbers around the average
-      var base = s.avg3C, d = [0.5, 0.25, 1.5, 4, 9], k = [1.02, 0.98, 1.0, 1.01, 0.99], o = [];
+      var base = s.avg3C, d = [0.25, 0.5, 1.5, 4, 9], k = [1.02, 0.98, 1.0, 1.01, 0.99], o = [];
       for (var i = 0; i < d.length; i++) o.push({ cents: Math.round(base * k[i] / 100) * 100, date: iso(t0 - d[i] * DAY * 2).slice(0, 10) });
       return o;
     }
@@ -11209,6 +11209,16 @@ var NO_SIGNAL_MESSAGE = 'No signal. The card is fine, try again in a second.';
  *  owner (or sourcer) genuinely needs to sign back in. No em dash — this is on-screen copy. */
 var SIGNED_OUT_MESSAGE = 'Signed out. Sign in again to keep pricing.';
 
+/** What a person sees when the real message is technical (a status code, a stack word, a raw server line). Says what to do next. No em dash. */
+var PLAIN_FALLBACK = 'Something went wrong on our side. Try again in a minute.';
+var TECHNICAL = /\bHTTP\b|\bstatus [45]\d\d\b|lookup failed|unexpected token|is not (a function|defined)|\bundefined\b|\bnull\b|\bNaN\b|TypeError|ReferenceError|SyntaxError|\bJSON\b|\bJWT\b|supabase|edge function|\bCORS\b|stack trace|exception|\bECONN[A-Z]*\b|\bETIMEDOUT\b|row-level security|violates/i;
+/** The words to show for a failure: a plain sentence the server or page wrote is kept; anything technical becomes PLAIN_FALLBACK. */
+function plainMessage(msg) {
+  var m = String(msg == null ? '' : msg).trim();
+  if (!m || TECHNICAL.test(m) || m.length > 160) return PLAIN_FALLBACK;
+  return m;
+}
+
 /**
  * The one call a page needs: what happened, what to show, and whether to try again by itself.
  * `opts` is passed straight through to isNoSignal/signInLapsed (lapsed/getItem/storageKey/now/skewMs/
@@ -11227,10 +11237,12 @@ function classifyError(e, opts) {
   if (TURNED_AWAY.test(messageOf(e))) {
     return { noSignal: false, signedOut: true, message: SIGNED_OUT_MESSAGE, retry: false, retryAfterMs: null };
   }
-  return { noSignal: false, signedOut: false, message: messageOf(e) || 'Something went wrong.', retry: false, retryAfterMs: null };
+  return { noSignal: false, signedOut: false, message: plainMessage(messageOf(e)), retry: false, retryAfterMs: null };
 }
 
 window.Signal = {
+  plainMessage: plainMessage,
+  PLAIN_FALLBACK: PLAIN_FALLBACK,
   NO_SIGNAL_ERROR: NO_SIGNAL_ERROR,
   NO_SIGNAL_MESSAGE: NO_SIGNAL_MESSAGE,
   SIGNED_OUT_MESSAGE: SIGNED_OUT_MESSAGE,
@@ -19239,6 +19251,62 @@ function galleryHtml() {
   return '<div class="u3-scroll"><h2>UX v3 components</h2>' + comps + inv + '</div>';
 }
 
+// ── the sourcer's first-run intro (three steps; shown once per login, never to an owner) ──
+
+var ONB_KEY = 'iopOnboarded';
+var ONB_STEPS = [
+  { title: 'Scan', text: 'Point the camera at the slab label, or type the cert number. PSA and CGC slabs only.' },
+  { title: 'Sheet', text: 'Tap Add to Sheet to build your list. It keeps your offers and totals.' },
+  { title: 'Submit and lock', text: 'When Triumph\'s window is open, you lock your slabs from the app. Prices come from the weekly rates.' }
+];
+/** raw: the stored iopOnboarded text. Has this login (uid) seen the intro? An unreadable record counts as not seen. */
+function onboardSeen(raw, uid) {
+  if (!uid) return true;
+  try { var m = JSON.parse(raw || 'null'); return !!(m && typeof m === 'object' && m[uid] === true); } catch (e) { return false; }
+}
+/** The new stored text with uid marked seen; the other logins' marks stay. */
+function onboardMark(raw, uid) {
+  var m = {};
+  try { var p = JSON.parse(raw || 'null'); if (p && typeof p === 'object' && !Array.isArray(p)) m = p; } catch (e) { m = {}; }
+  if (uid) m[uid] = true;
+  return JSON.stringify(m);
+}
+/** o: { role, uid, signedIn, search, raw }. Only a signed-in sourcer who has not seen it, and never in demo mode. */
+function onboardWant(o) {
+  o = o || {};
+  if (o.signedIn === false || o.role !== 'sourcer' || !o.uid) return false;
+  if (/(?:^|[?&])demo=1(?:&|$)/.test(String(o.search || ''))) return false;
+  return !onboardSeen(o.raw, o.uid);
+}
+/** One step of the intro as a full-screen dialog. step is 0-based and clamped. */
+function onboardHtml(step) {
+  var n = ONB_STEPS.length, i = Math.max(0, Math.min(n - 1, Math.floor(Number(step)) || 0)), s = ONB_STEPS[i], last = i === n - 1;
+  var dots = '';
+  for (var k = 0; k < n; k++) dots += '<i' + (k === i ? ' data-on="1"' : '') + '></i>';
+  return '<div class="u3-onb" data-u3-onb="scrim"><div class="u3-onb-card" role="dialog" aria-modal="true" aria-labelledby="u3-onb-t" aria-describedby="u3-onb-d" data-step="' + (i + 1) + '">' +
+    '<div class="u3-onb-top"><span class="u3-onb-prog"><span class="u3-onb-dots" aria-hidden="true">' + dots + '</span>Step ' + (i + 1) + ' of ' + n + '</span>' +
+    '<button type="button" class="u3-onb-skip" data-u3-onb="skip">Skip</button></div>' +
+    '<h2 id="u3-onb-t">' + (i + 1) + '. ' + esc(s.title) + '</h2><p id="u3-onb-d">' + esc(s.text) + '</p>' +
+    '<div class="u3-onb-acts">' + (i > 0 ? '<button type="button" class="u3-btn" data-kind="secondary" data-u3-onb="back">Back</button>' : '') +
+    '<button type="button" class="u3-btn" data-kind="primary" data-u3-onb="' + (last ? 'done' : 'next') + '" data-u3-onb-primary="1">' + (last ? 'Done' : 'Next') + '</button></div></div></div>';
+}
+function onboardCss() {
+  var C = function (n) { return 'var(--u3-c-' + n + ')'; };
+  return [
+    '.u3-onb{position:absolute;inset:0;z-index:20;pointer-events:auto;display:flex;align-items:center;justify-content:center;padding:var(--u3-s4);background:' + C('glass') + ';-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
+    '.u3-onb-card{width:100%;max-width:420px;background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line2') + ';border-radius:var(--u3-r-lg);padding:var(--u3-s5);color:' + C('text') + ';box-shadow:var(--u3-e-sheet);animation:u3-onb-in var(--u3-m-base) var(--u3-m-out)}',
+    '@keyframes u3-onb-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}',
+    '.u3-onb-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:var(--u3-s4)}',
+    '.u3-onb-prog{display:inline-flex;align-items:center;gap:10px;font-size:13px;font-weight:600;color:' + C('text2') + '}',
+    '.u3-onb-dots{display:inline-flex;gap:6px}.u3-onb-dots i{width:8px;height:8px;border-radius:50%;background:' + C('line2') + '}.u3-onb-dots i[data-on]{background:' + C('ice') + '}',
+    '.u3-onb-skip{min-width:44px;min-height:44px;padding:0 12px;font:600 14px var(--u3-body);color:' + C('ice') + ';border-radius:var(--u3-r-pill)}',
+    '.u3-onb-card h2{font:700 24px/1.15 var(--u3-display);margin:0 0 8px}.u3-onb-card p{font-size:16px;line-height:1.45;color:' + C('text2') + ';margin:0 0 var(--u3-s5)}',
+    '.u3-onb-acts{display:flex;gap:10px}.u3-onb-acts .u3-btn{min-height:48px;flex:1}',
+    '.u3-onb button:focus-visible{outline:2px solid ' + C('ice') + ';outline-offset:2px}',
+    '@media (prefers-reduced-motion:reduce){.u3-onb-card{animation:none}}'
+  ].join('\n');
+}
+
 window.Ux3 = {
   FLAG_KEY: FLAG_KEY,
   HALL_KEY: HALL_KEY,
@@ -19293,6 +19361,13 @@ window.Ux3 = {
   render: render,
   screenHtml: screenHtml,
   galleryHtml: galleryHtml,
+  ONB_KEY: ONB_KEY,
+  ONB_STEPS: ONB_STEPS,
+  onboardSeen: onboardSeen,
+  onboardMark: onboardMark,
+  onboardWant: onboardWant,
+  onboardHtml: onboardHtml,
+  onboardCss: onboardCss,
   greetingText: greetingText,
   homeBar: homeBar,
   openLane: openLane,
@@ -37775,7 +37850,7 @@ var CompsPane = (function () {
       if (r.signedOut) return 'Signed out. Sign in again.';
       if (r.noSignal) return 'No signal. Check your connection and try again.';
       var e = r.body && typeof r.body.error === 'string' ? r.body.error : '';
-      return e || 'Something went wrong. Try again.';
+      return Signal.plainMessage(e) || 'Something went wrong. Try again.';
     }
 
     // ── what is on screen ──
@@ -38820,7 +38895,7 @@ var CompsPane = (function () {
     // the page already holds (the card on screen, its offer and breakdown, the pile, the batch, the raw tray, the lock lookup) and routes every tap to the SAME page function
     // v2 and the old screens use (takeCard, removePileRow, lkAct, SheetPane.addBatch, SinglesPane.v3 ...). Nothing here prices anything. With the gate off the only thing
     // that runs is ux3Want(): no element is made, no class is set, no function is wrapped. UX v2 yields while v3 is on (ux2Want), its model functions stay in use.
-    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', cat: null, exp: {}, info: false, parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, drag: null, dragged: 0, snaps: null, kb: false, maxH: 0, rs: 0, enter: false, styleEls: [], countRaf: 0, sview: 'visit', q: '', setF: null, yearF: null, slimit: 40, detail: null, searchBack: 'sheet', syncNote: null, syncWorking: false, armedStop: false, armedOut: false, exportNote: '', editNote: null, noticeTimer: 0, searchHooked: false, stopTimer: 0, outTimer: 0 };
+    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', cat: null, exp: {}, info: false, parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, drag: null, dragged: 0, snaps: null, kb: false, maxH: 0, rs: 0, enter: false, styleEls: [], countRaf: 0, sview: 'visit', q: '', setF: null, yearF: null, slimit: 40, detail: null, searchBack: 'sheet', syncNote: null, syncWorking: false, armedStop: false, armedOut: false, exportNote: '', editNote: null, noticeTimer: 0, searchHooked: false, stopTimer: 0, outTimer: 0, onb: null, onbKeyed: false };
     function ux3Hall() { try { return localStorage.getItem(Ux3.HALL_KEY) === '1'; } catch (e) { return false; } }
     function ux3Want() {
       if (!session) return false;
@@ -38850,7 +38925,7 @@ var CompsPane = (function () {
       if (ux3.on || !ux3Want()) return;
       ux3.on = true; ux3.tab = 'scan'; ux3.stop = 'peek'; ux3.cache = {}; ux3.parts = {};
       var host = document.head || document.body;
-      var st = document.createElement('style'); st.id = 'ux3-style'; st.textContent = Ux3.tokensCss() + '\n' + Ux3.hallCss() + '\n' + Ux3.themesCss() + '\n' + Ux3.baseCss(); host.appendChild(st);
+      var st = document.createElement('style'); st.id = 'ux3-style'; st.textContent = Ux3.tokensCss() + '\n' + Ux3.hallCss() + '\n' + Ux3.themesCss() + '\n' + Ux3.baseCss() + '\n' + Ux3.onboardCss(); host.appendChild(st);
       var cs = document.createElement('style'); cs.id = 'ux3-cam'; cs.textContent = Ux3.camCss(); host.appendChild(cs);
       ux3.styleEls = [st, cs];
       ux3.root = document.createElement('div'); ux3.root.id = 'ux3-root'; ux3.root.className = 'u3-root';
@@ -38885,8 +38960,56 @@ var CompsPane = (function () {
       ux3Resize();
       ux3Render();
     }
+    // ── the sourcer's first-run intro (Ux3.onboardHtml): a full-screen card in the root, shown once per login, remembered per uid in localStorage iopOnboarded ──
+    function ux3OnbRaw() { try { return localStorage.getItem(Ux3.ONB_KEY); } catch (e) { return null; } }
+    function ux3OnbMark() { try { localStorage.setItem(Ux3.ONB_KEY, Ux3.onboardMark(ux3OnbRaw(), ux2Uid())); } catch (e) { /* seen for this visit only */ } }
+    function ux3OnbClose() {
+      var el = ux3.onb && ux3.onb.el;
+      ux3.onb = null;
+      try { if (el) (el.parentNode || ux3.root).removeChild(el); } catch (e) { /* gone */ }
+    }
+    function ux3OnbDraw() {
+      var o = ux3.onb;
+      if (!o || !o.el) return;
+      o.el.innerHTML = Ux3.onboardHtml(o.step);
+      try { var pb = o.el.querySelector ? o.el.querySelector('[data-u3-onb-primary]') : null; if (pb && pb.focus) pb.focus(); } catch (e) { /* no focus */ }
+    }
+    function ux3OnbAct(act) {
+      var o = ux3.onb;
+      if (!o) return;
+      if (act === 'next') { o.step = Math.min(Ux3.ONB_STEPS.length - 1, o.step + 1); ux3OnbDraw(); return; }
+      if (act === 'back') { o.step = Math.max(0, o.step - 1); ux3OnbDraw(); return; }
+      if (act === 'skip' || act === 'done') { ux3OnbMark(); ux3OnbClose(); }
+    }
+    function ux3OnbKey(ev) {
+      if (!ux3.onb || !ev) return;
+      if (ev.key === 'Escape' || ev.key === 'Esc') { try { ev.preventDefault(); } catch (e) { /* nothing to stop */ } ux3OnbAct('skip'); return; }
+      if (ev.key === 'Tab') { // keep the focus on the card's own buttons
+        try {
+          var btns = ux3.onb.el.querySelectorAll ? ux3.onb.el.querySelectorAll('button') : [];
+          if (!btns.length) return;
+          var first = btns[0], last = btns[btns.length - 1], cur = document.activeElement;
+          if (ev.shiftKey && (cur === first || !ux3.onb.el.contains || !ux3.onb.el.contains(cur))) { ev.preventDefault(); last.focus(); }
+          else if (!ev.shiftKey && (cur === last || !ux3.onb.el.contains || !ux3.onb.el.contains(cur))) { ev.preventDefault(); first.focus(); }
+        } catch (e) { /* the browser's own order */ }
+      }
+    }
+    /** Shows the intro to a signed-in sourcer who has not seen it (never an owner, never signed out, never in demo mode); drops it when that stops being true. */
+    function ux3OnbSync() {
+      var role = '', search = '';
+      try { role = barRole(); } catch (e) { role = ''; }
+      try { search = typeof location !== 'undefined' && location && typeof location.search === 'string' ? location.search : ''; } catch (e) { search = ''; }
+      var want = !!(ux3.on && ux3.root && session) && Ux3.onboardWant({ role: role, uid: ux2Uid(), signedIn: !!session, search: search, raw: ux3OnbRaw() });
+      if (!want) { if (ux3.onb) ux3OnbClose(); return; }
+      if (ux3.onb) return;
+      var el = document.createElement('div');
+      ux3.onb = { step: 0, el: el };
+      ux3.root.appendChild(el);
+      if (!ux3.onbKeyed) { ux3.onbKeyed = true; try { document.addEventListener('keydown', ux3OnbKey); } catch (e) { /* no keyboard events */ } }
+      ux3OnbDraw();
+    }
     function ux3Unmount() {
-      ux3.on = false;
+      ux3.on = false; ux3.onb = null;
       ux3SyncBack();
       try { SheetPane.v3('listen', null); } catch (e) { /* gone */ }
       ux3.searchHooked = false; try { SearchPane.v3('listen', null); } catch (e) { /* gone */ }
@@ -38900,7 +39023,7 @@ var CompsPane = (function () {
       var want = ux3Want();
       if (want && !ux3.on) ux3Mount();
       else if (!want && ux3.on) { ux3Unmount(); return; }
-      if (ux3.on) { try { ux3Render(); } catch (e) { try { console.warn('ux3 render failed', e); } catch (e2) { /* quiet */ } } try { ux3ProvWatch(); } catch (e3) { /* the next change sends */ } }
+      if (ux3.on) { try { ux3OnbSync(); } catch (e0) { /* the intro just stays away */ } try { ux3Render(); } catch (e) { try { console.warn('ux3 render failed', e); } catch (e2) { /* quiet */ } } try { ux3ProvWatch(); } catch (e3) { /* the next change sends */ } }
     }
     try { if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ux3Mount); else setTimeout(ux3Mount, 0); } } catch (e) { /* no document */ }
     /** The scanner reads from #sc-sg-cam (pinned to the camera area by v3's stylesheet): ask it to place its scan zone again, once per frame. */
@@ -39814,6 +39937,8 @@ var CompsPane = (function () {
     }
     function ux3Click(ev) {
       if (ux3.dragged && Date.now() - ux3.dragged < 450) return; // the click that ends a drag is never a tap (ux3ClickGuard stops it first)
+      var onbEl = ux3Closest(ev, '[data-u3-onb]'); // the sourcer's first-run intro: Next / Back / Skip / Done
+      if (onbEl) { ux3OnbAct(String(onbEl.getAttribute('data-u3-onb'))); return; }
       if (ux3Closest(ev, '.u3-grab')) { ux3Cycle(); return; } // a plain tap on the handle: the next stop up, from the top back to the peek
       var tb = ux3Closest(ev, '[data-u3-tab]');
       if (tb) { ux3SetTab(tb.getAttribute('data-u3-tab')); return; }
