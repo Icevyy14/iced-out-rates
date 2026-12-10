@@ -10,6 +10,7 @@
 <meta name="ledger-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/slab-ledger">
 <meta name="triumph-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/triumph-sourcer">
 <meta name="sourcer-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/sourcer-accounts">
+<meta name="sheet-provision-api" content="">
 <meta name="supabase-url" content="https://ppfhgrurquvlyabtymbq.supabase.co">
 <meta name="supabase-anon-key" content="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBwZmhncnVycXV2bHlhYnR5bWJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU1MjYyNjcsImV4cCI6MjA5MTEwMjI2N30.ZcEPKRHI3kb3aA6iXmf1Mo42Dyqj9fx1I9ZMT2xk0fg">
 <title>Iced Out Penguin Pricing</title>
@@ -18035,6 +18036,7 @@ function baseCss() {
     // group 3: Sheet, Search, Card detail, Settings, system strips
     '.u3-main .u3-offline{margin-bottom:6px}.u3-notice{height:auto;min-height:28px;padding:6px 10px;line-height:1.25;align-items:flex-start}.u3-notice span{flex:1;min-width:0}.u3-notice[data-tone=neg]{background:' + C('neg-bg') + ';color:' + C('neg') + '}.u3-notice[data-tone=ice]{background:' + C('ice-bg') + ';color:' + C('ice') + '}',
     '.u3-srow{width:100%;text-align:left;color:inherit}.u3-srow .u3-val{max-width:48vw}.u3-sline{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:' + C('text2') + '}.u3-sline b{color:' + C('text') + ';font-weight:700}',
+    'a.u3-btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}',
     '.u3-fl{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:' + C('text2') + '}.u3-fl .u3-in{flex:none;width:100%;border-radius:var(--u3-r-md)}.u3-fields{display:flex;flex-direction:column;gap:10px}.u3-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.u3-grid2 .u3-btn{width:100%}',
     '.u3-sync{display:flex;flex-direction:column;gap:10px}.u3-sync .u3-note[data-bad],.u3-note[data-bad]{color:' + C('neg') + '}.u3-sync .u3-acts .u3-btn{min-width:0;padding:0 10px}.u3-syncline{min-height:44px;width:100%;text-align:left}.u3-syncline[data-sync=bad]{border-color:' + C('neg-line') + '}',
     '.u3-fchip{flex:none;min-height:44px;padding:0 14px;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:1px solid ' + C('line') + ';color:' + C('text2') + ';font-size:13px;font-weight:700;white-space:nowrap}.u3-fchip[aria-pressed=true]{background:' + C('text') + ';border-color:' + C('text') + ';color:' + C('bg') + '}',
@@ -18866,6 +18868,63 @@ function exportCard(m) {
     (m.exportNote ? '<p class="u3-note" role="status" data-u3="exportnote">' + esc(m.exportNote) + '</p>' : ''), { id: 'export' });
 }
 
+// ── The sourcer's easy Google Sheet (sheet-provision): type a Gmail once, tap Create, done. Pure pieces; the page's UX3 block does the talking to the function. ──
+//   p = { phase: 'ask' | 'ready' | 'change', working, url, email, note: { text, bad } | null, sync: { state: 'idle' | 'wait' | 'busy' | 'good' | 'paused', lastAt, now } | null }
+var EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']{2,}$/;
+/** The email typed in the box, trimmed and lower-cased, or '' when it does not look like an address. */
+function cleanEmail(s) { var t = String(s === null || s === undefined ? '' : s).trim().toLowerCase(); return t.length <= 254 && EMAIL_RE.test(t) ? t : ''; }
+/** 'Synced just now' / 'Synced 3 min ago' / 'Synced 2 hr ago' from the last good sync time and now (ms). '' when there was none yet. */
+function syncAgoText(lastAt, now) {
+  if (!isNum(lastAt) || !isNum(now) || lastAt <= 0) return '';
+  var min = Math.floor(Math.max(0, now - lastAt) / 60000);
+  if (min < 1) return 'Synced just now';
+  if (min < 60) return 'Synced ' + min + ' min ago';
+  var hr = Math.floor(min / 60);
+  if (hr < 48) return 'Synced ' + hr + ' hr ago';
+  return 'Synced ' + Math.floor(hr / 24) + ' days ago';
+}
+/** The Sheet's cards as the rows the sheet-provision function takes: { cert, grader, card, grade, market, payout, pct, status, added }. Money in dollars (a number) or null; pct one decimal or null. */
+function provisionRows(cards, titles) {
+  return arr(cards).filter(function (c) { return c && c.cert !== undefined && c.cert !== null && String(c.cert) !== ''; }).map(function (c) {
+    var cert = String(c.cert), nm = titles && titles[cert] ? String(titles[cert]) : '';
+    var paid = isNum(c.costCents) ? c.costCents : null, mv = isNum(c.mvCents) && c.mvCents > 0 ? c.mvCents : null;
+    return {
+      cert: cert, grader: c.grader ? String(c.grader).toUpperCase() : '', card: nm, grade: c.grade ? String(c.grade) : '',
+      market: mv === null ? null : mv / 100, payout: paid === null ? null : paid / 100,
+      pct: paid !== null && mv !== null ? Math.round(paid / mv * 1000) / 10 : null,
+      status: c.lot ? 'Locked' : 'Added', added: isNum(c.at) && c.at > 0 ? new Date(c.at).toISOString() : ''
+    };
+  });
+}
+/** A fingerprint of the rows, so the page only sends when the Sheet really changed. */
+function provisionKey(rows) { return JSON.stringify(arr(rows)); }
+function gmailForm(kind, work, label, cancel) {
+  return '<form class="u3-fields" data-u3-sform="' + kind + '" aria-label="' + esc(label) + '">' + fieldHtml('Your Gmail address', 'gmail', { type: 'email', mode: 'email', auto: 'email', ph: 'you@gmail.com' }) +
+    '<div class="u3-acts"><button type="submit" class="u3-btn" data-kind="primary" data-grow="1"' + (work ? ' disabled' : '') + '>' + esc(work ? (kind === 'gmail' ? 'Creating your sheet...' : 'Saving...') : (kind === 'gmail' ? 'Create my sheet' : 'Save email')) + '</button>' +
+    (cancel ? button('Cancel', 'prov-cancel', { kind: 'ghost', sm: true }) : '') + '</div></form>';
+}
+function provisionCard(p) {
+  if (!p) return '';
+  var work = !!p.working, h = '<h2>' + icon('cloud', 16) + 'Your Google Sheet</h2>';
+  var ready = p.phase === 'ready' || p.phase === 'change';
+  if (!ready) {
+    h += '<p class="u3-note">Type your Gmail once and tap. We make the sheet and share it with you. It fills in by itself after that.</p>' + gmailForm('gmail', work, 'Create your Google Sheet', false);
+  } else {
+    h += '<div class="u3-statrow">' + pill('Your sheet is ready', 'pos', 'check') + '</div>';
+    var url = /^https:\/\//.test(String(p.url || '')) ? String(p.url) : '';
+    if (url) h += '<div class="u3-acts"><a class="u3-btn" data-kind="primary" data-grow="1" data-u3="prov-open" href="' + esc(url) + '" target="_blank" rel="noopener">' + icon('share', 20) + 'Open Google Sheet</a></div>';
+    if (p.phase === 'change') h += gmailForm('gmailchange', work, 'Change the email your sheet is shared with', true);
+    else h += '<p class="u3-note" data-u3="prov-email">Shared with ' + esc(p.email || 'your Gmail') + ' &middot; <button type="button" class="u3-link" data-u3-act="prov-change">Change email</button></p>';
+    var sy = p.sync || null;
+    if (sy) {
+      var words = sy.state === 'paused' ? 'Sheet sync paused, will retry' : sy.state === 'busy' ? 'Syncing...' : sy.state === 'wait' ? 'Waiting to sync' : syncAgoText(sy.lastAt, sy.now);
+      if (words) h += '<p class="u3-note" role="status" data-u3="prov-sync"' + (sy.state === 'paused' ? ' data-bad="1"' : '') + '>' + esc(words) + '</p>';
+    }
+  }
+  if (p.note && p.note.text) h += '<p class="u3-note" role="status" data-u3="prov-note"' + (p.note.bad ? ' data-bad="1"' : '') + '>' + esc(p.note.text) + '</p>';
+  return '<section class="u3-card u3-prov" data-u3="prov" data-prov="' + esc(p.phase || 'ask') + '">' + h + '</section>';
+}
+
 RENDER.sheet = function (m) {
   m = m || {};
   var hidden = !!m.hidden;
@@ -18879,6 +18938,7 @@ RENDER.sheet = function (m) {
   var open = m.view === 'coll'; // the sync card is open (the strip below the total opens and closes it)
   var v = visit;
   var cards = arr(v.cards);
+  if (m.prov) h += provisionCard(m.prov); // a sourcer's easy Google Sheet (an owner has the Apps Script card instead)
   if (arr(m.lists).length > 1) h += '<div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + m.lists.map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') + '</div>';
   if (!cards.length) {
     h += card(empty('Nothing on this sheet yet', 'Scan a slab, then tap Add to Sheet and it shows up here with your offer.', '', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan' } }), { id: 'empty' });
@@ -19233,6 +19293,11 @@ window.Ux3 = {
   strips: strips,
   noticeStrip: noticeStrip,
   syncCard: syncCard,
+  provisionCard: provisionCard,
+  provisionRows: provisionRows,
+  provisionKey: provisionKey,
+  syncAgoText: syncAgoText,
+  cleanEmail: cleanEmail,
   sheetBlock: sheetBlock,
   sheetRow: sheetRow,
   salesInRange: salesInRange,
@@ -38681,7 +38746,7 @@ var CompsPane = (function () {
       var want = ux3Want();
       if (want && !ux3.on) ux3Mount();
       else if (!want && ux3.on) { ux3Unmount(); return; }
-      if (ux3.on) { try { ux3Render(); } catch (e) { try { console.warn('ux3 render failed', e); } catch (e2) { /* quiet */ } } }
+      if (ux3.on) { try { ux3Render(); } catch (e) { try { console.warn('ux3 render failed', e); } catch (e2) { /* quiet */ } } try { ux3ProvWatch(); } catch (e3) { /* the next change sends */ } }
     }
     try { if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ux3Mount); else setTimeout(ux3Mount, 0); } } catch (e) { /* no document */ }
     /** The scanner reads from #sc-sg-cam (pinned to the camera area by v3's stylesheet): ask it to place its scan zone again, once per frame. */
@@ -39075,6 +39140,115 @@ var CompsPane = (function () {
       if (t.bothMarketCents > 0) t.pct = Math.round(cards.filter(function (c) { return typeof c.costCents === 'number' && typeof c.mvCents === 'number'; }).reduce(function (s, c) { return s + c.costCents; }, 0) / t.bothMarketCents * 1000) / 10;
       return Object.assign({}, list, { cards: cards, totals: t });
     }
+    // ── the sourcer's easy Google Sheet (the sheet-provision function). Sourcer logins with the Sheet flag only, never an owner, and only when the page's
+    // sheet-provision-api address is set and the function's /status says it is on. The pure view and the row mapping are Ux3.provisionCard / Ux3.provisionRows. ──
+    var ux3p = { uid: '', loaded: false, loading: false, tried: 0, enabled: false, hasSheet: false, url: '', email: '', change: false, working: false, note: null, state: 'idle', lastAt: 0, sentKey: '', schedKey: '', timer: 0, inflight: false };
+    var UX3_SEQ_KEY = 'iopSheetSeq', UX3_LAST_KEY = 'iopSheetLast', UX3_SYNC_MS = 20000;
+    var ux3Seq = 0;
+    function ux3ProvBase() { var u = ''; try { u = metaContent('sheet-provision-api'); } catch (e) { u = ''; } return u ? String(u).replace(/\/+$/, '') : ''; }
+    /** Is this login one the easy sheet is for: a sourcer with the Sheet flag (acctSheet), not an owner, with the function's address set. */
+    function ux3ProvAvail() {
+      var v = null;
+      try { v = viewer(); } catch (e) { return false; }
+      if (!v || !v.id || !ux3ProvBase() || !session || !session.access_token) return false;
+      if (v.id !== ux3p.uid) {
+        if (ux3p.timer) { try { clearTimeout(ux3p.timer); } catch (e2) { /* gone */ } }
+        ux3p = { uid: v.id, loaded: false, loading: false, tried: 0, enabled: false, hasSheet: false, url: '', email: '', change: false, working: false, note: null, state: 'idle', lastAt: 0, sentKey: '', schedKey: '', timer: 0, inflight: false };
+      }
+      try { return !!acctSheet() && !(v.role === 'owner'); } catch (e) { return false; }
+    }
+    function ux3ProvCall(path, method, body) {
+      var opts = { method: method, headers: { authorization: 'Bearer ' + (session && session.access_token ? session.access_token : '') } };
+      if (body) opts.body = JSON.stringify(body);
+      return authFetch(ux3ProvBase() + path, opts).then(function (r) { return r.json().catch(function () { return null; }); });
+    }
+    function ux3ProvStart() {
+      if (ux3p.loaded || ux3p.loading) return;
+      var now = Date.now();
+      if (ux3p.tried && now - ux3p.tried < 60000) return; // a failed look is tried again no sooner than a minute later
+      ux3p.loading = true; ux3p.tried = now;
+      var uid = ux3p.uid;
+      ux3ProvCall('/status', 'GET').then(function (r) {
+        if (uid !== ux3p.uid) return;
+        ux3p.loading = false;
+        if (r && typeof r === 'object') {
+          ux3p.loaded = true; ux3p.enabled = r.enabled === true; ux3p.hasSheet = ux3p.enabled && r.hasSheet === true;
+          ux3p.url = ux3p.hasSheet && r.url ? String(r.url) : ''; ux3p.email = ux3p.hasSheet && r.email ? String(r.email) : '';
+          try { var last = Number(localStorage.getItem(UX3_LAST_KEY)); if (last > 0) ux3p.lastAt = last; } catch (e) { /* none */ }
+        }
+        try { ux3Touch(); } catch (e) { /* the next render shows it */ }
+      }, function () { if (uid === ux3p.uid) ux3p.loading = false; });
+    }
+    function ux3ProvModel(raw) {
+      if (!raw || raw.owner || !ux3ProvAvail()) return null;
+      ux3ProvStart();
+      if (!ux3p.enabled) return null;
+      return { phase: ux3p.hasSheet ? (ux3p.change ? 'change' : 'ready') : 'ask', working: ux3p.working, url: ux3p.url, email: ux3p.email, note: ux3p.note,
+        sync: ux3p.hasSheet ? { state: ux3p.state, lastAt: ux3p.lastAt, now: Date.now() } : null };
+    }
+    function ux3ProvRows() {
+      var raw = null;
+      try { raw = SheetPane.v3(); } catch (e) { raw = null; }
+      if (!raw || raw.owner || !raw.coll) return null;
+      return Ux3.provisionRows(raw.coll.cards, ux3Titles());
+    }
+    function ux3ProvNextSeq() {
+      var n = 0;
+      try { n = Number(localStorage.getItem(UX3_SEQ_KEY)) || 0; } catch (e) { n = 0; }
+      n = Math.max(n, ux3Seq) + 1; ux3Seq = n;
+      try { localStorage.setItem(UX3_SEQ_KEY, String(n)); } catch (e) { /* the counter stays in memory */ }
+      return n;
+    }
+    /** After every change of the Sheet (and online / offline): when the rows differ from what was last sent, send them about 20 seconds after the last change. */
+    function ux3ProvWatch() {
+      if (!ux3p.uid && !ux3ProvAvail()) return;
+      if (!ux3ProvAvail() || !ux3p.hasSheet) return;
+      var rows = ux3ProvRows();
+      if (!rows) return;
+      var key = Ux3.provisionKey(rows);
+      if (key === ux3p.sentKey || (ux3p.sentKey === '' && !rows.length)) { if (ux3p.timer && key === ux3p.sentKey) { try { clearTimeout(ux3p.timer); } catch (e) { /* gone */ } ux3p.timer = 0; ux3p.schedKey = ''; } return; }
+      if (ux3p.timer && key === ux3p.schedKey) return; // already waiting to send exactly this
+      if (ux3p.timer) { try { clearTimeout(ux3p.timer); } catch (e) { /* gone */ } }
+      ux3p.schedKey = key;
+      if (ux3p.state !== 'paused') ux3p.state = 'wait';
+      ux3p.timer = setTimeout(function () { ux3p.timer = 0; ux3ProvFlush(); }, UX3_SYNC_MS);
+    }
+    function ux3ProvFlush() {
+      if (!ux3p.hasSheet || ux3p.inflight) return;
+      if (ux3Offline()) { ux3p.state = 'wait'; return; } // never while offline: the online event brings it back through ux3ProvWatch
+      var rows = ux3ProvRows();
+      if (!rows) return;
+      var key = Ux3.provisionKey(rows), uid = ux3p.uid;
+      ux3p.inflight = true; ux3p.state = 'busy'; ux3p.schedKey = '';
+      try { ux3Render(); } catch (e) { /* quiet */ }
+      ux3ProvCall('/sync', 'POST', { rows: rows, seq: ux3ProvNextSeq() }).then(function (r) {
+        if (uid !== ux3p.uid) return;
+        ux3p.inflight = false;
+        if (r && r.ok === true) {
+          ux3p.sentKey = key; ux3p.state = 'good'; ux3p.lastAt = Date.now();
+          try { localStorage.setItem(UX3_LAST_KEY, String(ux3p.lastAt)); } catch (e) { /* kept in memory */ }
+        } else ux3p.state = 'paused';
+        try { ux3Render(); } catch (e) { /* quiet */ }
+      }, function () { if (uid !== ux3p.uid) return; ux3p.inflight = false; ux3p.state = 'paused'; try { ux3Render(); } catch (e) { /* quiet */ } });
+    }
+    /** The Gmail form: 'gmail' creates the sheet, 'gmailchange' changes who it is shared with. */
+    function ux3ProvSubmit(kind, typed) {
+      if (ux3p.working || !ux3ProvAvail()) return;
+      var email = Ux3.cleanEmail(typed);
+      if (!email) { ux3p.note = { text: 'That does not look like an email address. Check it and try again.', bad: true }; ux3Render(); return; }
+      if (ux3Offline()) { ux3p.note = { text: 'You are offline. Try again when you have signal.', bad: true }; ux3Render(); return; }
+      var creating = kind === 'gmail', uid = ux3p.uid;
+      ux3p.working = true; ux3p.note = null; ux3Render();
+      ux3ProvCall(creating ? '/create' : '/email', 'POST', { email: email }).then(function (r) {
+        if (uid !== ux3p.uid) return;
+        ux3p.working = false;
+        if (r && r.ok === true && r.url) {
+          ux3p.hasSheet = true; ux3p.url = String(r.url); ux3p.email = r.email ? String(r.email) : email; ux3p.change = false; ux3p.note = null;
+          if (creating) { ux3p.sentKey = ''; try { ux3p.state = 'wait'; var rows = ux3ProvRows(); if (rows && rows.length) ux3ProvFlush(); } catch (e) { /* the next change sends */ } }
+        } else ux3p.note = { text: r && r.error ? String(r.error) : 'Could not do that. Try again.', bad: true };
+        ux3Render();
+      }, function () { if (uid !== ux3p.uid) return; ux3p.working = false; ux3p.note = { text: 'Could not reach the server. Check your connection.', bad: true }; ux3Render(); });
+    }
     function ux3SheetModel() {
       var raw = null;
       try { raw = SheetPane.v3(); } catch (e) { raw = null; }
@@ -39082,6 +39256,7 @@ var CompsPane = (function () {
       if (!raw) return m;
       m.visit = raw.open; m.coll = raw.coll; m.lists = raw.sheets; m.sync = raw.owner ? raw.sync : null; m.canExport = raw.canExport; m.costed = raw.costed;
       m.titles = ux3Titles();
+      m.prov = ux3ProvModel(raw);
       try { ux3FillRows((raw.open && raw.open.cards) || [], m.titles); m.visit = ux3WithFacts(raw.open, m.titles); } catch (e) { /* the plain rows stand */ }
       // cert -> the photo a lookup gave. The pile's own lookups carry it (pileMeta) and are copied into the lock photo map, which the phone keeps, so a Sheet row shows its card now and after a restart
       try { pile.list().forEach(function (c) { var mt = pileMeta[pileMetaKey(c.grader, c.certKey)]; var u = mt && mt.facts ? CardView.photoSrc(mt.facts.imageUrl) : ''; if (u) lkPhotoNote({ cert: c.cert != null ? c.cert : c.certKey, imageUrl: u }); }); } catch (e) { /* the map below is what there is */ }
@@ -39427,6 +39602,8 @@ var CompsPane = (function () {
         Promise.resolve(p).then(function (r) { ux3.exportNote = r && r.words ? r.words : 'Could not export'; ux3Render(); }, function () { ux3.exportNote = 'Could not export'; ux3Render(); });
         return true;
       }
+      if (act === 'prov-change') { ux3p.change = true; ux3p.note = null; ux3Render(); return true; }
+      if (act === 'prov-cancel') { ux3p.change = false; ux3p.note = null; ux3Render(); return true; }
       if (act === 'sync-create') { ux3SyncRun('create', null, null, 'Creating your Google Sheet...'); return true; }
       if (act === 'sync-now') { ux3SyncRun('now', null, null, 'Syncing...'); return true; }
       if (act === 'sync-resend') { ux3SyncRun('resend', null, null, 'Sending every card again...'); return true; }
@@ -39552,6 +39729,7 @@ var CompsPane = (function () {
         ux3SyncRun('connect', url, key, 'Connecting...');
         return;
       }
+      if (kind === 'gmail' || kind === 'gmailchange') { ux3ProvSubmit(kind, f('gmail')); return; }
       if (kind === 'link') { ux3SyncRun('link', f('synclink'), null, 'Linking...'); return; }
       if (kind === 'cost') {
         var ck = form.getAttribute('data-key'), cp = null;
