@@ -39511,7 +39511,9 @@ var CompsPane = (function () {
       ux3.dragged = Date.now();
       try { if (ev.cancelable) ev.preventDefault(); } catch (e) { /* passive */ }
       var list = ux3SnapList(), lo = list.length ? list[0].vis : 30, hi = list.length ? list[list.length - 1].vis : 300;
-      var vis = Math.max(lo, Math.min(hi, d.vis0 - dy));
+      var raw = d.vis0 - dy, vis = Math.max(lo, Math.min(hi, raw));
+      if (raw > hi) vis = hi + Math.min(36, (raw - hi) * 0.25); // rubber band: a drag past the top or the bottom stretches a little, then comes back
+      else if (raw < lo) vis = lo - Math.min(36, (lo - raw) * 0.25);
       d.vis = vis;
       d.s.push({ y: ev.clientY, t: Date.now() });
       if (d.s.length > 6) d.s.shift();
@@ -39538,8 +39540,17 @@ var CompsPane = (function () {
       for (var i = s.length - 1; i >= 0; i--) { if (z.t - s[i].t >= 100 || i === 0) { a = s[i]; break; } }
       if (z.t > a.t && Date.now() - z.t < 80) v = -(z.y - a.y) / (z.t - a.t); // px per ms, up is positive; a finger that rested before it lifted flings nothing
       var proj = d.vis + Math.max(-260, Math.min(260, v * 120));
-      var list = ux3SnapList(), best = null;
-      list.forEach(function (c) { if (best === null || Math.abs(c.vis - proj) < Math.abs(best.vis - proj)) best = c; });
+      var list = ux3SnapList(), best = null, bi = -1, si = -1;
+      list.forEach(function (c, i) { if (best === null || Math.abs(c.vis - proj) < Math.abs(best.vis - proj)) { best = c; bi = i; } });
+      // ONE drag moves a whole stop (Josh 12/10: it took four drags): from the stop the sheet started at, a drag of 24 px or a flick of 0.3 px/ms goes to the NEXT stop that way
+      // (further if the finger carried it further); a fast fling (1.2 px/ms) goes straight to the top or the bottom; a smaller move settles on the nearest stop
+      list.forEach(function (c, i) { if (si < 0 || Math.abs(c.vis - d.vis0) < Math.abs(list[si].vis - d.vis0)) si = i; });
+      var moved = d.vis - d.vis0, dir = Math.abs(v) >= 0.3 ? (v > 0 ? 1 : -1) : (Math.abs(moved) >= 24 ? (moved > 0 ? 1 : -1) : 0);
+      if (list.length && dir) {
+        if (Math.abs(v) >= 1.2) bi = dir > 0 ? list.length - 1 : 0;
+        else bi = dir > 0 ? Math.max(bi, Math.min(list.length - 1, si + 1)) : Math.min(bi, Math.max(0, si - 1));
+        best = list[bi];
+      }
       try { if (box && box.style) { box.style.transition = ''; box.style.transform = ''; } } catch (e) { /* gone */ }
       ux3SetStop(best ? best.name : ux3.stop);
     }
