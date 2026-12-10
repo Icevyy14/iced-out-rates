@@ -6729,6 +6729,7 @@ const NEW_CERT_FROM = 70_000_000; // PSA cert# >= this is a "new" cert
 //   unknownLanguage a slab whose language could not be read is rejected, never guessed as English
 //   resaleCheck     (comp.js) Trader would not pay at least our price: our quote drops to Trader's payout minus our margin, or the
 //                   slab is rejected when Trader's number is only a guess
+// (Reject on doubt, 2026-12-10, rides on unknownLanguage: with that switch on, an unreadable title, a missing game or league, or a Pokemon title on another sport is rejected too.)
 const BUY_SIDE_KEYS = ['lowestOverlap', 'lowerValue', 'thinSales', 'unknownLanguage', 'resaleCheck'];
 function buySideOf(settings) {
   const block = settings && typeof settings === 'object' ? settings.buySide : null;
@@ -6856,6 +6857,10 @@ const REJECT_WHY_NO_VALUE = 'no value found for this slab';
 const REJECT_WHY_CONFIDENCE = 'Triumph gave no confidence for this slab';
 /** A card that is not an official Pokemon TCG issue (Topsun, Carddass and the like): never bought. The seller reads this one in the same sentence as the others. */
 const REJECT_WHY_UNOFFICIAL = 'Not an official Pokemon TCG card';
+// Josh, 2026-12-10: "rather REJECT than accept anything we cannot take". The oddball Pokemon families (Topps, Meiji, McDonald's, vending and glossy issues, Constructed / Standard Deck cards,
+// odd Japanese promos) and a card whose identity cannot be told from its title are Not buying, never a price.
+const REJECT_WHY_FAMILY = 'Not a Pokemon card family we buy';
+const REJECT_WHY_IDENTITY = 'We could not tell what card this is from its title';
 
 /**
  * A saved basis key as one of today's keys, or null when it isn't one. The bot used to offer a
@@ -7056,8 +7061,8 @@ function isSpecial(slab, settings) {
  */
 /**
  * Unofficial Pokemon issues, by the brand named in the title (Josh, 2026-12-05: Topsun Blue Backs were being bought): Topsun / Top Sun, Carddass, Amada,
- * Calbee, Bandai. Whole words only. NOT rejected on purpose: Meiji promos (official TCG-era promos), McDonald's, Japanese promos, and Topps, whose
- * US Pokemon cards were licensed (the word is Topps, never Topsun). Only a card whose title says Pokemon.
+ * Calbee, Bandai. Whole words only. Only a card whose title says Pokemon. (Meiji, McDonald's, Japanese promos and Topps are NOT in this list: since 2026-12-10 they are
+ * rejected by oddPokemonFamily below, with their own reason.)
  */
 const UNOFFICIAL_BRANDS = ['topsun', 'top sun', 'carddass', 'card dass', 'amada', 'calbee', 'bandai'];
 function isUnofficialPokemon(slab) {
@@ -7072,6 +7077,50 @@ function isUnofficialPokemon(slab) {
     const yr = /^([0-9]{4}) /.exec(t);
     return !!yr && Number(yr[1]) <= 1999 && (w.includes(' blue back ') || w.includes(' green back '));
   });
+}
+/**
+ * The oddball Pokemon families Josh does not want (2026-12-10), by what the Triumph or Card Ladder title says. Only a Pokemon card: the title says Pokemon, or the slab's sport is pokemon.
+ * Sports cards are never touched (Topps Chrome baseball stays buyable). -> a short family name for the log, or null.
+ *   topps        any Topps Pokemon card (the old Topps / Topsun-era issues, Topps Pokemon movie and TV cards)
+ *   meiji        Meiji promos          mcdonalds     McDonald's promos          vending / glossy     vending-machine and glossy issues
+ *   deck         Constructed Standard Deck, Standard Deck and Constructed Deck cards (e.g. "2010 Pokemon Japanese Tyranitar Constructed Standard Deck 008 Houndoom 1st Edition")
+ *   japanese promo   a Japanese card whose title says promo, unless it carries a modern promo code or one of the named classics in ODD_PROMO_CODES below
+ * Mainstream Japanese set cards are not in any of these and still buy normally.
+ */
+// Japanese promos that stay buyable: a modern promo code (SV-P, SM-P, S-P, XY-P, M-P, BW-P, "S Promo"...) and the named classics Josh already buys (Game Boy, Southern Islands, Neo promos, 25th Anniversary, Premium File, Pokemon Center, Trainers Vol).
+const ODD_PROMO_CODES = [' sv p ', ' sm p ', ' s p ', ' xy p ', ' m p ', ' bw p ', ' black star promo', ' sv promo', ' sm promo', ' s promo ', ' xy promo', ' bw promo', ' m promo ',
+  ' game boy ', ' southern island', ' neo promo', ' 25th anniversary', ' premium file', ' pokemon center', ' trainers vol'];
+function oddPokemonFamily(slab) {
+  if (!slab) return null;
+  const names = [slab.title].concat(Array.isArray(slab.titles) ? slab.titles : []);
+  for (const n of names) {
+    const t = plainWords(n);
+    if (!t) continue;
+    const w = ' ' + t + ' ';
+    if (!(w.includes(' pokemon ') || slab.sport === 'pokemon')) continue;
+    if (w.includes(' topps ')) return 'topps';
+    if (w.includes(' meiji ')) return 'meiji';
+    if (w.includes(' mcdonald') || w.includes(' mc donald')) return 'mcdonalds';
+    if (w.includes(' vending ') || w.includes(' glossy ')) return 'vending or glossy';
+    if (w.includes(' constructed standard deck ') || w.includes(' standard deck ') || w.includes(' constructed deck ')) return 'constructed or standard deck';
+    const japanese = w.includes(' japanese ') || w.includes(' jp ') || /^japan/i.test(String(slab.language || ''));
+    if (japanese && w.includes(' promo') && !ODD_PROMO_CODES.some(c => w.includes(c))) return 'japanese promo';
+  }
+  return null;
+}
+/**
+ * Reject on doubt (2026-12-10): a title that says nothing, no sport (the game or league) at all, or a title that says Pokemon on a slab whose sport is something else (mixed) cannot be priced:
+ * Not buying with a plain reason. (An unreadable language and a missing value have their own rejections already.) -> the reason, or null.
+ */
+function identityDoubt(slab, opts = {}) {
+  if (!slab) return null;
+  const titles = [slab.title].concat(Array.isArray(slab.titles) ? slab.titles : []).map(x => plainWords(x)).filter(Boolean);
+  if (!titles.length) return opts.strict ? REJECT_WHY_IDENTITY : null;
+  const sport = slab.sport == null ? '' : String(slab.sport).trim().toLowerCase();
+  if (!sport) return opts.strict ? REJECT_WHY_IDENTITY : null; // a slab with NO sport still fits a "*" row (rules.test.js); the Discord comp (comp.js) asks for the sport on every cert
+  const saysPokemon = titles.some(t => (' ' + t + ' ').includes(' pokemon '));
+  if (opts.strict && saysPokemon && sport !== 'pokemon' && sport !== 'other') return REJECT_WHY_IDENTITY;
+  return null;
 }
 function isLegendaryTitle(title, year, settings, lenient) {
   const t = plainWords(String(title ?? ''));
@@ -7272,10 +7321,10 @@ function onLowestSale(hit, slab) {
  * rejected, REJECT_WHY_SALES. Everything else priceSlab checks (range, grade, language...) still applies. `avgStandIn` on a price
  * carries the one plain-English note staff read.
  */
-function priceWithoutAverage(slab, settings) {
+function priceWithoutAverage(slab, settings, opts = {}) {
   const lowest = lowestSaleOf(slab);
   if (lowest == null) return { rejected: true, buySide: true, dataGap: true, why: REJECT_WHY_SALES };
-  const out = priceSlab({ ...slab, avg3Cents: lowest, avg3Thin: false, avg3TrendDown: false }, settings, { basis: 'lowest' });
+  const out = priceSlab({ ...slab, avg3Cents: lowest, avg3Thin: false, avg3TrendDown: false }, settings, { basis: 'lowest', strictIdentity: !!(opts && opts.strictIdentity) });
   if (typeof out.payoutCents !== 'number') return out;
   return { ...out, avgStandIn: { lowestCents: lowest, note: `No sale average; priced on the lowest known sale ${money.fmt(lowest)}` } };
 }
@@ -7310,6 +7359,8 @@ function priceSlab(slab, settings, opts = {}) {
   // already left out of it upstream). The flag stays on the slab for the code outside this file that still reads it.
   if (slab && slab.avg3TrendDown === true) slab = { ...slab, avg3TrendDown: false };
   if (isUnofficialPokemon(slab)) return { rejected: true, buySide: true, why: REJECT_WHY_UNOFFICIAL };
+  if (oddPokemonFamily(slab)) return { rejected: true, buySide: true, why: REJECT_WHY_FAMILY };
+  { const doubt = identityDoubt(slab, { strict: !!(opts && opts.strictIdentity) && buySideOf(settings).unknownLanguage }); if (doubt) return { rejected: true, buySide: true, dataGap: true, why: doubt }; }
   const override = normalizeBasis(opts && opts.basis);
   const buy = buySideOf(settings);
   let sawAnyValue = false;
@@ -12990,7 +13041,7 @@ function priceOnSheet(card, sheet, rule, ctx, f, lower) {
   if ((f.avgPending || avgOff) && ctx.priceCore.clvCapInPlay(hint, sheet, basis)) return Object.assign({ awaitingAverage: true, rule: rule, clvCapHold: true }, offFlag(f));
   if (couldNeedAvg && (f.avgPending || avgOff)) return Object.assign({ awaitingAverage: true, rule: rule }, offFlag(f));
   var slab = slabOf(card, f);
-  var opts = lower ? { basis: basis } : {};
+  var opts = lower ? { basis: basis, strictIdentity: true } : { strictIdentity: true }; // reject on doubt: no sport, or a Pokemon title on another sport, is Not buying
   var priced = ctx.priceCore.priceSlab(slab, sheet, opts);
   // Card Ladder ANSWERED and gave no sale average, and a band that prices on that average could take this card: the value
   // alone is not what the rule pays on, so it is priced on the LOWEST known sale standing in for the average (rules.js
@@ -16542,7 +16593,78 @@ function lockNeeds(item, bands) {
     stateText: state === 'locked' ? 'Locked' : state === 'queued' ? 'Queued for 3 AM' : state === 'lockable' ? 'Lockable' : 'Not lockable', confText: confText, reason: reason };
 }
 
+// ── where a scanned card sits in the loaded allocation, and how old that allocation is ──────────────────────────────────
+
+/**
+ * The range of the loaded Allocation answer a card falls in: its category (nfl -> football, one_piece -> onepiece ...) and its market value inside [min, max]
+ * (compared in cents). null when the card has no category or value, or the answer has no such range. Returns { range, group, category, state, full, nearly,
+ * overflowPct, left, min, max } where state is 'full' | 'nearly' | 'room' from the function's own `full` / `fill` (an unlimited range is never full).
+ * Nothing is worked out: the percent is the function's `overflowPct`, the state is the function's `fill`.
+ */
+function rangeOfItem(item, allocation) {
+  if (!item || !allocation || !Array.isArray(allocation.categories) || !hasNum(item.marketValue)) return null;
+  var cat = catKey(item.category);
+  if (!cat) return null;
+  var mv = toCents(item.marketValue);
+  var found = null;
+  allocation.categories.forEach(function (c) {
+    if (found || !c || (catKey(c.key) !== cat && catKey(c.category) !== cat)) return;
+    (Array.isArray(c.groups) ? c.groups : []).forEach(function (g) {
+      (Array.isArray(g && g.ranges) ? g.ranges : []).forEach(function (r) {
+        if (found || !r || !hasNum(r.min)) return;
+        if (mv < toCents(r.min) || (hasNum(r.max) && mv > toCents(r.max))) return;
+        found = { range: r, group: g, category: c.key };
+      });
+    });
+  });
+  if (!found) return null;
+  var r = found.range;
+  var full = r.unlimited !== true && (r.full === true || r.fill === 'full');
+  var nearly = !full && r.unlimited !== true && r.fill === 'nearly';
+  return {
+    range: r, group: found.group, category: found.category, state: full ? 'full' : nearly ? 'nearly' : 'room', full: full, nearly: nearly,
+    overflowPct: hasNum(r.overflowPct) ? Number(r.overflowPct) : null, left: hasNum(r.left) ? Number(r.left) : null, min: Number(r.min), max: hasNum(r.max) ? Number(r.max) : null,
+  };
+}
+
+/** The line a scanned card's lock block says BEFORE it is queued when its range is full or nearly full: { tone, text }, or null when the range has room. */
+function rangeWarning(found) {
+  if (!found || !found.full && !found.nearly) return null;
+  var ov = found.overflowPct === null || found.overflowPct === undefined ? '' : pctText(found.overflowPct);
+  if (found.full) {
+    return { tone: 'warn', text: 'This range is full. A queued card is paid at the lower rate' + (ov ? ' (' + ov + ')' : '') + ', not the higher one, and only locks if room opens.' };
+  }
+  return { tone: 'warn', text: 'This range is nearly full. Once it fills, a card is paid at the lower rate' + (ov ? ' (' + ov + ')' : '') + ', not the higher one.' };
+}
+
+/** Numbers on screen older than this are marked stale (warn tone). */
+var ALLOC_STALE_S = 90;
+function ageWords(s) {
+  if (s < 60) return s + ' s';
+  var m = Math.floor(s / 60);
+  return m < 60 ? m + ' min' : 'over an hour';
+}
+/**
+ * The freshness line of the Allocation numbers on screen. o: { ageSeconds (null when nothing is held), busy (a read is on its way), err (the last read failed) }.
+ * Returns { state: 'none' | 'fresh' | 'stale' | 'refreshing' | 'error', text, tone ('ice' | 'warn' | 'pos'), stale } where stale is true from ALLOC_STALE_S seconds on,
+ * whatever else the state says.
+ */
+function allocFreshness(o) {
+  o = o || {};
+  var has = o.ageSeconds !== null && o.ageSeconds !== undefined && isNum(Number(o.ageSeconds));
+  if (!has) return { state: 'none', text: '', tone: 'ice', stale: false };
+  var s = Math.max(0, Math.round(Number(o.ageSeconds)));
+  var stale = s >= ALLOC_STALE_S;
+  if (o.err) return { state: 'error', text: 'Could not refresh, showing numbers from ' + ageWords(s) + ' ago', tone: 'warn', stale: stale };
+  if (o.busy) return { state: 'refreshing', text: 'Refreshing', tone: stale ? 'warn' : 'ice', stale: stale };
+  return { state: stale ? 'stale' : 'fresh', text: updatedText(s), tone: stale ? 'warn' : 'ice', stale: stale };
+}
+
 window.LockMode = {
+  rangeOfItem: rangeOfItem,
+  rangeWarning: rangeWarning,
+  allocFreshness: allocFreshness,
+  ALLOC_STALE_S: ALLOC_STALE_S,
   lockNeeds: lockNeeds,
   listRow: listRow,
   listCountsText: listCountsText,
@@ -17358,6 +17480,77 @@ function rulesOf(g) {
   if (g.certRule === 'seven') parts.push('7+ certs');
   return parts.join(' \u00b7 ');
 }
+/** "82% to 91%" from the function's own low and high percents; just "82%" with no high (or one no higher than the low). '' with no low. */
+function spanText(lo, hi) {
+  var a = pctText(lo);
+  if (!a) return '';
+  return hasNum(hi) && Number(hi) > Number(lo) ? a + ' to ' + pctText(hi) : a;
+}
+/** "mewtwo ex" -> "Mewtwo Ex": the feed's lowercase names, as Triumph's own screen prints them. */
+function nameCase(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/(^|[\s-])([a-z])/g, function (m, p, c) { return p + c.toUpperCase(); });
+}
+function usedPctOf(r, unl) {
+  var u = Number(r && r.usedPct);
+  return unl ? 0 : (isNum(u) ? Math.max(0, Math.min(100, Math.round(u))) : 0);
+}
+/**
+ * One price range of a lane (or one step of a specialty pot) as a row, whatever state it is in: its own bar and percent, what is left, and the state in words
+ * (Open / Almost full / Full), with the function's backfill rate. Nothing is worked out here: every percent is one the function sent.
+ *   state: 'open' | 'nearly' | 'full'  (the function's `fill`, and a range that cannot take a card worth hunting counts as full, as the lane does)
+ */
+function rangeRow(r, openFn) {
+  var unl = r.unlimited === true;
+  var isOpen = openFn(r);
+  var state = r.full === true || r.fill === 'full' || !isOpen ? 'full' : (r.fill === 'nearly' ? 'nearly' : 'open');
+  var ov = hasNum(r.overflowPct) ? pctText(r.overflowPct) : '';
+  var scan = r.rateOnScan === true;
+  return {
+    range: rangeText(r.min, r.max), rules: rulesOf(r), usedPct: state === 'full' ? 100 : usedPctOf(r, unl),
+    leftText: unl ? 'Unlimited' : (state === 'full' ? 'Full' : dollarsShort(r.left) + ' left'),
+    pct: scan ? '' : spanText(r.youGetPct, r.youGetPctHigh), rateOnScan: scan, scanText: scan ? 'Rate on scan' : '',
+    state: state, stateText: state === 'full' ? 'Full' : state === 'nearly' ? 'Almost full' : 'Open',
+    // the backfill rate, said once: not under a percent that already IS that rate (a nearly full range shows the overflow rate as its own)
+    note: state === 'full' ? (ov && !scan ? 'if queued' : '') : (ov && !scan && ov !== spanText(r.youGetPct, r.youGetPctHigh) ? ov + ' once full' : ''),
+    room: state === 'open' ? roomText(r) : ''
+  };
+}
+/** A lane's percent: the function's own span for the group ("82% to 91%"); "from 82%" only when it sent no high and its ranges differ; else the one percent. */
+function groupSpan(g, ranges, open) {
+  var lo = g.youGetPct, hi = g.youGetPctHigh;
+  if (!hasNum(lo)) {
+    var los = open.filter(function (r) { return hasNum(r.youGetPct); }).map(function (r) { return Number(r.youGetPct); });
+    if (!los.length) return '';
+    lo = Math.min.apply(null, los);
+    hi = Math.max.apply(null, open.filter(function (r) { return hasNum(r.youGetPct); }).map(function (r) { return hasNum(r.youGetPctHigh) ? Number(r.youGetPctHigh) : Number(r.youGetPct); }));
+  }
+  if (hasNum(hi) && Number(hi) > Number(lo)) return spanText(lo, hi);
+  var distinct = [];
+  ranges.forEach(function (r) { if (hasNum(r.youGetPct) && distinct.indexOf(Number(r.youGetPct)) < 0) distinct.push(Number(r.youGetPct)); });
+  return distinct.length > 1 && distinct.indexOf(Number(lo)) >= 0 && Math.min.apply(null, distinct) === Number(lo) ? 'from ' + pctText(lo) : pctText(lo);
+}
+/** The specialty pots of a category: one card per pot name (its names once), its steps as rows. */
+function potsOf(a, cur, openFn) {
+  var spec = a && Array.isArray(a.specialty) ? a.specialty : [];
+  var by = {}, order = [];
+  spec.forEach(function (s) {
+    if (!cur || (s.category !== cur.category && s.category !== cur.key)) return;
+    var label = String(s.label || 'Specialty');
+    var p = by[label];
+    if (!p) { p = by[label] = { label: label, steps: [], names: [] }; order.push(label); }
+    p.steps.push(s);
+    (Array.isArray(s.names) ? s.names : []).forEach(function (n) { var t = nameCase(n); if (t && p.names.indexOf(t) < 0) p.names.push(t); });
+  });
+  return order.map(function (label) {
+    var p = by[label];
+    var rows = p.steps.map(function (s) { return rangeRow(s, openFn); });
+    var openN = rows.filter(function (r) { return r.state !== 'full'; }).length;
+    var lo = null, hi = 0, unb = false;
+    p.steps.forEach(function (s) { var mn = hasNum(s.min) ? Number(s.min) : 0; if (lo === null || mn < lo) lo = mn; if (s.max === null || s.max === undefined || !hasNum(s.max)) unb = true; else if (Number(s.max) > hi) hi = Number(s.max); });
+    var rules = rows.every(function (r) { return r.rules === rows[0].rules; }) ? rows[0].rules : '';
+    return { id: 'pot:' + (cur.category || cur.key) + ':' + label, label: label, range: rangeText(lo, unb ? null : hi), rules: rules, rows: rows, openCount: openN, full: openN === 0, names: p.names, nameCount: p.names.length };
+  });
+}
 function openView(a, st, isOpen) {
   st = st || {};
   // open = the function says so (a rate covers it, not full) and something is left; a range with less left than its lowest price still holds one cheaper card
@@ -17389,12 +17582,14 @@ function openView(a, st, isOpen) {
         pct: pct, note: open.length ? groupNote(open) : '', status: isFull ? 'FULL' : statusOf(g), full: isFull, expandable: expandable, expanded: expandable && !!(st.expanded || {})[id],
         openCount: open.length,
         subs: open.map(function (r) { return { range: rangeText(r.min, r.max), pct: rangePct(r), note: rangeNote(r), usedPct: isNum(Number(r.usedPct)) ? Math.max(0, Math.min(100, Math.round(Number(r.usedPct)))) : 0, room: roomText(r), status: statusOf(r) }; }),
-        fullCount: full.length, fullList: full.map(function (r) { return rangeText(r.min, r.max); }), fullsOpen: !!(st.fullsOpen || {})[id]
+        fullCount: full.length, fullList: full.map(function (r) { return rangeText(r.min, r.max); }), fullsOpen: !!(st.fullsOpen || {})[id],
+        // v3 shows every range of every group, whatever its state: the function's own span, one row per range (its bar, percent and Open / Almost full / Full)
+        rangeCount: ranges.length, span: groupSpan(g, ranges, open), rows: ranges.map(function (r) { return rangeRow(r, openFn); })
       });
     });
   }
   return {
-    cats: cats.map(function (c) { return { key: c.key, label: c.label, active: c.key === key }; }), cat: key, label: cur ? cur.label : '', groups: groups,
+    cats: cats.map(function (c) { return { key: c.key, label: c.label, active: c.key === key }; }), cat: key, label: cur ? cur.label : '', groups: groups, pots: potsOf(a, cur, openFn),
     fullGroups: groups.filter(function (g) { return g.full; }).map(function (g) { return { id: g.id, name: g.name }; }), fullsOpen: !!(st.fullsOpen || {})._all,
     empty: !cats.length ? 'Nothing is open right now.' : (!groups.length ? 'Nothing is open in ' + (cur ? cur.label : 'this category') + ' right now.' : '')
   };
@@ -18332,6 +18527,15 @@ function baseCss() {
     '.u3-block .u3-track{margin-top:14px}',
     '.u3-ln .subs{display:flex;flex-direction:column;gap:8px;border-top:1px solid ' + C('line') + ';padding-top:8px}.u3-ln .sr{display:grid;grid-template-columns:minmax(0,1fr) 72px 48px;gap:8px;align-items:center;font-size:13px}.u3-ln .sr b{text-align:right;color:' + C('ice') + '}.u3-ln .sr small{grid-column:1/-1;font-size:12px;color:' + C('text2') + '}',
     '.u3-warnrow{display:flex;align-items:center;gap:8px;background:' + C('warn-bg') + ';color:' + C('warn') + ';border-radius:var(--u3-r-sm);padding:6px 10px;font-size:12.5px;font-weight:600}.u3-warnrow span{flex:1}.u3-warnrow button{color:' + C('ice') + ';font-weight:700;min-height:36px;padding:0 6px}',
+    // every range of a lane and every step of a specialty pot: its own bar, percent, left and state (Open / Almost full / Full); the pot's names and their search
+    '.u3-ln .subs[data-u3=ranges]{align-items:stretch;width:100%}.u3-ln .subs[data-u3=ranges] .sr{display:flex;flex-direction:column;align-items:stretch;gap:5px;width:100%;min-width:0}.u3-ln .sr .u3-track{width:100%}.u3-ln .sr .a{display:flex;justify-content:space-between;align-items:baseline;gap:8px;min-width:0}.u3-ln .sr .rn{font-weight:600;min-width:0;overflow-wrap:anywhere}',
+    '.u3-ln .sr .rn em{font-style:normal;font-weight:500;color:' + C('text2') + ';font-size:12px;margin-left:4px}.u3-ln .sr .a b{flex:none;font-weight:700}.u3-ln .sr[data-u3-range=full] .a b{color:' + C('neg') + '}.u3-ln .sr[data-u3-range=nearly] .a b{color:' + C('warn') + '}',
+    '.u3-ln .sr .u3-track{height:6px}.u3-ln .sr .b{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:12.5px;color:' + C('text2') + '}.u3-ln .sr .b .nt{color:' + C('text2') + '}.u3-ln .sr .b>.u3-num{color:' + C('text') + ';font-weight:600}',
+    '.u3-spec{margin-top:8px}.u3-pot .nm{display:flex;flex-direction:column;gap:8px;border-top:1px solid ' + C('line') + ';padding-top:8px;min-width:0}.u3-pot .nms{font-size:13px;color:' + C('text2') + ';overflow-wrap:anywhere}.u3-pot .nms span{color:' + C('text3') + ';white-space:nowrap}',
+    '.u3-pot .nm .u3-link{align-self:flex-start;min-height:44px;padding:0 4px}.u3-pot .nm .u3-in{flex:none;width:100%}.u3-pot .nl{max-height:240px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid ' + C('line') + ';border-radius:var(--u3-r-md);padding:0 12px 4px;min-width:0}',
+    '.u3-pot .nl .nc{font-size:12px;color:' + C('text2') + ';font-weight:600;padding:8px 0 4px;position:sticky;top:0;background:' + C('surface') + '}.u3-pot .nl ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:0 12px}.u3-pot .nl li{font-size:13px;padding:7px 0;overflow-wrap:anywhere;border-top:1px solid ' + C('line') + '}',
+    '.u3-fresh{font-size:12.5px;color:' + C('text2') + ';font-weight:600;min-height:20px;padding:0 2px}.u3-fresh[data-stale]{color:' + C('warn') + '}.u3-fresh[data-state=refreshing]{color:' + C('ice') + '}',
+    '.u3-lock .u3-lkwarn{display:flex;gap:8px;align-items:flex-start;color:' + C('warn') + ';background:' + C('warn-bg') + ';border-radius:var(--u3-r-sm);padding:8px 10px;font-size:12.5px;font-weight:600}.u3-lkwarn .u3-ic{flex:none;margin-top:1px}',
     '.u3-tools .u3-btn[data-kind=secondary]{flex:0 0 34%}.u3-lsec{padding:6px 12px}.u3-lsec h2{padding:8px 0 4px;font-size:15px}.u3-lsec h2 .n{margin-left:auto;font-size:12.5px;font-weight:700;color:' + C('text2') + '}',
     '.u3-lr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid ' + C('line') + '}.u3-lsec h2+.u3-lr{border-top:0}.u3-lr .l{min-width:0}.u3-lr .set{font-weight:500;color:' + C('text2') + '}.u3-lr .u3-val{max-width:none}.u3-cert{font-size:11.5px;color:' + C('text3') + ';margin-top:4px}',
     '.u3-main[data-enter] .u3-track i{animation:u3-grow 400ms var(--u3-m-out) both}@keyframes u3-grow{from{transform:scaleX(0)}}',
@@ -18666,6 +18870,7 @@ function lockBlock(k) {
   if (!k) return '';
   var tone = k.tone === 'ok' ? 'ok' : k.tone === 'bad' ? 'bad' : k.tone === 'warn' ? 'warn' : '';
   var h = '<div class="u3-lock" data-u3="lock"><div class="s"' + (tone ? ' data-tone="' + tone + '"' : '') + ' role="status">' + esc(k.status || '') + '</div>' + (k.note ? '<p>' + esc(k.note) + '</p>' : '');
+  if (k.warn && k.warn.text) h += '<p class="u3-lkwarn" data-u3="rangewarn" data-tone="' + esc(k.warn.tone || 'warn') + '" role="status">' + icon('alert', 16) + '<span>' + esc(k.warn.text) + '</span></p>'; // the card's range is full or nearly full: said BEFORE it is queued
   if (k.confirmText) h += '<p>' + esc(k.confirmText) + '</p>';
   if (k.buttons && k.buttons.length) h += '<div class="u3-acts">' + k.buttons.map(function (b, i) { return '<button type="button" class="u3-btn" data-kind="' + (b.primary ? 'primary' : 'secondary') + '" data-sm="1" data-grow="1"' + (b.disabled ? ' disabled' : '') + ' data-u3-lk="' + esc(b.act) + '"' + (k.cert ? ' data-cert="' + esc(k.cert) + '"' : '') + '>' + esc(b.label) + '</button>'; }).join('') + '</div>';
   return h + '</div>';
@@ -18945,24 +19150,132 @@ function lockOnly(what) {
   return card(empty('Lock accounts only', 'This login prices cards. ' + what + ' show here for lock accounts.', 'a lock account on the Triumph feed', { icon: 'lock', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }));
 }
 function skeletonCard(n) { var h = ''; for (var i = 0; i < (n || 1); i++) h += '<div class="u3-card u3-ln" aria-busy="true"><div class="u3-shim" style="height:20px;width:55%"></div><div class="u3-shim" style="height:8px;width:100%"></div><div class="u3-shim" style="height:12px;width:70%"></div></div>'; return h; }
-function lanePct(g) { return g.full ? 'full' : g.pct || ''; }
+function lanePct(g) { return g.full ? 'full' : g.span || g.pct || ''; }
+
+/** The state of a range in words, with its tone (never colour alone): Open, Almost full, Full. */
+var STATE_TONE = { open: 'pos', nearly: 'warn', full: 'neg' };
+/**
+ * One row per price range, whatever state it is in (v3 hides none): the range, its own percent, its own bar (used %), what is left, Open / Almost full / Full and
+ * the backfill note ("77% once full"). rows: [{ range, rules, usedPct, leftText, pct, rateOnScan, scanText, state, stateText, note, room }].
+ */
+function rangeRows(rows, hidden) {
+  return '<div class="subs" data-u3="ranges">' + arr(rows).map(function (s) {
+    var st = s.state === 'full' || s.state === 'nearly' ? s.state : 'open';
+    var pc = s.rateOnScan ? s.scanText || 'Rate on scan' : s.pct || '';
+    return '<div class="sr" data-u3-range="' + esc(st) + '"><div class="a"><span class="u3-num rn">' + esc(s.range) + (s.rules ? ' <em>' + esc(s.rules) + '</em>' : '') + '</span><b class="u3-num"' + (s.rateOnScan ? ' data-u3="scanrate"' : '') + '>' + esc(pc) + '</b></div>' +
+      meter(st === 'full' ? 100 : s.usedPct, st === 'full' ? 'full' : st === 'nearly' ? 'warn' : 'none') +
+      '<div class="b">' + chip(s.stateText || (st === 'full' ? 'Full' : st === 'nearly' ? 'Almost full' : 'Open'), { tone: STATE_TONE[st] }) + (hidden || st === 'full' ? '' : '<span class="u3-num">' + esc(s.leftText) + '</span>') + (s.note ? '<span class="nt">' + esc(s.note) + '</span>' : '') + '</div>' +
+      (s.room && !hidden ? '<small>' + esc(s.room) + '</small>' : '') + '</div>';
+  }).join('') + '</div>';
+}
+
+/** How many names show before "View all". */
+var NAMES_INLINE = 4;
+/** The names of a specialty pot, filtered by what was typed (case-insensitive substring). Returns the inner HTML of the list box: a count line and the names, or "No names match". */
+function namesListHtml(names, q) {
+  var all = arr(names), needle = String(q === null || q === undefined ? '' : q).trim().toLowerCase();
+  var list = needle ? all.filter(function (n) { return String(n).toLowerCase().indexOf(needle) >= 0; }) : all;
+  var head = '<div class="nc" role="status">' + (needle ? list.length + ' of ' + all.length + ' names' : all.length + ' names') + '</div>';
+  if (!list.length) return head + '<p class="u3-note">No names match &ldquo;' + esc(String(q).trim()) + '&rdquo;.</p>';
+  return head + '<ul>' + list.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>';
+}
+/** One specialty pot (Triumph's "Pokemon Gen 5", "One Piece Worst Generation"): its label and range, a row per step (own bar, percent, left, state) and its names. */
+function potCard(p, hidden) {
+  var tone = p.full ? 'full' : '';
+  var open = !!p.namesOpen, names = arr(p.names), shown = names.slice(0, NAMES_INLINE);
+  var h = '<section class="u3-card u3-ln u3-pot" data-u3-pot="' + esc(p.id) + '"' + (tone ? ' data-tone="' + tone + '"' : '') + '><div class="top"><div class="rg"><span>' + esc(p.label) + '</span>' + (p.rules ? chip(p.rules, { kind: 'quiet' }) : '') + '</div>' +
+    '<div class="pc">' + chip(p.full ? 'Full' : p.openCount + (p.openCount === 1 ? ' step open' : ' steps open'), { tone: p.full ? 'neg' : 'pos' }) + '</div></div>' +
+    '<div class="u3-note" data-u3="potrange">' + esc(p.range) + '</div>' + rangeRows(p.rows, hidden);
+  if (names.length) {
+    h += '<div class="nm" data-u3="names">' + (open ? '' : '<div class="nms">' + esc(shown.join(', ')) + (names.length > shown.length ? ' <span>+ ' + (names.length - shown.length) + ' more</span>' : '') + '</div>');
+    if (names.length > shown.length || open) h += '<button type="button" class="u3-link" data-u3-act="grp:names:' + esc(p.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' + (open ? 'Hide names' : 'View all ' + names.length + ' names') + '</button>';
+    if (open) h += '<input class="u3-in" type="search" data-u3-nq="' + esc(p.id) + '" data-u3-keep="nq:' + esc(p.id) + '" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Search ' + names.length + ' names" aria-label="Search the names in ' + esc(p.label) + '" value="' + esc(p.q || '') + '"><div class="nl" data-u3-names="' + esc(p.id) + '">' + namesListHtml(names, p.q) + '</div>';
+    h += '</div>';
+  }
+  return h + '</section>';
+}
+/** The freshness line of the numbers on screen: "Updated 12 s ago" | "Refreshing" | "Could not refresh, showing numbers from 2 min ago"; stale ones are amber. f: { state, text, tone, stale }. */
+function freshLine(f) {
+  if (!f || !f.text) return '';
+  return '<div class="u3-fresh" data-u3="fresh" data-state="' + esc(f.state) + '"' + (f.stale ? ' data-stale="1"' : '') + ' role="status"><span data-u3-age="1">' + esc(f.text) + '</span></div>';
+}
 
 /** One lane of Open (SPEC 3.12): range, grade rule, "from 77%", a track, used and left. Tight is amber and says "tight"; full is dimmed, coral and says "try next week". */
 function openLane(g, hidden) {
   var tone = g.full ? 'full' : g.status === 'TIGHT' ? 'warn' : '';
   // under the percent: full says try next week, tight says tight, a lane with room says what it pays once it fills (the function's own overflow rate), else what the percent is of
-  var cap = g.full ? 'try next week' : tone === 'warn' ? 'tight' : g.pct && g.overflow ? 'then ' + g.overflow + ' once full' : g.pct ? 'of CL value' : '';
-  var usedHtml = (g.expandable && !g.full ? esc(g.usedText) + ' &middot; ' + esc(g.openCount) + ' ranges open' : esc(g.usedText)) + (tone === 'warn' ? ' &middot; tight' : '');
+  var cap = g.full ? 'try next week' : tone === 'warn' ? 'tight' : lanePct(g) && g.overflow ? 'then ' + g.overflow + ' once full' : lanePct(g) ? 'of CL value' : '';
+  // v3 shows every range of a lane (g.rows), the full ones too: a lane with rows opens whatever its state; the older model (subs only) opens when it is not full
+  var allRows = arr(g.rows).length > 0, canOpen = !!g.expandable && (allRows || !g.full), nR = g.rangeCount || arr(g.rows).length;
+  var rangeWords = allRows ? nR + ' ranges' + (g.full ? ', all full' : g.openCount < nR ? ', ' + g.openCount + ' open' : ' open') : g.openCount + ' ranges open';
+  var usedHtml = (canOpen ? esc(g.usedText) + ' &middot; ' + esc(rangeWords) : esc(g.usedText)) + (tone === 'warn' ? ' &middot; tight' : '');
   var inner = '<div class="top"><div class="rg"><span>' + esc(g.name) + '</span>' + (g.rules ? chip(g.rules, { kind: 'quiet' }) : '') + '</div>' +
     '<div class="pc"><b class="u3-num">' + esc(lanePct(g)) + '</b>' + (cap ? '<small' + (g.overflow && !g.full && tone !== 'warn' ? ' data-u3="overflow"' : '') + '>' + esc(cap) + '</small>' : '') + '</div></div>' +
     meter(g.full ? 100 : g.usedPct, tone || undefined) +
     '<div class="st"><span>' + usedHtml + '</span>' + (hidden ? '' : '<b class="u3-num">' + esc(g.full ? 'Full' : g.leftText) + '</b>') + '</div>';
-  if (g.expanded) inner += '<div class="subs">' + arr(g.subs).map(function (s) {
+  if (g.expanded && allRows) inner += rangeRows(g.rows, hidden);
+  else if (g.expanded) inner += '<div class="subs">' + arr(g.subs).map(function (s) {
     return '<div class="sr"><span class="u3-num">' + esc(s.range) + '</span>' + meter(s.usedPct) + '<b class="u3-num">' + esc(s.pct || '') + '</b>' + (s.room && !hidden ? '<small>' + esc(s.room) + '</small>' : '') + '</div>';
   }).join('') + '</div>';
   var attrs = ' data-u3-lane="' + esc(g.id) + '"' + (tone ? ' data-tone="' + tone + '"' : '');
-  if (g.expandable && !g.full) return '<button type="button" class="u3-card u3-ln"' + attrs + ' data-u3-act="grp:' + esc(g.id) + '" aria-expanded="' + (g.expanded ? 'true' : 'false') + '">' + inner + '</button>';
+  if (canOpen) return '<button type="button" class="u3-card u3-ln"' + attrs + ' data-u3-act="grp:' + esc(g.id) + '" aria-expanded="' + (g.expanded ? 'true' : 'false') + '">' + inner + '</button>';
   return '<div class="u3-card u3-ln"' + attrs + '>' + inner + '</div>';
+}
+
+// ── the quick calculator on Open: a card value in, what the lane pays for it out (the function's own percents, nothing worked out from a table of ours) ──────────
+/** "1,240", "$99.50", "1240.5" -> whole cents; null for anything else (no more than 2 decimals, at most $1,000,000). */
+function parseDollars(text) {
+  var t = String(text === null || text === undefined ? '' : text).replace(/[\s$,]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  var parts = t.split('.'), cents = Number(parts[0]) * 100 + (parts[1] ? Number(parts[1].length === 1 ? parts[1] + '0' : parts[1]) : 0);
+  return cents > 0 && cents <= 100000000 ? cents : null;
+}
+/** percent of cents, whole cents, half up, in integers: the percent is taken in hundredths of a point. */
+function centsOfPct(cents, pct) { var ph = Math.round(Number(pct) * 100); return Math.floor((cents * ph + 5000) / 10000); }
+/**
+ * What the loaded allocation says about a card worth `cents` in category `catKey`: the range that holds it, its state and the rate it pays now and once full.
+ * { ok:true, label, min, max, rules, fill ('room'|'nearly'|'full'), full, nowPct, nowCents, fullPct, fullCents } or { ok:false, why }.
+ */
+function calcQuote(alloc, catKey, cents) {
+  var cats = alloc && Array.isArray(alloc.categories) ? alloc.categories : [];
+  var cat = null;
+  cats.forEach(function (c) { if (!cat && (c.key === catKey || c.category === catKey)) cat = c; });
+  if (!cat) cat = cats[0] || null;
+  if (!cat) return { ok: false, why: 'The allocation is not loaded yet.' };
+  if (!isNum(cents) || cents <= 0) return { ok: false, why: '' };
+  var dollars = cents / 100, hit = null, grp = null;
+  arr(cat.groups).forEach(function (g) {
+    arr(g.ranges).forEach(function (r) {
+      if (hit || !isNum(Number(r.min))) return;
+      if (dollars + 0.0001 >= Number(r.min) && (r.max === null || r.max === undefined || dollars - 0.0001 <= Number(r.max))) { hit = r; grp = g; }
+    });
+  });
+  if (!hit) return { ok: false, why: 'No range in ' + cat.label + ' covers ' + usd(cents) + '.' };
+  var fullNow = hit.full === true || hit.fill === 'full';
+  var table = isNum(Number(hit.youGetPct)) ? Number(hit.youGetPct) : null;
+  var over = isNum(Number(hit.overflowPct)) ? Number(hit.overflowPct) : null;
+  var now = fullNow ? (over !== null ? over : null) : table;
+  var rules = [];
+  if (isNum(Number(grp.minGrade)) && Number(grp.minGrade) > 0) rules.push('Grade ' + grp.minGrade + '+');
+  if (isNum(Number(grp.minConf)) && Number(grp.minConf) > 0) rules.push('Conf ' + grp.minConf + '+');
+  return { ok: true, label: cat.label, min: hit.min, max: hit.max, rules: rules.join(' \u00b7 '), fill: hit.fill || (fullNow ? 'full' : 'room'), full: fullNow,
+    nowPct: now, nowCents: now === null ? null : centsOfPct(cents, now), fullPct: over, fullCents: over === null ? null : centsOfPct(cents, over) };
+}
+function calcResultHtml(q, cents) {
+  if (!q) return '';
+  if (!q.ok) return q.why ? '<p class="u3-note" role="status">' + esc(q.why) + '</p>' : '';
+  var range = esc(usd(Math.round(q.min * 100))) + (q.max === null || q.max === undefined ? ' and up' : ' to ' + esc(usd(Math.round(q.max * 100))));
+  var state = q.full ? 'Full' : q.fill === 'nearly' ? 'Almost full' : 'Open';
+  var h = '<div class="u3-calcout" role="status"><div class="u3-note">' + esc(q.label) + ' ' + range + (q.rules ? ' \u00b7 ' + esc(q.rules) : '') + ' \u00b7 <b>' + state + '</b></div>';
+  if (q.nowPct !== null) h += '<div class="u3-calcnow"><b class="u3-num">' + esc(usd(q.nowCents)) + '</b> <span>at ' + esc(q.nowPct) + '%' + (q.full ? ' (the range is full)' : '') + '</span></div>';
+  else h += '<div class="u3-note">This range is full and Triumph gave no rate for it.</div>';
+  if (!q.full && q.fullPct !== null) h += '<div class="u3-note">Once the range is full: <b>' + esc(usd(q.fullCents)) + '</b> at ' + esc(q.fullPct) + '%</div>';
+  return h + '</div>';
+}
+function calcCard(c) {
+  if (!c) return '';
+  if (!c.open) return '<button type="button" class="u3-strip" data-u3-act="calc" aria-expanded="false">' + icon('plus', 16) + '<span>Calculator <small>what a card pays</small></span></button>';
+  return card('<h2>' + icon('plus', 16) + 'Calculator</h2><label class="u3-fl"><span>Card value (' + esc(c.catLabel || 'this category') + ')</span><input class="u3-in" type="text" inputmode="decimal" autocomplete="off" data-u3-calc="1" data-u3-keep="calc" placeholder="$ value" value="' + esc(c.value || '') + '"></label><div data-u3-calcres="1">' + calcResultHtml(c.quote, c.cents) + '</div><div class="u3-acts"><button type="button" class="u3-btn" data-kind="secondary" data-sm="1" data-u3-act="calc">Close</button></div>', { id: 'calc' });
 }
 
 function openStatusRow(m, groups) {
@@ -18976,7 +19289,7 @@ function openStatusRow(m, groups) {
 RENDER.open = function (m) {
   m = m || {};
   var info = '<button type="button" class="u3-disc" data-u3-act="info" aria-label="What these numbers mean" aria-expanded="' + (m.info ? 'true' : 'false') + '">' + icon('info') + '</button>';
-  var h = header('Open', { sub: 'Lanes with room this week' + (m.age ? ' · ' + m.age : ''), right: info + SETTINGS_DISC });
+  var h = header('Open', { sub: 'Lanes with room this week' + (m.age && !m.fresh ? ' · ' + m.age : ''), right: info + SETTINGS_DISC });
   h += strips(m);
   h += '<div class="u3-scroll" data-u3="open">';
   if (m.unavailable) return h + lockOnly('Open ranges') + '</div>';
@@ -18987,11 +19300,16 @@ RENDER.open = function (m) {
   if (m.loading || (!m.hasAlloc && !m.err)) return h + '<div class="u3-statrow" aria-busy="true"><div class="u3-shim" style="height:28px;width:120px;border-radius:14px"></div></div>' + skeletonCard(3) + '</div>';
   if (!m.hasAlloc && m.err) return h + card(empty('Could not load what is open', m.err, 'the Triumph allocation', { icon: 'alert', button: { text: 'Try again', act: 'refresh-alloc', kind: 'secondary' } }), { id: 'error' }) + '</div>';
   h += openStatusRow(m, groups);
-  if (m.err) h += '<div class="u3-warnrow" role="alert" data-u3="stale">' + icon('alert', 16) + '<span>' + esc(m.err) + ' Showing the last numbers.</span><button type="button" data-u3-act="refresh-alloc">Try again</button></div>';
-  if (!groups.length) return h + card(empty('Nothing is open right now', m.empty && !/^Nothing is open right now.?$/.test(m.empty) ? m.empty : 'Lanes open again with next week’s allocation. Scan a slab to see where it would fit.', '', { icon: 'open', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'none' }) + '</div>';
+  h += calcCard(m.calc);
+  var fresh = m.fresh || null;
+  if (m.err) h += '<div class="u3-warnrow" role="alert" data-u3="stale"' + (fresh && fresh.stale ? ' data-stale="1"' : '') + '>' + icon('alert', 16) + '<span>' + (fresh && fresh.state === 'error' ? esc(fresh.text) + '. ' + esc(m.err) : esc(m.err) + ' Showing the last numbers.') + '</span><button type="button" data-u3-act="refresh-alloc">Try again</button></div>';
+  else h += freshLine(fresh);
+  if (!groups.length) return h + card(empty('Nothing is open right now', m.empty && !/^Nothing is open right now.?$/.test(m.empty) ? m.empty : 'Lanes open again with next week’s allocation. Scan a slab to see where it would fit.', '', { icon: 'open', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'none' }) + (arr(m.pots).length ? '<div class="u3-hd u3-spec" data-u3="specialty"><h2>' + icon('bolt', 18) + 'Specialty</h2></div>' + arr(m.pots).map(function (p) { return potCard(p, !!m.hidden); }).join('') : '') + '</div>';
   var open = groups.filter(function (g) { return !g.full; });
   if (!open.length) h += card(empty('Every lane is full', 'Lanes open again with next week’s allocation. Cards you queue lock when the window opens.', '', { icon: 'lock' }), { id: 'allfull' });
   h += groups.map(function (g) { return openLane(g, !!m.hidden); }).join('');
+  var pots = arr(m.pots);
+  if (pots.length) h += '<div class="u3-hd u3-spec" data-u3="specialty"><h2>' + icon('bolt', 18) + 'Specialty</h2></div>' + pots.map(function (p) { return potCard(p, !!m.hidden); }).join('');
   return h + '</div>';
 };
 
@@ -19681,6 +19999,7 @@ window.Ux3 = {
   confNumber: confNumber,
   confidenceHtml: confidenceHtml,
   needsBlock: needsBlock,
+  lockBlock: lockBlock,
   deltaHtml: deltaHtml,
   tabsHtml: tabsHtml,
   header: header,
@@ -19706,6 +20025,15 @@ window.Ux3 = {
   greetingText: greetingText,
   homeBar: homeBar,
   openLane: openLane,
+  potCard: potCard,
+  parseDollars: parseDollars,
+  centsOfPct: centsOfPct,
+  calcQuote: calcQuote,
+  calcResultHtml: calcResultHtml,
+  calcCard: calcCard,
+  namesListHtml: namesListHtml,
+  freshLine: freshLine,
+  rangeRows: rangeRows,
   VF_TOP: VF_TOP,
   usd: usd,
   pctOf: pctOf,
@@ -38617,19 +38945,27 @@ var CompsPane = (function () {
     // (with how many ranges are open in it), a card per group that leads with what is left in its open ranges and what you get, those ranges one tap away.
     // A range with no room for a card is not shown at all. It refreshes itself every minute while this tab is on screen and the page is visible (never in
     // the background), and on Refresh. The words and numbers are LockMode.allocView.
-    var LK_ALLOC_EVERY_MS = 60000;
+    // Freshness (12/10: a sourcer was hurt because a lane was FULL and the app kept showing the old rate): the numbers are never shown older than about 45 s. The
+    // timer reads again every 30 s while the app is visible (on the Allocation tab, or on any new-look screen), every screen that shows them (Open, Home, Scan,
+    // Locks) reads again when it opens if they are older than 20 s, and coming back to the app (visible again, the network back) reads at once when they are older than that.
+    // Numbers older than 90 s are marked stale in amber (LockMode.ALLOC_STALE_S); a failed read says how old the numbers on screen are.
+    var LK_ALLOC_EVERY_MS = 30000;
+    var LK_ALLOC_OPEN_MS = 20000;
     var LK_ALLOC_TICK_MS = 10000;
-    function lkAllocWatching() { return lk.on && lk.tab === 'alloc' && scannerActive && !document.hidden; }
+    function lkAllocV3() { try { return !!(ux3 && ux3.on && lkView()); } catch (e) { return false; } }
+    function lkAllocWatching() { return !document.hidden && ((lk.on && lk.tab === 'alloc' && scannerActive) || lkAllocV3()); }
     function lkAllocStop() {
       if (lk.allocTimer !== null) { clearInterval(lk.allocTimer); lk.allocTimer = null; }
       if (lk.allocTick !== null) { clearInterval(lk.allocTick); lk.allocTick = null; }
     }
     function lkAllocStart() {
+      if (lk.allocTimer !== null && lk.allocTimerGen === lk.gen && lkAllocWatching()) return; // already running for this login: a tab change never resets the 30 s count
       lkAllocStop();
       if (!lkAllocWatching()) return;
       var gen = lk.gen;
+      lk.allocTimerGen = gen;
       lk.allocTimer = setInterval(function () { if (lk.gen === gen && lkAllocWatching()) lkLoadAlloc(true); else lkAllocStop(); }, LK_ALLOC_EVERY_MS);
-      lk.allocTick = setInterval(function () { if (lk.gen === gen && lkAllocWatching()) lkAllocAge(); else lkAllocStop(); }, LK_ALLOC_TICK_MS);
+      lk.allocTick = setInterval(function () { if (lk.gen === gen && lkAllocWatching()) { lkAllocAge(); lkAllocFreshV3(); } else lkAllocStop(); }, LK_ALLOC_TICK_MS);
     }
     /** How old the numbers on screen are, in seconds: the function's own age when it answered, plus the time since (this phone's clock never meets the server's). */
     function lkAllocAgeNow() {
@@ -38644,11 +38980,32 @@ var CompsPane = (function () {
       var el = pane.querySelector ? pane.querySelector('[data-lk-age]') : null;
       if (el && !lk.allocErr) el.textContent = LockMode.updatedText(lkAllocAgeNow());
     }
+    /** The new look's freshness: LockMode.allocFreshness of the numbers held (how old, whether a read is on its way, whether the last one failed). */
+    function ux3Fresh() {
+      var age = lkAllocAgeNow();
+      if (age === null && lk.alloc) age = Math.max(0, (Date.now() - lk.allocRecvAt) / 1000); // the function sent no age: this phone's own clock since the answer arrived
+      return LockMode.allocFreshness({ ageSeconds: age, busy: lk.allocBusy, err: lk.allocErr });
+    }
+    /** The age text of the Open screen moves with the clock without a redraw; the screen is drawn again only when the state changes (fresh, stale, refreshing, could not refresh). */
+    function lkAllocFreshV3() {
+      if (!lkAllocV3() || ux3.tab !== 'open') return;
+      try {
+        var ae = document.activeElement;
+        if (ae && ae.getAttribute && (ae.getAttribute('data-u3-nq') !== null || ae.getAttribute('data-u3-calc') !== null)) return; // typing in a names search or the calculator: the box keeps the keyboard
+        var f = ux3Fresh();
+        if (ux3.freshState !== f.state + (f.stale ? '!' : '')) { ux3Render(); return; }
+        var els = ux3.root && ux3.root.querySelectorAll ? ux3.root.querySelectorAll('[data-u3-age]') : [];
+        if (!els.length) { ux3Render(); return; } // no line to patch in place (the state has no line, or no DOM query): draw it
+        for (var i = 0; i < els.length; i++) els[i].textContent = f.text;
+      } catch (e) { /* the next read redraws it */ }
+    }
     function lkLoadAlloc(force) {
       if (lk.allocBusy) return Promise.resolve();
-      if (!force && lk.alloc && Date.now() - lk.allocAt < LK_STALE_MS) { renderLockAlloc(); return Promise.resolve(); }
+      // not forced: the numbers held count while they are younger than 20 s (a screen that shows them reads again when it opens past that)
+      if (!force && lk.alloc && Date.now() - lk.allocAt < LK_ALLOC_OPEN_MS) { renderLockAlloc(); return Promise.resolve(); }
       lk.allocBusy = true; lk.allocErr = '';
       renderLockAlloc();
+      if (lkAllocV3() && ux3.tab === 'open' && lk.alloc) { try { ux3Touch(); } catch (e) { /* the read below redraws it */ } } // "Refreshing" over the numbers held
       var gen = lk.gen;
       return lkRead('allocation').then(function (r) {
         if (lk.gen !== gen) return; // another login took the phone
@@ -38659,6 +39016,7 @@ var CompsPane = (function () {
           if (r.body.window) { lk.win = r.body.window; lk.ctx.open = r.body.window.open; lk.ctx.opensAt = r.body.window.opensAt; }
         } else { lk.allocErr = lkFailWords(r); }
         if (lk.on) renderLock();
+        if (lkAllocV3()) { try { ux3Touch(); } catch (e) { /* the next change redraws it */ } } // the new look's Open, Home and Scan hold these numbers too
       });
     }
     function lkAllocRowHtml(r) {
@@ -39122,11 +39480,14 @@ var CompsPane = (function () {
 
     function wireLock() {
       // Nothing is asked of Triumph while the page is hidden: the minute timer stops, and comes back (with a fresh read if the numbers went stale) when it is shown.
-      document.addEventListener('visibilitychange', function () {
+      // Back in view (the app came back from the background, the tab was shown, the page was restored): read at once when the numbers are older than 20 s.
+      var lkAllocResume = function () {
         if (!lkAllocWatching()) { lkAllocStop(); return; }
-        if (lk.alloc && Date.now() - lk.allocAt >= LK_ALLOC_EVERY_MS - 1000) lkLoadAlloc(true);
+        if (!lk.alloc || Date.now() - lk.allocAt >= LK_ALLOC_OPEN_MS) lkLoadAlloc(true);
         lkAllocStart();
-      });
+      };
+      document.addEventListener('visibilitychange', lkAllocResume);
+      try { window.addEventListener('pageshow', lkAllocResume); window.addEventListener('focus', lkAllocResume); } catch (e) { /* no window events */ }
       // Pull down at the top of the Allocation tab in a browser to refresh. Passive listeners: scrolling is never held up.
       var pull = null;
       lkUi.alloc.addEventListener('touchstart', function (ev) {
@@ -39177,7 +39538,7 @@ var CompsPane = (function () {
     // the page already holds (the card on screen, its offer and breakdown, the pile, the batch, the raw tray, the lock lookup) and routes every tap to the SAME page function
     // v2 and the old screens use (takeCard, removePileRow, lkAct, SheetPane.addBatch, SinglesPane.v3 ...). Nothing here prices anything. With the gate off the only thing
     // that runs is ux3Want(): no element is made, no class is set, no function is wrapped. UX v2 yields while v3 is on (ux2Want), its model functions stay in use.
-    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', cat: null, exp: {}, info: false, parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, drag: null, dragged: 0, snaps: null, kb: false, maxH: 0, rs: 0, enter: false, styleEls: [], countRaf: 0, sview: 'visit', q: '', setF: null, yearF: null, slimit: 40, detail: null, searchBack: 'sheet', syncNote: null, syncWorking: false, armedStop: false, armedOut: false, exportNote: '', editNote: null, noticeTimer: 0, searchHooked: false, stopTimer: 0, outTimer: 0, onb: null, onbKeyed: false };
+    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', cat: null, exp: {}, nq: {}, potNames: {}, freshState: '', info: false, parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, drag: null, dragged: 0, snaps: null, kb: false, maxH: 0, rs: 0, enter: false, styleEls: [], countRaf: 0, sview: 'visit', q: '', setF: null, yearF: null, slimit: 40, detail: null, searchBack: 'sheet', syncNote: null, syncWorking: false, armedStop: false, armedOut: false, exportNote: '', editNote: null, noticeTimer: 0, searchHooked: false, stopTimer: 0, outTimer: 0, onb: null, onbKeyed: false };
     function ux3Hall() { try { return localStorage.getItem(Ux3.HALL_KEY) === '1'; } catch (e) { return false; } }
     function ux3Want() {
       if (!session) return false;
@@ -39239,6 +39600,7 @@ var CompsPane = (function () {
       if (!ux3.noticeWrapped) { ux3.noticeWrapped = true; var oln = lkNotice; lkNotice = function (text) { var r = oln.apply(this, arguments); if (ux3.on && text) { try { ux3Toast(String(text)); } catch (e) { /* the page's own notice stands */ } } return r; }; } // Copied / Saved / could not copy: v3 says it as its toast
       try { if (portalPane) leavePortal(); } catch (e) { /* the scanner is what shows */ }
       if (lkView()) { lkLoadAlloc(false); lkLoadLocks(false); }
+      if (lkAllocV3()) lkAllocStart();
       ux3Resize();
       ux3Render();
     }
@@ -39305,7 +39667,7 @@ var CompsPane = (function () {
       var want = ux3Want();
       if (want && !ux3.on) ux3Mount();
       else if (!want && ux3.on) { ux3Unmount(); return; }
-      if (ux3.on) { try { ux3OnbSync(); } catch (e0) { /* the intro just stays away */ } try { ux3Render(); } catch (e) { try { console.warn('ux3 render failed', e); } catch (e2) { /* quiet */ } } try { ux3ProvWatch(); } catch (e3) { /* the next change sends */ } }
+      if (ux3.on) { try { lkAllocStart(); } catch (e00) { /* the next change starts it */ } try { ux3OnbSync(); } catch (e0) { /* the intro just stays away */ } try { ux3Render(); } catch (e) { try { console.warn('ux3 render failed', e); } catch (e2) { /* quiet */ } } try { ux3ProvWatch(); } catch (e3) { /* the next change sends */ } }
     }
     try { if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ux3Mount); else setTimeout(ux3Mount, 0); } } catch (e) { /* no document */ }
     /** The scanner reads from #sc-sg-cam (pinned to the camera area by v3's stylesheet): ask it to place its scan zone again, once per frame. */
@@ -39350,7 +39712,25 @@ var CompsPane = (function () {
       try { var n = pile.list().filter(function (c) { return !ux3Sheeted(c); }).length; return n > 0 ? n : 0; } catch (e) { return 0; }
     }
     /** The lock card's words and buttons, as data (lkCardState is the old lock card's own chain; v3 draws it with its own components). */
+    /** The lock block of the card on screen, with one thing said BEFORE it is queued: when its price range is full or nearly full in the loaded allocation (LockMode.rangeOfItem),
+        the line that a queued card is paid at the lower rate and only locks if room opens. A full range never offers Lock (Queue stays when the window is closed, else Check again). */
     function ux3LockModel(item) {
+      var k = ux3LockBase(item), p = null, f = null;
+      try { p = LockMode.cardPhase(item, lk.ctx); f = LockMode.rangeOfItem(item, lk.alloc); } catch (e) { p = null; f = null; }
+      if (!k || !p || !f || p.kind === 'locked' || p.kind === 'queued' || p.kind === 'error' || p.kind === 'blocked' || p.kind === 'paused') return k;
+      var done = lk.phase === 'done' ? lk.done : null;
+      if (done && (done.kind === 'locked' || done.kind === 'test')) return k;
+      var w = LockMode.rangeWarning(f);
+      if (!w) return k;
+      k.warn = w;
+      if (f.full) {
+        k.buttons = (k.buttons || []).filter(function (b) { return b.act !== 'lock' && b.act !== 'confirm-yes'; });
+        k.confirmText = '';
+        if (!k.buttons.length) k.buttons = [{ act: 'recheck', label: 'Check again' }];
+      }
+      return k;
+    }
+    function ux3LockBase(item) {
       var st = lkCardState(item, false), p = st.p;
       var k = { status: st.status, note: st.note || '', tone: st.tone, cert: String(item.cert), buttons: [], confirmText: '' };
       if (lk.note) k.note = (k.note ? k.note + ' ' : '') + lk.note;
@@ -39546,9 +39926,19 @@ var CompsPane = (function () {
     function ux3OpenGroups() {
       var v = Ux2.openView(lk.alloc, { cat: ux3.cat, expanded: ux3.exp, fullsOpen: {} });
       ux3.cat = v.cat;
+      var fixRow = function (r) { return { range: r.range.replace('-', ' to '), rules: r.rules, usedPct: r.usedPct, leftText: r.leftText, pct: r.pct, rateOnScan: r.rateOnScan, scanText: r.scanText, state: r.state, stateText: r.stateText, note: r.note, room: r.room }; };
       v.groups = v.groups.map(function (g) {
-        return { id: g.id, name: g.name.replace('-', ' to '), rules: g.rules, pct: g.pct, overflow: ux3Overflow(v.cat, g.id, g.pct), usedPct: g.usedPct, usedText: g.usedText, leftText: g.leftText, status: g.status, full: g.full, openCount: g.openCount, expandable: g.expandable, expanded: g.expanded,
-          subs: g.subs.map(function (s) { return { range: s.range.replace('-', ' to '), pct: s.pct, usedPct: s.usedPct, room: s.room }; }) };
+        // every range of a lane is a row, full ones too (v3 hides none): a lane with more than one range opens on a tap
+        var rows = (g.rows || []).map(fixRow), expandable = rows.length > 1;
+        var shown = g.span || g.pct;
+        return { id: g.id, name: g.name.replace('-', ' to '), rules: g.rules, pct: g.pct, span: g.span, overflow: ux3Overflow(v.cat, g.id, shown), usedPct: g.usedPct, usedText: g.usedText, leftText: g.leftText, status: g.status, full: g.full, openCount: g.openCount, rangeCount: rows.length, expandable: expandable, expanded: expandable && !!ux3.exp[g.id],
+          rows: rows, subs: g.subs.map(function (s) { return { range: s.range.replace('-', ' to '), pct: s.pct, usedPct: s.usedPct, room: s.room }; }) };
+      });
+      // the specialty pots of the category on show: the steps as rows, the names once (their list opens on a tap and is searched in place)
+      ux3.potNames = {};
+      v.pots = (v.pots || []).map(function (p) {
+        ux3.potNames[p.id] = p.names;
+        return { id: p.id, label: p.label, range: p.range.replace('-', ' to '), rules: p.rules, rows: p.rows.map(fixRow), openCount: p.openCount, full: p.full, names: p.names, namesOpen: !!ux3.exp['names:' + p.id], q: ux3.nq[p.id] || '' };
       });
       return v;
     }
@@ -39561,9 +39951,11 @@ var CompsPane = (function () {
       // the owner reads the same lanes read-only, at Triumph's own percent: sourcers see their cut less (the function says how many points)
       if (lk.alloc && lk.alloc.ownerView === true) m.notes.unshift('You are looking at this as the owner: the percents are what we are paid, and nothing here can be locked. Sourcers see ' + (Number(lk.alloc.sourcerCutPoints) > 0 ? lk.alloc.sourcerCutPoints + ' points' : 'a little') + ' less.');
       var v = ux3OpenGroups();
-      m.cats = v.cats; m.label = v.label; m.groups = v.groups; m.empty = v.empty;
+      m.cats = v.cats; m.label = v.label; m.groups = v.groups; m.pots = v.pots; m.empty = v.empty;
+      try { var cc = Ux3.parseDollars(ux3.calcV); m.calc = { open: !!ux3.calcOpen, value: ux3.calcV || '', cents: cc, catLabel: v.label, quote: ux3.calcOpen && lk.alloc ? Ux3.calcQuote(lk.alloc, v.cat, cc === null ? 0 : cc) : null }; ux3.calcCtx = { cat: v.cat }; } catch (eC) { m.calc = null; }
       m.pill = ux3Pill();
-      try { m.age = lk.alloc ? LockMode.updatedText(lkAllocAgeNow()) : ''; } catch (e) { m.age = ''; }
+      // never shown older than about 45 s without saying so: Updated N s ago, Refreshing, Could not refresh (with how old), and amber once past 90 s
+      try { var fr = lk.alloc ? ux3Fresh() : null; m.fresh = fr && fr.text ? fr : null; m.age = fr ? fr.text : ''; ux3.freshState = fr ? fr.state + (fr.stale ? '!' : '') : ''; } catch (e) { m.age = ''; m.fresh = null; }
       return m;
     }
     function ux3LockRow(l, now) {
@@ -40137,8 +40529,9 @@ var CompsPane = (function () {
       if (tab !== 'settings') ux3.armedOut = false;
       ux3.tab = tab; ux3.enter = true;
       if (tab === 'scan') { try { if (portalPane) leavePortal(); } catch (e) { /* stays */ } ux3Resize(); }
-      if ((tab === 'home' || tab === 'open') && lkView()) lkLoadAlloc(false);
+      if ((tab === 'home' || tab === 'open' || tab === 'scan' || tab === 'locks') && lkView()) lkLoadAlloc(false); // older than 20 s: read again (the lane a card sits in must not be an old one)
       if ((tab === 'home' || tab === 'locks') && lkView()) lkLoadLocks(false);
+      if (lkAllocV3()) lkAllocStart(); // the 30 s timer runs while any new-look screen is on and visible
       ux3Render();
       ux3SyncBack();
     }
@@ -40298,6 +40691,7 @@ var CompsPane = (function () {
       if (act.indexOf('cat:') === 0) { ux3.cat = act.slice(4); ux3Render(); return; }
       if (act.indexOf('grp:') === 0) { var gid = act.slice(4); if (ux3.exp[gid]) delete ux3.exp[gid]; else ux3.exp[gid] = true; ux3Render(); return; }
       if (act === 'info') { ux3.info = !ux3.info; ux3Render(); return; }
+      if (act === 'calc') { ux3.calcOpen = !ux3.calcOpen; ux3Render(); return; }
       if (act === 'copy' || act === 'csv') { lkAct(act, null); return; } // the lock screens' own Copy for ticket and Download CSV
       if (act === 'unq') { lkAct('unqueue', a.getAttribute('data-cert')); return; }
       if (act === 'refresh-alloc') { lkAct('alloc-refresh'); ux3Render(); return; }
@@ -40305,10 +40699,31 @@ var CompsPane = (function () {
       if (act === 'sheet1') { ux3AddToSheet(currentKey, true); return; }
       if (act === 'psheet') { ux3AddToSheet(null, false); return; }
     }
+    /** The names search of a specialty pot: what is typed is kept (it survives every redraw) and only the pot's names list is redrawn, so the box keeps the keyboard. */
+    /** The calculator's box: every keystroke redraws only its answer (the box keeps the keyboard). */
+    function ux3CalcType(input) {
+      ux3.calcV = String(input.value || '');
+      try {
+        var out = ux3.parts.main && ux3.parts.main.querySelector ? ux3.parts.main.querySelector('[data-u3-calcres]') : null;
+        var cents = Ux3.parseDollars(ux3.calcV);
+        if (out && lk.alloc) out.innerHTML = Ux3.calcResultHtml(Ux3.calcQuote(lk.alloc, ux3.calcCtx && ux3.calcCtx.cat, cents === null ? 0 : cents), cents);
+      } catch (e) { /* the next draw shows it */ }
+    }
+    function ux3NamesSearch(id, input) {
+      id = String(id);
+      var q = String(input.value || '');
+      if (q) ux3.nq[id] = q; else delete ux3.nq[id];
+      try {
+        var list = ux3.parts.main && ux3.parts.main.querySelectorAll ? ux3.parts.main.querySelectorAll('[data-u3-names]') : [];
+        for (var i = 0; i < list.length; i++) if (list[i].getAttribute('data-u3-names') === id) list[i].innerHTML = Ux3.namesListHtml(ux3.potNames[id] || [], q);
+      } catch (e) { /* the next draw shows it */ }
+    }
     /** The typing row: a cert, link or list goes through the page's cert box and Price it; a card name (Raw, or Auto without a long number) through the Singles pane's own find. */
     /** The typing in Search: every keystroke redraws the filters and results only (the box keeps the keyboard). */
     function ux3Input(ev) {
       var t = ev && ev.target;
+      if (t && t.getAttribute && t.getAttribute('data-u3-nq') !== null) { ux3NamesSearch(t.getAttribute('data-u3-nq'), t); return; }
+      if (t && t.getAttribute && t.getAttribute('data-u3-calc') !== null) { ux3CalcType(t); return; }
       if (!t || !t.getAttribute || t.getAttribute('data-u3-q') === null) return;
       ux3.q = String(t.value || ''); ux3.setF = null; ux3.yearF = null; ux3.slimit = 40;
       ux3Render();
