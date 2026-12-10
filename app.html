@@ -17544,11 +17544,9 @@ function arr(a) { return Array.isArray(a) ? a : []; }
 function on(o) {
   o = o || {};
   var s = String(o.search || '');
-  if (/(?:^|[?&])ux=0(?:&|$)/.test(s)) return false;
-  if (/(?:^|[?&])ux=3(?:&|$)/.test(s)) return true;
-  if (o.flag === '0') return false; // 'Use the old look': this phone stays on the old look
+  // (12/10: the old look is gone. Ice Floor is the only look for every signed-in login; ?ux=0 and a saved '0' no longer turn it off)
   if (typeof o.uid === 'string' && (o.uid === TEST_UID || o.uid === OWNER_UID)) return true; // the test login and Josh's owner login only, never a customer
-  return o.flag === '1';
+  return true;
 }
 
 // ── tokens: SPEC.md section 2 (Ice Floor, dark) ───────────────────────────
@@ -17622,6 +17620,11 @@ var THEME_DEFS = [
   { id: 'sunset', name: 'Sunset', c: { bg: '#1A0F12', surface: '#251519', surface2: '#301B20', surface3: '#3D242B', line: '#4A2A33', line2: '#5E3743', text: '#FFF1EA', text2: '#D9AEA4', text3: '#A67E74', acc: '#FF9A5C', deep: '#E5622B', ink: '#3A1304' } },
   { id: 'rose', name: 'Rose', c: { bg: '#1A0E15', surface: '#25141F', surface2: '#301A29', surface3: '#3D2234', line: '#4A2740', line2: '#5E3454', text: '#FFEFF6', text2: '#D9A9C6', text3: '#A67993', acc: '#FF7EB6', deep: '#E0388A', ink: '#3D0A24' } },
   { id: 'gold', name: 'Gold on black', c: { bg: '#0A0A08', surface: '#131310', surface2: '#1B1B16', surface3: '#25251D', line: '#2E2E22', line2: '#403F2E', text: '#FAF6E8', text2: '#C7BF98', text3: '#908968', acc: '#F5C84B', deep: '#C9961A', ink: '#2A1D00' } },
+  { id: 'crimson', name: 'Crimson on black', red: true, c: { bg: '#0D0507', surface: '#170A0D', surface2: '#200F13', surface3: '#2B161B', line: '#3A1E25', line2: '#4E2A33', text: '#FFF0F1', text2: '#D9A8AE', text3: '#B0828A', acc: '#FF4D5E', deep: '#D01E36', ink: '#3A0008' } },
+  { id: 'ruby', name: 'Ruby', red: true, c: { bg: '#14060E', surface: '#1F0A16', surface2: '#2A0F1E', surface3: '#37152A', line: '#4A1B36', line2: '#602647', text: '#FFEFF5', text2: '#E0A7BE', text3: '#B27E95', acc: '#FF3D8B', deep: '#C8115F', ink: '#3C0020' } },
+  { id: 'cherry', name: 'Cherry', red: true, c: { bg: '#12070A', surface: '#1C0C10', surface2: '#271217', surface3: '#33191F', line: '#44222A', line2: '#5A2F38', text: '#FFEEF0', text2: '#E2AEB6', text3: '#B4838B', acc: '#FF6B7A', deep: '#E02F45', ink: '#3D0510' } },
+  { id: 'scarlet', name: 'Scarlet (light)', red: true, light: true, c: { bg: '#FFF5F4', surface: '#FFFFFF', surface2: '#FDEAE8', surface3: '#F8D9D5', line: '#F0C9C4', line2: '#E2A9A2', text: '#2A0B0B', text2: '#6B3B3B', text3: '#865252', acc: '#B3141F', deep: '#8E0F18', ink: '#FFFFFF', pos: '#0B7A53', neg: '#B3141F', warn: '#8A5B00' } },
+  { id: 'redwhite', name: 'Red and white', red: true, light: true, c: { bg: '#FFFFFF', surface: '#FFF8F8', surface2: '#FFEDED', surface3: '#FFDEDE', line: '#F2C6C6', line2: '#E3A0A0', text: '#1A0808', text2: '#5E2B2B', text3: '#7F4A4A', acc: '#C4101D', deep: '#A00D17', ink: '#FFFFFF', pos: '#0B7A53', neg: '#B3141F', warn: '#8A5B00' } },
   { id: 'light', name: 'Light', light: true, c: { bg: '#F3F6F9', surface: '#FFFFFF', surface2: '#EAF0F5', surface3: '#DCE6EE', line: '#D3DEE7', line2: '#BFCCD8', text: '#0E1B26', text2: '#44586A', text3: '#5E7384', acc: '#0B6FA4', deep: '#075E8C', ink: '#FFFFFF', pos: '#0B7A53', neg: '#C0352B', warn: '#8A5B00' } }
 ];
 THEME_DEFS.forEach(function (t) { if (t.c) t.swatch = t.c.acc; });
@@ -18370,7 +18373,7 @@ RENDER.pile = function (m) {
     h += '<section class="u3-block" data-u3="pile-total"><div class="u3-eyebrow">' + esc(m.payLabel || 'You pay') + '</div><div class="u3-hero">' + heroNumber(m.payText || '$0.00', { size: 'md' }) +
       (!hidden && m.pctText ? '<div class="u3-pctcol"><div class="u3-pct u3-num" style="font-size:26px">' + esc(m.pctText) + '</div>' + (m.marketText ? '<div class="u3-of">of ' + esc(m.marketText) + ' market</div>' : '') + '</div>' : '') + '</div>' +
       '<div class="u3-stats" style="margin-top:10px;grid-template-columns:auto 1fr;gap:16px"><div style="background:none;border:0;padding:0"><div class="v">' + n + '</div><div class="l">' + (n === 1 ? 'card' : 'cards') + '</div></div>' +
-      (!hidden && m.underText ? '<div style="background:none;border:0;padding:0"><div class="v" style="color:var(--u3-c-pos)">' + esc(m.underText) + '</div><div class="l" style="color:var(--u3-c-pos)">under market</div></div>' : '<div style="background:none;border:0;padding:0"></div>') + '</div></section>';
+      '<div style="background:none;border:0;padding:0"></div></div></section>';
     h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-list">' + rows.map(function (r) { return pileRow(r, hidden); }).join('') + '</section>';
     if (m.checkNote) h += '<p class="u3-note" style="display:flex;gap:8px;align-items:flex-start;color:var(--u3-c-warn)">' + icon('alert', 18) + '<span>' + esc(m.checkNote) + '</span></p>';
   }
@@ -18608,7 +18611,8 @@ function sheetRow(c, hidden, coll, titles, photos) {
   var paid = c.costCents;
   var pct = paid !== null && paid !== undefined && c.mvCents ? pctOf(paid, c.mvCents) : '';
   var sub = '';
-  if (!hidden) sub = pct ? esc(pct) + ' of ' + esc(usd(c.mvCents)) + ' market' : c.mvCents ? 'Market ' + esc(usd(c.mvCents)) : '';
+  if (!hidden) sub = pct ? esc(pct) + ' of ' + esc(usd(c.mvCents)) + ' market' : c.mvCents ? 'Market ' + esc(usd(c.mvCents)) : c.why ? esc(c.why) : '';
+  if (c.bad) { title = 'Cert number missing'; sub = esc(c.bad); }
   var right = '<div class="u3-val"><div class="v u3-num"' + (paid === null || paid === undefined ? ' data-tone="warn"' : '') + '>' + (paid === null || paid === undefined ? 'No price' : esc(usd(paid))) + '</div>' + (sub ? '<div class="p">' + sub + '</div>' : '') + '</div>';
   return '<button type="button" class="u3-row u3-srow" data-u3-act="detail" data-key="' + esc(c.key) + '" data-u3-row="' + esc(c.key) + '" aria-label="Open ' + esc(nm || 'cert ' + c.cert) + '">' + thumbHtml(photos && photos[String(c.cert).replace(/^0+(?=d)/, '')] || '', c.grader, nm || ((c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert)) +
     '<div><div class="u3-name">' + title + '</div><div class="u3-meta">' + (c.grader ? chip(String(c.grader).toUpperCase(), { kind: 'quiet' }) : '') + (coll && c.listName ? chip(c.listName, { kind: 'quiet' }) : '') + '<span>Added ' + esc(dayText(c.at)) + '</span></div></div>' + right + '</button>';
@@ -18864,8 +18868,11 @@ RENDER.settings = function (m) {
     cam += srwToggle('scan', auto, 'scanmode:' + (auto ? 'tap' : 'auto'), 'Scan automatically', auto ? 'Point at a label and it reads itself' : 'Off: tap a label to scan it');
   }
   if (m.sound !== null && m.sound !== undefined) cam += srwToggle('bell', !!m.sound, 'sound', 'Sound and buzz on a read', 'Loud rooms: keep the buzz on');
-  arr(m.rawScope).forEach(function (s) { cam += srwToggle('box', !!s.on, 'rawscope:' + s.id, s.name, s.locked ? (s.on ? 'On, the only one you can scan' : 'Not bought right now') : 'Cards a photo may match'); });
   h += setGroup('Camera', cam, 'camera');
+  // Raw cards (singles) are their own group: Japanese SLABS are bought and price as usual, Japanese RAW cards are not (Josh 12/10)
+  var rawRows = '';
+  arr(m.rawScope).forEach(function (s) { rawRows += srwToggle('box', !!s.on, 'rawscope:' + s.id, s.name + ' raw', s.locked ? (s.on ? 'On: the raw cards we buy' : 'Not buying') : 'Photo matches look at these'); });
+  if (rawRows) h += setGroup('Raw cards we buy', rawRows + '<p class="u3-note" style="padding:4px 14px 12px">Raw means a card out of a slab. We buy English raw cards. We do not buy Japanese raw cards. Japanese slabs (PSA and CGC) are bought and price as usual.</p>', 'rawscope');
   if (m.ext) h += setGroup('External scanner', extScannerRows(m.ext), 'extscan');
   var pr = srwToggle('eye-off', !!m.hidden, 'hide', 'Hide staff numbers', 'Market value and percent leave the screen');
   if (m.adjust !== null && m.adjust !== undefined) pr += '<div class="u3-srw u3-adj" data-u3="adjust"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Offers up or down</b><small>Points of market</small></span><span class="u3-step"><button type="button" data-u3-act="adj:-0.5" aria-label="Lower every offer by half a point">' + icon('minus', 18) + '</button><b class="u3-num" data-u3="adjv">' + esc(m.adjustText || 'No change') + '</b><button type="button" data-u3-act="adj:0.5" aria-label="Raise every offer by half a point">' + icon('plus', 18) + '</button></span></div>';
@@ -18876,10 +18883,11 @@ RENDER.settings = function (m) {
   more += srw(m.offline ? 'wifi-off' : 'info', 'Connection status', 'What the app is telling you right now', '', 'tab:system');
   h += setGroup('Sheet and status', more, 'more');
   var cur = themeOf(m.theme);
-  var themes = '<div class="u3-themes" role="group" aria-label="Color theme">' + THEME_DEFS.map(function (t) { return '<button type="button" class="u3-theme" data-u3-act="theme:' + t.id + '" aria-pressed="' + (t.id === cur ? 'true' : 'false') + '" aria-label="' + esc(t.name) + ' theme"><span class="u3-sw" style="background:' + t.swatch + '"></span><span class="u3-nm">' + esc(t.name) + '</span></button>'; }).join('') + '</div>';
+  var themeBtn = function (t) { return '<button type="button" class="u3-theme" data-u3-act="theme:' + t.id + '" aria-pressed="' + (t.id === cur ? 'true' : 'false') + '" aria-label="' + esc(t.name) + ' theme"><span class="u3-sw" style="background:' + t.swatch + '"></span><span class="u3-nm">' + esc(t.name) + '</span></button>'; };
+  var themes = '<div class="u3-themes" role="group" aria-label="Color theme">' + THEME_DEFS.filter(function (t) { return !t.red; }).map(themeBtn).join('') + '</div>' +
+    '<div class="u3-note" style="padding:0 14px">Red themes</div><div class="u3-themes" role="group" aria-label="Red themes">' + THEME_DEFS.filter(function (t) { return t.red; }).map(themeBtn).join('') + '</div>';
   h += setGroup('Theme', themes, 'theme');
-  h += setGroup('Look', srw('home', 'Use the old look', 'Switch this phone back to the previous screens', '', 'exit'), 'look');
-  var acct = srw('close', m.armedOut ? 'Tap again to log out' : 'Log out', m.version || '', '', 'signout', { tone: 'neg', noChev: true }) + srw('trash', 'Delete account', 'Opens the account window. You confirm with your password there.', '', 'delete', { tone: 'neg' });
+  var acct = srw('close', m.armedOut ? 'Tap again to log out' : 'Log out', 'Signs you out on this phone', '', 'signout', { tone: 'neg', noChev: true }) + srw('trash', 'Delete account', 'Opens the account window. You confirm with your password there.', '', 'delete', { tone: 'neg' });
   h += setGroup('Account', acct, 'account');
   return h + '</div>';
 };
@@ -37182,6 +37190,8 @@ var CompsPane = (function () {
     /** May this mode lock? Both sourcer modes lock through the same function at the same payout (Triumph's % minus the person's cut):
         'lock' and 'price_lock'. Not 'check' (nobody has said who this login is) and not 'off' (an owner). */
     function lkLocks(mode) { return mode === 'lock' || mode === 'price_lock'; }
+    /** Open and Locks can be READ by this login: a lock or price + lock sourcer, and the owner (12/10: the owner's tabs said "Lock accounts only" and did nothing). The scan paths still use lkLocks / lkOn alone. */
+    function lkView() { try { return lkLocks(lk.mode) || (!!session && roleState() === 'owner'); } catch (e) { return false; } }
     /** Are the lock screens in charge of the scanner (lock or check)? Then no Card Ladder, no pile, no owner pricing. A 'price_lock'
         account is NOT here: it keeps the pricing screen (the pile, the rate sheets, Card Ladder's average) and gets a Lock card under
         the card on screen (plOn). An owner is in neither. */
@@ -37282,9 +37292,19 @@ var CompsPane = (function () {
     function lkStopTimer() { if (lkTimer !== null) { clearInterval(lkTimer); lkTimer = null; } }
 
     // ── the function: one request, the session refreshed once on a 401, every way it can go wrong named ──
+    /** A plain lookup of a few certs for the Sheet rows of a lock or price + lock SOURCER (their lookups are logged and cleaned off the draft nightly). Never lock, queue or submit. */
+    function lkLookupMany(certs) { return lkCall('lookup', { certs: certs }); }
     function lkCall(action, extra) {
       // the function is only ever asked for a login the server has called a sourcer
       if (!lkLocks(lk.mode)) return Promise.resolve({ ok: false, status: 0, body: {}, notReady: true });
+      return lkSend(action, extra);
+    }
+    /** The two READ-ONLY screens (Open: allocation, Locks: locks) are open to the owner as well (12/10); nothing else is. */
+    function lkRead(action) {
+      if ((action !== 'allocation' && action !== 'locks') || !lkView()) return Promise.resolve({ ok: false, status: 0, body: {}, notReady: true });
+      return lkSend(action);
+    }
+    function lkSend(action, extra) {
       var payload = { action: action };
       Object.keys(extra || {}).forEach(function (k) { payload[k] = extra[k]; });
       function once() {
@@ -37841,7 +37861,7 @@ var CompsPane = (function () {
       lk.allocBusy = true; lk.allocErr = '';
       renderLockAlloc();
       var gen = lk.gen;
-      return lkCall('allocation').then(function (r) {
+      return lkRead('allocation').then(function (r) {
         if (lk.gen !== gen) return; // another login took the phone
         lk.allocBusy = false;
         if (r.ok && r.body && r.body.ok === true) {
@@ -37967,7 +37987,7 @@ var CompsPane = (function () {
       if (!force && lk.data && Date.now() - lk.dataAt < LK_STALE_MS) { renderLock(); return Promise.resolve(); }
       lk.dataBusy = true; lk.dataErr = '';
       if (lk.tab === 'locks') renderLockLocks();
-      return lkCall('locks').then(function (r) {
+      return lkRead('locks').then(function (r) {
         lk.dataBusy = false;
         if (r.ok && r.body && r.body.ok === true) {
           lk.data = { locks: r.body.locks || [], queued: r.body.queued || [], notLocked: r.body.notLocked || [], pending: r.body.pending || [] };
@@ -38372,6 +38392,7 @@ var CompsPane = (function () {
     function ux3Hall() { try { return localStorage.getItem(Ux3.HALL_KEY) === '1'; } catch (e) { return false; } }
     function ux3Want() {
       if (!session) return false;
+      try { if (window.IOP_NO_NEWLOOK === true) return false; } catch (e) { /* the production page never sets it */ }
       var search = '';
       try { search = typeof location !== 'undefined' && location && typeof location.search === 'string' ? location.search : ''; } catch (e) { search = ''; }
       // the link ?ux=3 also switches this phone back to the new look for good (after "Use the old look" stored a '0'), as the v2 link does
@@ -38428,7 +38449,7 @@ var CompsPane = (function () {
       ux2Wrap(); // the page's own redraws (a card, the pile, the locks, a cert being read, the raw tray) reach ux2Touch, which now draws v3
       if (!ux3.noticeWrapped) { ux3.noticeWrapped = true; var oln = lkNotice; lkNotice = function (text) { var r = oln.apply(this, arguments); if (ux3.on && text) { try { ux3Toast(String(text)); } catch (e) { /* the page's own notice stands */ } } return r; }; } // Copied / Saved / could not copy: v3 says it as its toast
       try { if (portalPane) leavePortal(); } catch (e) { /* the scanner is what shows */ }
-      if (lkLocks(lk.mode)) { lkLoadAlloc(false); lkLoadLocks(false); }
+      if (lkView()) { lkLoadAlloc(false); lkLoadLocks(false); }
       ux3Resize();
       ux3Render();
     }
@@ -38687,7 +38708,7 @@ var CompsPane = (function () {
       return v;
     }
     function ux3OpenModel() {
-      var m = { unavailable: !lkLocks(lk.mode) && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline(), info: ux3.info, notes: [LockMode.ALLOC_NOTES.shared, LockMode.ALLOC_NOTES.aboutRate, LockMode.ALLOC_NOTES.psa] };
+      var m = { unavailable: !lkView() && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline(), info: ux3.info, notes: [LockMode.ALLOC_NOTES.shared, LockMode.ALLOC_NOTES.aboutRate, LockMode.ALLOC_NOTES.psa] };
       if (m.unavailable) return m;
       m.loading = lk.mode === 'check' || (lk.allocBusy && !lk.alloc);
       m.hasAlloc = !!lk.alloc; m.err = lk.allocErr || '';
@@ -38703,7 +38724,7 @@ var CompsPane = (function () {
       return { name: parts.card || r.name, number: parts.number || '', set: parts.set || '', grader: l.grader, grade: gradeNum(l.grade), certText: l.cert !== null && l.cert !== undefined && l.cert !== '' ? [l.grader ? String(l.grader).toUpperCase() : '', l.cert].filter(Boolean).join(' ') : '', cert: String(l.cert), when: r.when, you: r.youGet, rate: r.rate, market: String(r.market || '').replace(/\.00$/, ''), note: r.note, reason: l.reason || '' };
     }
     function ux3LocksModel() {
-      var m = { unavailable: !lkLocks(lk.mode) && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline() }; // the page's notices (Copied, Saved) come up as v3's toast: see ux3Mount
+      var m = { unavailable: !lkView() && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline() }; // the page's notices (Copied, Saved) come up as v3's toast: see ux3Mount
       if (m.unavailable) return m;
       var d = lk.data, now = Date.now();
       m.hasData = !!d; m.loading = lk.mode === 'check' || (!d && lk.dataBusy); m.err = lk.dataErr || '';
@@ -38722,7 +38743,7 @@ var CompsPane = (function () {
       return m;
     }
     function ux3HomeModel() {
-      var m = { unavailable: !lkLocks(lk.mode) && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline(), pile: null };
+      var m = { unavailable: !lkView() && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline(), pile: null };
       var hr = null;
       try { hr = new Date().getHours(); } catch (e) { hr = null; }
       m.greeting = Ux3.greetingText(hr, ux3Name());
@@ -38755,7 +38776,7 @@ var CompsPane = (function () {
     function ux3Notices() {
       var out = [];
       var te = '';
-      try { if (lkLocks(lk.mode)) te = (lk.allocErr && !lk.allocBusy ? lk.allocErr : '') || (lk.dataErr && !lk.dataBusy ? lk.dataErr : ''); } catch (e) { te = ''; }
+      try { if (lkView()) te = (lk.allocErr && !lk.allocBusy ? lk.allocErr : '') || (lk.dataErr && !lk.dataBusy ? lk.dataErr : ''); } catch (e) { te = ''; }
       if (te && !ux3Offline() && !/^Signed out/.test(te)) {
         if (/^No signal/.test(te)) out.push({ id: 'signal', tone: 'warn', icon: 'wifi-off', text: 'No signal. The last numbers stay on screen and the app keeps trying.', more: 'Check your connection. Anything you add to the Sheet is kept on this phone.' });
         else out.push({ id: 'triumph', tone: 'warn', icon: 'alert', text: 'Triumph is not answering. The last numbers stay on screen and the app keeps trying.', more: 'The last read said: ' + te });
@@ -38773,6 +38794,74 @@ var CompsPane = (function () {
       try { ux2PileModel().rows.forEach(function (r) { if (r.cert && r.name) t[String(r.cert)] = r.name + (r.number ? ' ' + r.number : ''); }); } catch (e) { t = {}; }
       return t;
     }
+    /** What a lookup said about a Sheet row's cert (Josh 12/10: rows had no name, photo or value): kept on the phone under the cert, so a row shows its card, its market value and our payout
+        and percent, and a cert the lookup could not value says why. A lookup runs for the rows that lack something (at most 10 at a time, a cert at most every 5 minutes, a miss again after 10). */
+    var ROWS_KEY = 'iopUx3Rows';
+    var rowFacts = (function () { try { var j = JSON.parse(localStorage.getItem(ROWS_KEY) || '{}'); return j && typeof j === 'object' ? j : {}; } catch (e) { return {}; } })();
+    function ux3RowFactsSave() {
+      try {
+        var ks = Object.keys(rowFacts);
+        if (ks.length > 400) ks.sort(function (a, b) { return (rowFacts[a].at || 0) - (rowFacts[b].at || 0); }).slice(0, ks.length - 400).forEach(function (k) { delete rowFacts[k]; });
+        localStorage.setItem(ROWS_KEY, JSON.stringify(rowFacts));
+      } catch (e) { /* kept for this visit */ }
+    }
+    ux3.rowTry = {};
+    function ux3RowCertOk(cert) { return /^\d{5,20}$/.test(String(cert)) && !/^0+$/.test(String(cert)); }
+    function ux3FillRows(cards, titles) {
+      if (!lkLocks(lk.mode) && !(!!session && roleState() === 'unknown')) return; // sourcers only: an owner's Sheet makes no lookup (Penguin 11/24: it put every cert on Josh's Triumph draft)
+      if (!lkView()) { // the login's role is not known yet (it arrives a moment after the page opens): look again shortly, a few times
+        if (cards.length && !ux3.rowWait && (ux3.rowWaits = (ux3.rowWaits || 0) + 1) <= 6) ux3.rowWait = setTimeout(function () { ux3.rowWait = 0; if (ux3.on && ux3.tab === 'sheet') ux3Render(); }, 1500);
+        return;
+      }
+      if (ux3Offline() || ux3.rowBusy) return;
+      var now = Date.now(), want = [];
+      cards.forEach(function (c) {
+        if (!ux3RowCertOk(c.cert)) return;
+        var k = Certs.certKey(String(c.cert)), f = rowFacts[k];
+        var lacks = c.costCents === null || c.costCents === undefined || c.mvCents === null || c.mvCents === undefined || !(titles && titles[c.cert]) || !lkPhotoOf(c.cert);
+        if (!lacks) return;
+        if (f && !(f.miss ? now - f.at > 600000 : now - (f.at || 0) > 21600000)) return; // asked recently
+        if (ux3.rowTry[k] && now - ux3.rowTry[k] < 300000) return;
+        want.push(k);
+      });
+      want = want.slice(0, 10);
+      if (!want.length) return;
+      want.forEach(function (k) { ux3.rowTry[k] = now; });
+      ux3.rowBusy = true;
+      lkLookupMany(want).then(function (r) {
+        ux3.rowBusy = false;
+        if (!r || !r.ok || !r.body || !Array.isArray(r.body.results)) return; // no answer: tried again later
+        r.body.results.forEach(function (x) {
+          if (!x || x.cert === undefined || x.cert === null) return;
+          var k = Certs.certKey(String(x.cert));
+          if (x.error) { rowFacts[k] = { at: Date.now(), miss: 'The lookup did not answer' }; return; }
+          rowFacts[k] = { at: Date.now(), t: x.card || '', g: x.grade || '', mv: typeof x.marketValue === 'number' ? Math.round(x.marketValue * 100) : null, pay: typeof x.youGetDollars === 'number' ? Math.round(x.youGetDollars * 100) : null, pct: typeof x.youGetPct === 'number' ? x.youGetPct : null, miss: typeof x.marketValue === 'number' ? '' : 'No market value yet' };
+          try { lkPhotoNote(x); } catch (e) { /* no photo */ }
+        });
+        ux3RowFactsSave(); ux3.cache = {}; if (ux3.on) ux3Render();
+      }, function () { ux3.rowBusy = false; });
+    }
+    /** A Sheet list with each card's missing parts filled from what the lookup said, and its totals worked out again from that (cents, nothing rounded but the percent). */
+    function ux3WithFacts(list, titles) {
+      if (!list || !Array.isArray(list.cards)) return list;
+      var cards = list.cards.map(function (c) {
+        var f = rowFacts[Certs.certKey(String(c.cert))], o = Object.assign({}, c);
+        if (!ux3RowCertOk(c.cert)) { o.bad = 'This row has no cert number. Open it and remove it.'; return o; }
+        if (f && f.t && titles && !titles[c.cert]) titles[c.cert] = f.t;
+        if (o.mvCents === null || o.mvCents === undefined) { if (f && f.mv != null) o.mvCents = f.mv; }
+        if (o.costCents === null || o.costCents === undefined) { if (f && f.pay != null) { o.costCents = f.pay; o.derived = true; } }
+        if ((o.mvCents === null || o.mvCents === undefined)) o.why = f ? (f.miss || 'No market value yet') : (lkLocks(lk.mode) && !ux3Offline() ? 'Looking up the value' : 'No market value yet');
+        return o;
+      });
+      var t = { count: cards.length, costed: 0, costCents: 0, marketCents: 0, bothMarketCents: 0, pct: null };
+      cards.forEach(function (c) {
+        var hasMv = typeof c.mvCents === 'number', hasPay = typeof c.costCents === 'number';
+        if (hasMv) t.marketCents += c.mvCents;
+        if (hasPay) { t.costed++; t.costCents += c.costCents; if (hasMv) t.bothMarketCents += c.mvCents; }
+      });
+      if (t.bothMarketCents > 0) t.pct = Math.round(cards.filter(function (c) { return typeof c.costCents === 'number' && typeof c.mvCents === 'number'; }).reduce(function (s, c) { return s + c.costCents; }, 0) / t.bothMarketCents * 1000) / 10;
+      return Object.assign({}, list, { cards: cards, totals: t });
+    }
     function ux3SheetModel() {
       var raw = null;
       try { raw = SheetPane.v3(); } catch (e) { raw = null; }
@@ -38780,6 +38869,7 @@ var CompsPane = (function () {
       if (!raw) return m;
       m.visit = raw.open; m.coll = raw.coll; m.lists = raw.sheets; m.sync = raw.owner ? raw.sync : null; m.canExport = raw.canExport; m.costed = raw.costed;
       m.titles = ux3Titles();
+      try { ux3FillRows((raw.open && raw.open.cards) || [], m.titles); m.visit = ux3WithFacts(raw.open, m.titles); } catch (e) { /* the plain rows stand */ }
       // cert -> the photo a lookup gave. The pile's own lookups carry it (pileMeta) and are copied into the lock photo map, which the phone keeps, so a Sheet row shows its card now and after a restart
       try { pile.list().forEach(function (c) { var mt = pileMeta[pileMetaKey(c.grader, c.certKey)]; var u = mt && mt.facts ? CardView.photoSrc(mt.facts.imageUrl) : ''; if (u) lkPhotoNote({ cert: c.cert != null ? c.cert : c.certKey, imageUrl: u }); }); } catch (e) { /* the map below is what there is */ }
       m.photos = lkPhotos.map;
@@ -39074,7 +39164,7 @@ var CompsPane = (function () {
       setTimeout(ux3SyncBack, 0);
     });
     // The network came back: read the lock numbers again now, so a "No signal" strip from the dead spell does not outlast it (phone test 12/9: it stayed for good).
-    window.addEventListener('online', function () { try { if (ux3.on && lkLocks(lk.mode)) { lkLoadAlloc(true); lkLoadLocks(true); } } catch (e) { /* the next screen change reads them */ } });
+    window.addEventListener('online', function () { try { if (ux3.on && lkView()) { lkLoadAlloc(true); lkLoadLocks(true); } } catch (e) { /* the next screen change reads them */ } });
     // (Android's web view skips an entry made with no tap since, so it is also re-made on a tap, as Scan's is.)
     document.addEventListener('pointerdown', function () { try { if (ux3.on) ux3SyncBack(); } catch (e) { /* Back follows on the next change */ } }, true);
     function ux3SetTab(tab) {
@@ -39083,8 +39173,8 @@ var CompsPane = (function () {
       if (tab !== 'settings') ux3.armedOut = false;
       ux3.tab = tab; ux3.enter = true;
       if (tab === 'scan') { try { if (portalPane) leavePortal(); } catch (e) { /* stays */ } ux3Resize(); }
-      if ((tab === 'home' || tab === 'open') && lkLocks(lk.mode)) lkLoadAlloc(false);
-      if ((tab === 'home' || tab === 'locks') && lkLocks(lk.mode)) lkLoadLocks(false);
+      if ((tab === 'home' || tab === 'open') && lkView()) lkLoadAlloc(false);
+      if ((tab === 'home' || tab === 'locks') && lkView()) lkLoadLocks(false);
       ux3Render();
       ux3SyncBack();
     }
@@ -39482,6 +39572,11 @@ var CompsPane = (function () {
       // the locks answer carries the cap ({ limit, outstanding }); the page's own handling of it is untouched
       var ok = lkCall; lkCall = function (action) {
         var p = ok.apply(this, arguments);
+        if (action !== 'locks' || !p || !p.then) return p;
+        return p.then(function (r) { try { ux2.cap = r && r.body && r.body.cap && typeof r.body.cap === 'object' ? r.body.cap : null; } catch (e) { ux2.cap = null; } return r; });
+      };
+      var okr = lkRead; lkRead = function (action) {
+        var p = okr.apply(this, arguments);
         if (action !== 'locks' || !p || !p.then) return p;
         return p.then(function (r) { try { ux2.cap = r && r.body && r.body.cap && typeof r.body.cap === 'object' ? r.body.cap : null; } catch (e) { ux2.cap = null; } return r; });
       };
