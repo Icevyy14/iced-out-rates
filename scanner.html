@@ -17116,6 +17116,14 @@ function groupNote(open) {
  * Returns { cats: [{key,label,active}], cat, groups: [{ id, name, rules, usedPct, usedText, leftText, pct, status, full, expandable, expanded, subs, fullCount, fullList, fullsOpen }], empty }.
  * A group row carries ONE percent: the shared one, or "from X%" (the lowest) when its open sub-ranges differ.
  */
+/** What a lane's cards need, as Triumph's own screen prints it: "Grade 7+ · Conf 4+ · 7+ certs". */
+function rulesOf(g) {
+  var parts = [];
+  if (hasNum(g.minGrade) && Number(g.minGrade) > 0) parts.push('Grade ' + g.minGrade + '+');
+  if (hasNum(g.minConf) && Number(g.minConf) > 0) parts.push('Conf ' + g.minConf + '+');
+  if (g.certRule === 'seven') parts.push('7+ certs');
+  return parts.join(' \u00b7 ');
+}
 function openView(a, st, isOpen) {
   st = st || {};
   // open = the function says so (a rate covers it, not full) and something is left; a range with less left than its lowest price still holds one cheaper card
@@ -17142,7 +17150,7 @@ function openView(a, st, isOpen) {
       var id = String(g.id);
       var expandable = open.length > 1;
       groups.push({
-        id: id, name: rangeText(g.min, g.max), rules: hasNum(g.minGrade) && Number(g.minGrade) > 0 ? 'Grade ' + g.minGrade + '+' : '',
+        id: id, name: rangeText(g.min, g.max), rules: rulesOf(g),
         usedPct: usedPct, usedText: unl ? 'No limit' : usedPct + '% used', leftText: unl ? 'Unlimited' : (isFull ? 'Full' : dollarsShort(g.left) + ' left'),
         pct: pct, note: open.length ? groupNote(open) : '', status: isFull ? 'FULL' : statusOf(g), full: isFull, expandable: expandable, expanded: expandable && !!(st.expanded || {})[id],
         openCount: open.length,
@@ -18226,7 +18234,7 @@ function stat(value, label) { return '<div class="u3-stat"><b>' + esc(value) + '
 /** pct 0..100 (clamped); tone 'warn' (over 90% used) or 'full' (100%). */
 function meter(pct, tone) {
   var p = isNum(Number(pct)) ? Math.max(0, Math.min(100, Math.round(Number(pct)))) : 0;
-  var t = tone || (p >= 100 ? 'full' : p > 90 ? 'warn' : '');
+  var t = tone === 'none' ? '' : tone || (p >= 100 ? 'full' : p > 90 ? 'warn' : '');
   return '<div class="u3-track"' + (t ? ' data-tone="' + t + '"' : '') + ' role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p + '"><i style="transform:scaleX(' + (p / 100) + ')"></i></div>';
 }
 /** points: [{ x:0..1, y:0..1 }] (CardView.salesView's spark: oldest left). Fewer than 2 points: an honest empty state, never a drawn line. clvY: the baseline. */
@@ -39513,7 +39521,7 @@ var CompsPane = (function () {
         m.open = ld ? { state: 'loading' } : { state: 'error', err: lk.allocErr };
       } else {
         var v = ux3OpenGroups(), open = v.groups.filter(function (g) { return !g.full; });
-        m.lanes = { state: 'ok', big: String(open.length), of: ' of ' + v.groups.length, pct: v.groups.length ? Math.round(open.length / v.groups.length * 100) : 0, tone: v.groups.length && !open.length ? 'full' : '' };
+        m.lanes = { state: 'ok', big: String(open.length), of: ' of ' + v.groups.length, pct: v.groups.length ? Math.round(open.length / v.groups.length * 100) : 0, tone: v.groups.length && !open.length ? 'full' : 'none' }; // all lanes open is a good thing: the bar never turns red for it
         m.open = open.length ? { state: 'ok', label: v.label, groups: open.slice(0, 3) } : { state: 'none', label: v.label };
       }
       return m;
