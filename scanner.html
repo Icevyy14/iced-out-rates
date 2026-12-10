@@ -17939,6 +17939,7 @@ function baseCss() {
     '.u3-ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}',
     '.u3-num{font-family:var(--u3-display);font-variant-numeric:tabular-nums lining-nums;font-variation-settings:"opsz" 96;letter-spacing:-.02em}',
     // header
+    '.u3-top.u3-home{flex-wrap:wrap;row-gap:8px}.u3-top.u3-home>div{flex:1 1 150px}',
     '.u3-top{min-height:80px;padding:calc(34px + env(safe-area-inset-top,0px)) var(--u3-s4) 8px;display:flex;align-items:center;gap:var(--u3-s3)}',
     '.u3-top h1{font:700 22px/1.2 var(--u3-display);letter-spacing:-.02em;flex:1;min-width:0}.u3-top .u3-sub{font-size:12.5px;color:' + C('text2') + ';font-weight:500;margin-top:1px}',
     '.u3-disc{width:44px;height:44px;display:grid;place-items:center;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';color:' + C('text') + ';border:var(--u3-bw) solid ' + C('line') + ';flex:none}',
@@ -18080,7 +18081,7 @@ function baseCss() {
     '.u3-hl{padding:7px 0 8px;border-top:1px solid ' + C('line') + ';display:flex;flex-direction:column;gap:5px}.u3-hl:first-of-type{border-top:0}.u3-hl .top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.u3-hl .rg{font:700 17px/1.1 var(--u3-display);letter-spacing:-.02em}.u3-hl .rg em{font:500 13px var(--u3-body);font-style:normal;color:' + C('text2') + ';margin-left:4px}',
     '.u3-hl .top b{font:800 20px/1 var(--u3-display);color:' + C('ice') + '}.u3-hl[data-tone=warn] .top b{color:' + C('warn') + '}.u3-hl[data-tone=full] .top b{color:' + C('neg') + '}.u3-hl[data-tone=full]{opacity:.6}.u3-hl .u3-track{height:8px;border-radius:4px}.u3-hl .st{display:flex;justify-content:space-between;font-size:12.5px;color:' + C('text2') + '}',
     '.u3-rc{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid ' + C('line') + '}.u3-rc:first-of-type{border-top:0}.u3-rc i{width:9px;height:9px;border-radius:50%;background:' + C('pos') + ';flex:none}.u3-rc .l{flex:1;min-width:0}.u3-rc .u3-name{font-size:14.5px}.u3-rc>b{font:700 17px var(--u3-display);letter-spacing:-.02em}',
-    '.u3-statrow{display:flex;align-items:center;gap:10px;min-height:32px}.u3-statrow .t{font-size:13.5px;color:' + C('text2') + ';min-width:0}',
+    '.u3-statrow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-height:32px}.u3-statrow .t{font-size:13.5px;color:' + C('text2') + ';min-width:0;flex:1 1 220px}',
     '.u3-seg[data-scroll]{overflow-x:auto;scrollbar-width:none}.u3-seg[data-scroll]::-webkit-scrollbar{display:none}.u3-seg[data-scroll] button{flex:none;padding:7px 14px}',
     '.u3-ln{width:100%;text-align:left;display:flex;flex-direction:column;gap:8px;padding:14px 12px 12px}.u3-ln[data-tone=warn]{border-color:' + C('warn-line') + '}.u3-ln[data-tone=full]{opacity:.6}',
     '.u3-ln .top{display:flex;align-items:center;justify-content:space-between;gap:8px}.u3-ln .rg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:700 19px/1.1 var(--u3-display);letter-spacing:-.02em;min-width:0}.u3-ln .pc{text-align:right;flex:none}',
@@ -39458,6 +39459,8 @@ var CompsPane = (function () {
       m.loading = lk.mode === 'check' || (lk.allocBusy && !lk.alloc);
       m.hasAlloc = !!lk.alloc; m.err = lk.allocErr || '';
       if (lk.alloc && lk.alloc.ownLookupsCounted) m.notes.push(LockMode.ALLOC_NOTES.counted);
+      // the owner reads the same lanes read-only, at Triumph's own percent: sourcers see their cut less (the function says how many points)
+      if (lk.alloc && lk.alloc.ownerView === true) m.notes.unshift('You are looking at this as the owner: the percents are what we are paid, and nothing here can be locked. Sourcers see ' + (Number(lk.alloc.sourcerCutPoints) > 0 ? lk.alloc.sourcerCutPoints + ' points' : 'a little') + ' less.');
       var v = ux3OpenGroups();
       m.cats = v.cats; m.label = v.label; m.groups = v.groups; m.empty = v.empty;
       m.pill = ux3Pill();
