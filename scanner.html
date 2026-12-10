@@ -5597,6 +5597,8 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
 // Demo mode for marketing recordings: with ?demo=1 in the URL this script (loaded BEFORE the page's main script) signs in a fake owner session and answers every
 // call that would leave the page (Supabase, the edge functions, Triumph, Card Ladder, TCGplayer, card images, fonts) from canned FICTIONAL data, so no real
 // request is ever made. Same-origin calls pass through. Nothing real is touched: with a real login already stored it does nothing at all.
+// ?demo=sourcer is the same thing as a fake SOURCER ("Demo Sourcer", price + lock, Singles and Sheet on): what a sourcer sees, with no real account and no password.
+// Both show a small DEMO ribbon in a corner. Locking and queueing never reach anything: the fake answers come from memory only.
 // Plain ES5, no dependencies. Browser: sets window.IOPDemo and installs itself. Node: module.exports = the same object (nothing is installed on require).
 'use strict';
 
@@ -5604,6 +5606,11 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   var AUTH_KEY = 'iopScannerAuth';
   var DEMO_EMAIL = 'demo@example.test';
   var UID = 'd3214c2a-4222-4171-9153-fe7ec466fc24'; // the owner uid the page treats as the owner
+  // ?demo=sourcer: a fake SOURCER login (never the owner uid)
+  var SRC_EMAIL = 'demo-sourcer@example.test';
+  var SRC_UID = 'de50c0de-5000-4000-8000-000000000001';
+  var SRC_NAME = 'Demo Sourcer';
+  var SHEETS_KEY = 'iopSheets';
   var DAY = 86400000;
 
   // ── fictional slabs: round numbers, made-up certs, never a real payout ──
@@ -5617,9 +5624,32 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   var PCT = 85; // the demo rate, a plain round number
   var NOT_FOUND = 'No market value found.';
 
+  // ── the sourcer demo's fictional extras: the fake locks and the seeded Sheet rows point at these ──
+  var EXTRAS = [
+    { cert: '99000101', card: '2023 Pokemon Scarlet Violet 151 Mew ex #232 Special Illustration Rare', short: 'Mew ex', grade: '10', year: 2023, marketC: 12000, avg3C: 11800, clC: 12000, color: '#E58FB5', category: 'pokemon' },
+    { cert: '99000102', card: '2022 One Piece Romance Dawn Monkey D. Luffy #001 Leader Alternate Art', short: 'Luffy', grade: '10', year: 2022, marketC: 8500, avg3C: 8400, clC: 8500, color: '#C0392B', category: 'one_piece' },
+    { cert: '99000103', card: '2021 Pokemon Evolving Skies Gengar VMAX #203 Alternate Art', short: 'Gengar VMAX', grade: '10', year: 2021, marketC: 45000, avg3C: 44000, clC: 45000, color: '#5B3E8C', category: 'pokemon' },
+    { cert: '99000104', card: '1999 Pokemon Base Set Machamp #8 1st Edition Holo', short: 'Machamp', grade: '9', year: 1999, marketC: 6000, avg3C: 5900, clC: 6000, color: '#8A7A5C', category: 'pokemon' }
+  ];
+  var LOCKED_CERTS = ['99000101', '99000102', '99000103']; // the fake "this week" locks
+  // the seeded Sheet rows: four cards that are not among the locks (a cert already locked is listed under Locked, not on a sheet)
+  EXTRAS.push({ cert: '99000105', card: '2022 Pokemon Lost Origin Giratina V #186 Alternate Art', short: 'Giratina V', grade: '10', year: 2022, marketC: 18000, avg3C: 17600, clC: 18000, color: '#5A4A7A', category: 'pokemon' });
+  EXTRAS.push({ cert: '99000106', card: '2022 One Piece Paramount War Portgas D. Ace #119 Secret Rare', short: 'Ace', grade: '9', year: 2022, marketC: 9500, avg3C: 9300, clC: 9500, color: '#D35400', category: 'one_piece' });
+  EXTRAS.push({ cert: '99000107', card: '2020 Pokemon Champions Path Charizard V #079', short: 'Charizard V', grade: '10', year: 2020, marketC: 30000, avg3C: 29200, clC: 30000, color: '#B03A2E', category: 'pokemon' });
+  var SHEET_CERTS = ['99000104', '99000105', '99000106', '99000107'];
+  // how each of the four scan certs reads for a sourcer: confidence, grade, whether Triumph takes it, the refusal, the percent
+  var SRC_OVERRIDE = {
+    '99000001': { grade: '10', conf: 4, ok: true, pct: 80 },
+    '99000002': { grade: '9', conf: 2, ok: false, code: 'confidence' },
+    '99000003': { grade: '6', conf: 4, ok: false, code: 'grade' },
+    '99000004': { grade: '9', conf: 4, ok: true, pct: 75 }
+  };
+  var REASONS = { confidence: 'Not enough recent sales to value it.', grade: 'The grade is too low.', already_locked: 'Already locked.', other: 'Not accepted right now.' };
+
   function bySlab(cert) { for (var i = 0; i < SLABS.length; i++) if (SLABS[i].cert === cert) return SLABS[i]; return null; }
   function certList() { var o = []; for (var i = 0; i < SLABS.length; i++) o.push(SLABS[i].cert); return o; }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function round2(n) { return Math.round(n * 100) / 100; }
 
   /** A card face as an inline SVG data URI: a colored card with the name, never a photo. */
   function cardSvg(name, color) {
@@ -5643,36 +5673,200 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     }
     return out;
   }
-  function makeJwt(nowMs) {
-    var claims = { sub: UID, exp: Math.floor((nowMs || Date.now()) / 1000) + 30 * 86400, role: 'authenticated', email: DEMO_EMAIL };
+  function makeJwt(nowMs, kind) {
+    var sr = kind === 'sourcer';
+    var claims = { sub: sr ? SRC_UID : UID, exp: Math.floor((nowMs || Date.now()) / 1000) + 30 * 86400, role: 'authenticated', email: sr ? SRC_EMAIL : DEMO_EMAIL };
     return 'h.' + b64url(JSON.stringify(claims)) + '.s';
   }
-  function isDemo(search) { return /(^|[?&])demo=1(&|$)/.test(String(search || '')); }
+  /** 'owner' (?demo=1), 'sourcer' (?demo=sourcer) or null. */
+  function kindOf(search) {
+    var m = /(^|[?&])demo=(1|sourcer)(&|$)/.exec(String(search || ''));
+    return m ? (m[2] === 'sourcer' ? 'sourcer' : 'owner') : null;
+  }
+  function isDemo(search) { return kindOf(search) !== null; }
 
   /** Writes the fake session, unless a real one is there. Returns 'written' | 'kept' (already the demo session) | 'real' (a real login: nothing stored). */
-  function ensureSession(storage, nowMs) {
-    var cur = null;
+  function ensureSession(storage, nowMs, kind) {
+    var email = kind === 'sourcer' ? SRC_EMAIL : DEMO_EMAIL;
+    var cur = null, same = false;
     try { cur = storage.getItem(AUTH_KEY); } catch (e) { return 'real'; }
     if (cur) {
       var p = null;
       try { p = JSON.parse(cur); } catch (e) { p = null; }
-      if (!p || p.email !== DEMO_EMAIL) return 'real'; // anything that is not the demo session is treated as real and left alone
+      // anything that is not one of the two demo sessions is treated as real and left alone; the OTHER demo kind's session is only a demo, so it is swapped
+      if (!p || (p.email !== DEMO_EMAIL && p.email !== SRC_EMAIL)) return 'real';
+      same = p.email === email;
     }
-    try { storage.setItem(AUTH_KEY, JSON.stringify({ access_token: makeJwt(nowMs), refresh_token: 'r', email: DEMO_EMAIL })); } catch (e) { return 'real'; }
+    if (same) return 'kept';
+    try { storage.setItem(AUTH_KEY, JSON.stringify({ access_token: makeJwt(nowMs, kind), refresh_token: 'r', email: email })); } catch (e) { return 'real'; }
     return cur ? 'kept' : 'written';
   }
 
+  // ── the sourcer's allocation: Triumph's own layout (Pokemon, One Piece, Basketball, Football), as allocationView builds it ──
+  /** The next Saturday 3:00 AM New York after nowMs, as ms (walks the hours: New York's offset is always whole hours). */
+  function nextSat3(nowMs) {
+    var h = Math.floor(nowMs / 3600000) * 3600000 + 3600000;
+    try {
+      var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
+      for (var i = 0; i < 24 * 9; i++, h += 3600000) {
+        var o = {}, ps = f.formatToParts(new Date(h));
+        for (var k = 0; k < ps.length; k++) o[ps[k].type] = ps[k].value;
+        if (o.weekday === 'Sat' && Number(o.hour) === 3 && o.minute === '00') return h;
+      }
+    } catch (e) { /* no Intl: two days out */ }
+    return nowMs + 2 * DAY;
+  }
+  /** One price range: dollars, how full, and THIS login's percent (80, and 75 once the range is full). */
+  function rangeOf(min, max, cap, used) {
+    var left = round2(cap - used), usedPct = cap > 0 ? Math.round(used / cap * 100) : 0, nearly = usedPct >= 90;
+    return { min: min, max: max, cap: cap, used: used, left: left, unlimited: false, usedPct: usedPct, cards: 0, full: false, fill: nearly ? 'nearly' : 'room',
+      youGetPct: nearly ? 75 : 80, youGetPctHigh: null, tablePct: 80, overflowPct: 75,
+      pctNote: nearly ? 'About 75%. This range is nearly full, so this is the rate once it fills' : 'About 80%. 75% once this range is full', open: true };
+  }
+  function groupOf(key, minConf, specs) {
+    var rs = [], cap = 0, used = 0, i, allNearly = true;
+    for (i = 0; i < specs.length; i++) { rs.push(rangeOf(specs[i][0], specs[i][1], specs[i][2], specs[i][3])); cap += specs[i][2]; used += specs[i][3]; }
+    for (i = 0; i < rs.length; i++) if (rs[i].fill === 'room') allNearly = false;
+    var g = rangeOf(rs[0].min, rs[rs.length - 1].max, round2(cap), round2(used));
+    g.id = key + ':' + Math.round(rs[0].min * 100); g.exact = true; g.minGrade = 7; g.minConf = minConf; g.certRule = 'seven'; g.ranges = rs;
+    if (allNearly) { g.fill = 'nearly'; g.youGetPct = 75; g.pctNote = 'About 75%. This range is nearly full, so this is the rate once it fills'; }
+    return g;
+  }
+  // each group: [minConfidence or null, [[min, max, cap, used], ...]]
+  var CAT_SPECS = [
+    { key: 'pokemon', category: 'pokemon', label: 'Pokemon', groups: [
+      [null, [[5, 25, 6000, 0], [25.01, 50, 10000, 0], [50.01, 100, 16745, 0]]],
+      [3, [[100.01, 200, 31820, 0], [200.01, 350, 16000, 15400]]],
+      [3, [[350.01, 1400, 67500, 16500], [1400.01, 5000, 101350, 2075]]]] },
+    { key: 'onepiece', category: 'one_piece', label: 'One Piece', groups: [
+      [null, [[14.01, 40, 1536, 949.08]]], [null, [[40.01, 100, 3140, 2997.99]]], [4, [[100.01, 250, 6130, 4340.63]]],
+      [4, [[250.01, 800, 8350, 259.91]]], [4, [[800.01, 1800, 7900, 0]]]] },
+    { key: 'basketball', category: 'basketball', label: 'Basketball', groups: [
+      [null, [[5, 100, 12000, 3000]]], [3, [[100.01, 500, 20000, 5000]]], [4, [[500.01, 3000, 30000, 3000]]]] },
+    { key: 'football', category: 'football', label: 'Football', groups: [
+      [null, [[5, 100, 9000, 1800]]], [3, [[100.01, 600, 15000, 2000]]]] }
+  ];
+  /** { categories, bands }: the Allocation tab's data and the rate-table bands the scan card's "Lock needs" line reads. */
+  function allocationData() {
+    var cats = [], bands = [], i, j;
+    for (i = 0; i < CAT_SPECS.length; i++) {
+      var c = CAT_SPECS[i], groups = [], cap = 0, used = 0;
+      for (j = 0; j < c.groups.length; j++) {
+        var g = groupOf(c.key, c.groups[j][0], c.groups[j][1]);
+        groups.push(g); cap += g.cap; used += g.used;
+        bands.push({ category: c.category, label: c.label + ' PSA 7+', min: g.min, max: g.max, youGetPct: 80, minGrade: 7, minConfidence: g.minConf, hint: null });
+      }
+      cats.push({ category: c.category, key: c.key, label: c.label, cap: round2(cap), used: round2(used), left: round2(cap - used), unlimited: false,
+        usedPct: Math.round(used / cap * 100), cards: 0, full: false, open: true, groupsExact: true, groups: groups });
+    }
+    return { categories: cats, bands: bands };
+  }
+  /** The range a card of `category` worth `mv` dollars falls in, as a lookup's `allocation` block (null when none). */
+  function allocationOf(alloc, category, mv) {
+    for (var i = 0; i < alloc.categories.length; i++) {
+      if (alloc.categories[i].category !== category) continue;
+      var gs = alloc.categories[i].groups;
+      for (var j = 0; j < gs.length; j++) for (var k = 0; k < gs[j].ranges.length; k++) {
+        var r = gs[j].ranges[k];
+        if (mv >= r.min - 0.005 && mv <= r.max + 0.005) {
+          return { min: r.min, max: r.max, minGrade: 7, certRule: 'seven', cap: r.cap, used: r.used, left: r.left, unlimited: false, usedPct: r.usedPct, cards: 0, full: false, fill: r.fill, groupLeft: gs[j].left };
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Seeds the Sheet tab with fictional rows through the page's own book (iopSheets), ONLY when the phone has none. -> true when it wrote. */
+  function seedSheet(storage, nowMs) {
+    var cur = null;
+    try { cur = storage.getItem(SHEETS_KEY); } catch (e) { return false; }
+    if (cur) return false;
+    var rows = [];
+    for (var i = 0; i < SHEET_CERTS.length; i++) rows.push({ cert: SHEET_CERTS[i], grader: 'psa', at: nowMs - (SHEET_CERTS.length - i) * 600000 });
+    try { storage.setItem(SHEETS_KEY, JSON.stringify({ version: 2, open: 'demo-sheet', sheets: [{ id: 'demo-sheet', name: 'Demo sheet', created: nowMs, rows: rows }] })); } catch (e) { return false; }
+    return true;
+  }
+
+  /** A fixed corner ribbon saying DEMO: hidden from assistive tech, never takes a tap, takes no room. -> the element, or null (no document). */
+  function addRibbon(win, label) {
+    try {
+      var doc = win && win.document;
+      if (!doc || !doc.createElement) return null;
+      var el = doc.createElement('div');
+      el.setAttribute('aria-hidden', 'true');
+      el.setAttribute('data-iop-demo-ribbon', '1');
+      el.textContent = label || 'DEMO';
+      el.style.cssText = 'position:fixed;top:0;right:0;width:70px;height:70px;overflow:hidden;pointer-events:none;z-index:2147483000;';
+      var band = doc.createElement('span');
+      band.textContent = label || 'DEMO';
+      band.style.cssText = 'position:absolute;top:10px;right:-28px;width:92px;text-align:center;transform:rotate(45deg);background:#C0392B;color:#fff;font:700 9px/14px Arial,sans-serif;letter-spacing:1.5px;box-shadow:0 1px 3px rgba(0,0,0,.35);pointer-events:none;';
+      el.textContent = '';
+      el.appendChild(band);
+      var put = function () { if (doc.body && !doc.querySelector('[data-iop-demo-ribbon]')) doc.body.appendChild(el); };
+      if (doc.body) put(); else if (doc.addEventListener) doc.addEventListener('DOMContentLoaded', put);
+      return el;
+    } catch (e) { return null; }
+  }
+
   // ── the canned world ──
-  function createWorld(nowMs) {
+  function createWorld(nowMs, kind) {
     var t0 = nowMs || Date.now();
+    var sourcer = kind === 'sourcer';
     var iso = function (ms) { return new Date(ms).toISOString(); };
     var locks = [];
     var win = { opensAt: iso(t0 - 3600000), endsAt: iso(t0 + 6 * 3600000), published: true, open: true };
+    // the sourcer's window is CLOSED: locking opens next Saturday 3:00 AM New York, so cards are queued, never locked
+    var opens = nextSat3(t0);
+    var srcWin = { opensAt: iso(opens), endsAt: iso(opens + 2 * DAY), published: true, open: false };
+    if (sourcer) win = srcWin;
+    var alloc = sourcer ? allocationData() : null;
+    var queued = []; // the sourcer demo's queue, in memory only
+    var all = SLABS.slice();
+    if (sourcer) {
+      all = [];
+      for (var q = 0; q < SLABS.length; q++) {
+        var o = SRC_OVERRIDE[SLABS[q].cert], c0 = SLABS[q], cp = {};
+        for (var k0 in c0) if (Object.prototype.hasOwnProperty.call(c0, k0)) cp[k0] = c0[k0];
+        cp.grade = o.grade; cp.conf = o.conf; cp.ok = o.ok; cp.code = o.code || null; cp.pct = o.pct || null; cp.category = 'pokemon';
+        all.push(cp);
+      }
+      for (q = 0; q < EXTRAS.length; q++) {
+        var e0 = EXTRAS[q], ep = {};
+        for (var k1 in e0) if (Object.prototype.hasOwnProperty.call(e0, k1)) ep[k1] = e0[k1];
+        ep.conf = 5; ep.ok = true; ep.code = null; ep.pct = 80;
+        all.push(ep);
+      }
+    }
+    function find(cert) { for (var i = 0; i < all.length; i++) if (all[i].cert === cert) return all[i]; return null; }
+    function lockedHas(c) { for (var i = 0; i < locks.length; i++) if (locks[i].cert === c) return true; return false; }
+    function queuedHas(c) { for (var i = 0; i < queued.length; i++) if (queued[i].cert === c) return true; return false; }
+    if (sourcer) { // "this week's" fake locks, newest first, from the fictional extras
+      var ago = [25 * 60000, 2 * 3600000, 5 * 3600000];
+      for (var li = 0; li < LOCKED_CERTS.length; li++) {
+        var ls = find(LOCKED_CERTS[li]);
+        locks.push({ cert: ls.cert, card: ls.card, grade: ls.grade, grader: 'PSA', marketValue: ls.marketC / 100, yourPct: 80, yourDollars: round2(ls.marketC * 80 / 10000), lockedAt: iso(t0 - ago[li]), source: 'app' });
+      }
+    }
     function view(s) {
+      if (sourcer) return srcView(s);
       return { cert: s.cert, card: s.card, grader: 'PSA', grade: s.grade, marketValue: s.marketC / 100, confidence: 5, category: 'pokemon', year: s.year, imageUrl: cardSvg(s.short, s.color),
         takeable: true, reason: null, reasonCode: null, youGetPct: PCT, youGetDollars: Math.round(s.marketC * PCT / 100) / 100, lockRatePct: PCT + 2, mine: lockedHas(s.cert) ? 'locked' : null };
     }
-    function lockedHas(c) { for (var i = 0; i < locks.length; i++) if (locks[i].cert === c) return true; return false; }
+    /** A sourcer's lookup result: confidence, takeable or why not, their percent (80, 75 in a nearly full range), what is left in the card's range. */
+    function srcView(s) {
+      var mv = s.marketC / 100, mineLocked = lockedHas(s.cert), mineQueued = !mineLocked && queuedHas(s.cert);
+      var ok = s.ok && !mineLocked;
+      var code = mineLocked ? 'already_locked' : s.ok ? null : s.code;
+      var pct = s.pct || 80;
+      return { cert: s.cert, card: s.card, grader: 'PSA', grade: s.grade, marketValue: mv, confidence: s.conf, category: s.category || 'pokemon', year: s.year, imageUrl: cardSvg(s.short, s.color),
+        takeable: ok, reason: code ? REASONS[code] : null, reasonCode: code, youGetPct: pct, youGetDollars: round2(s.marketC * pct / 10000),
+        mine: mineLocked ? 'locked' : mineQueued ? 'queued' : null, allocation: allocationOf(alloc, s.category || 'pokemon', mv) };
+    }
+    function rowOf(s, extra) {
+      var pct = s.pct || 80, r = { cert: s.cert, card: s.card, grade: s.grade, grader: 'PSA', marketValue: s.marketC / 100, yourPct: pct, yourDollars: round2(s.marketC * pct / 10000) };
+      for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) r[k] = extra[k];
+      return r;
+    }
     function miss(cert) {
       return { cert: cert, card: null, grader: null, grade: null, marketValue: null, confidence: 0, category: null, year: null, imageUrl: null, takeable: false, reason: NOT_FOUND, reasonCode: 'other', youGetPct: null, youGetDollars: null, mine: null };
     }
@@ -5685,8 +5879,50 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     function avgRow(s) {
       return { cert_key: s.cert, grader: 'psa', cert: s.cert, status: 'done', avg3_cents: s.avg3C, avg5_cents: null, cl_value_cents: s.clC, card_name: null, grade: s.grade, error: null, filled_at: iso(t0), recent_sales: sales(s) };
     }
+    function sourcerTriumph(body, certs) {
+      var i, s, out, lockInfo = { open: false, opensAt: srcWin.opensAt, paused: false };
+      switch (body && body.action) {
+        case 'status': return { ok: true, role: 'sourcer', paused: false, window: srcWin };
+        case 'lookup':
+          out = [];
+          for (i = 0; i < certs.length; i++) { s = find(certs[i]); out.push(s ? view(s) : miss(certs[i])); }
+          return { ok: true, results: out, lock: lockInfo };
+        case 'allocation':
+          return { ok: true, window: srcWin, locksPaused: false, bands: alloc.bands, allocationKnown: true, ratesKnown: true, ownLookupsCounted: false, asOf: iso(t0), ageSeconds: 12,
+            categories: alloc.categories, specialty: [], note: 'Demo data. Left is what is still open in each price range, refreshed about once a minute. Triumph has the final say when you lock, so a range can still turn a card away.' };
+        case 'locks': {
+          var qs = queued.slice();
+          return { ok: true, cap: { limit: 20, outstanding: locks.length + qs.length }, locks: locks.slice(), queued: qs, pending: [], notLocked: [] };
+        }
+        case 'lock': { // never locks anything: every cert comes back "not locked, demo"
+          var no = [];
+          for (i = 0; i < certs.length; i++) { s = find(certs[i]); no.push({ cert: certs[i], card: s ? s.card : null, reason: 'Demo only: nothing is ever locked here.', reasonCode: 'other' }); }
+          return body.dryRun ? { ok: true, locked: [], wouldLock: [], notLocked: no, dryRun: true } : { ok: true, locked: [], notLocked: no };
+        }
+        case 'queue': { // in memory only: a card goes on a demo list that is gone on reload
+          var added = [], notQ = [], already = [];
+          for (i = 0; i < certs.length; i++) {
+            s = find(certs[i]);
+            if (!s) { notQ.push({ cert: certs[i], card: null, reason: NOT_FOUND, reasonCode: 'not_found' }); continue; }
+            if (lockedHas(s.cert)) { notQ.push({ cert: s.cert, card: s.card, reason: REASONS.already_locked, reasonCode: 'already_locked' }); continue; }
+            if (queuedHas(s.cert)) { already.push(s.cert); continue; }
+            if (!s.ok) { notQ.push({ cert: s.cert, card: s.card, reason: REASONS[s.code] || REASONS.other, reasonCode: s.code || 'other' }); continue; }
+            var row = rowOf(s, { queuedAt: iso(Date.now()) });
+            queued.push(row); added.push(row);
+          }
+          return { ok: true, queued: added, notQueued: notQ, alreadyQueued: already, opensAt: srcWin.opensAt, cap: { limit: 20, outstanding: locks.length + queued.length } };
+        }
+        case 'unqueue': {
+          for (i = 0; i < certs.length; i++) for (var j = queued.length - 1; j >= 0; j--) if (queued[j].cert === certs[i]) queued.splice(j, 1);
+          return { ok: true, removed: certs };
+        }
+        case 'cleanupDrafts': return { ok: true };
+      }
+      return { ok: false, error: 'Unknown action.' };
+    }
     function triumph(body) {
       var certs = certsOf(body), i, out, s;
+      if (sourcer) return sourcerTriumph(body, certs);
       switch (body && body.action) {
         case 'status': return { ok: true, role: 'owner', paused: false, window: win, dryRunOnly: true, singles: true, sheet: true };
         case 'lookup':
@@ -5719,13 +5955,18 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
       if (method !== 'GET') return { status: method === 'POST' ? 201 : 204, body: null };
       var rows = [], i, m = /cert_key=in\.\(([^)]*)\)/.exec(url), q = /cert_key=eq\.([^&]+)/.exec(url);
       var keys = m ? m[1].split(',').map(decodeURIComponent) : q ? [decodeURIComponent(q[1])] : [];
-      for (i = 0; i < keys.length; i++) { var s = bySlab(String(keys[i]).replace(/\D/g, '')); if (s) rows.push(avgRow(s)); }
+      for (i = 0; i < keys.length; i++) { var s = find(String(keys[i]).replace(/\D/g, '')); if (s) rows.push(avgRow(s)); }
       return { status: 200, body: rows };
     }
+    // the sourcer's pricing band stops at $250, so the bigger cards (Charizard, Blastoise, Umbreon) are "not taking this" and the Lock card (80%, 75% in a nearly full range) shows for them
+    var TOP = sourcer ? 250 : 5000;
     var RATES = { schema: 'iced-out-rates-v2', paused: false, pausedMessage: '', minLotMarket: 2000, maxSlabsPerComp: 2000, clvCapPct: 0, overlapPoints: 0, buyLanguages: 'both', ticketsOpen: false, vintageMaxYear: 2010,
-      rates: [{ sort: 0, label: 'Pokemon PSA 7+, $1-$5,000', sport: 'pokemon', grader: 'PSA', gradeMin: 7, gradeMax: 10, from: 1, to: 5000, pct: PCT, basis: 'clv', certRule: 'any', languages: null, minConfidence: 3, maxConfidence: null, special: false, vintage: false, legendary: false }] };
+      rates: [{ sort: 0, label: 'Pokemon PSA 7+, $1-$' + TOP, sport: 'pokemon', grader: 'PSA', gradeMin: 7, gradeMax: 10, from: 1, to: TOP, pct: PCT, basis: 'clv', certRule: 'any', languages: null, minConfidence: 3, maxConfidence: null, special: false, vintage: false, legendary: false }] };
     var SINGLES = { schema: 'iced-out-singles-v1', paused: false, minLotMarket: 2000, buyConditions: { HP: null, LP: null, MP: null, NM: 100, DMG: null }, excludeGroups: [], lotTiers: [{ from: 0, to: null, pct: PCT }],
       rates: [{ sort: 0, label: 'Pokemon singles, NM English, 85% of TCG Market', pct: PCT, basis: 'market', from: 0, to: 100, kinds: ['pokemon'], language: 'english', sets: null, eras: null, rarities: null, printings: null, excludes: null, yearMin: null, yearMax: null }] };
+    // what a real sourcer's GET /scanner answer carries about the login (slab-rates viewer): price + lock, with averages, Singles and Sheet on
+    var SRC_VIEWER = { role: 'sourcer', mode: 'price_lock', avg: true, singles: true, sheet: true };
+    var who = sourcer ? { id: SRC_UID, email: SRC_EMAIL } : { id: UID, email: DEMO_EMAIL };
 
     /** Answers one outside call: { status, body, type } with body already a string. */
     function answer(url, method, rawBody) {
@@ -5736,8 +5977,8 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
       if (/cloudfront\.net|tcgplayer|cardladder|images\.|\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && !/functions\/v1|rest\/v1/.test(u)) {
         return { status: 200, type: 'image/svg+xml', body: decodeURIComponent(cardSvg('Card', '#2F6FB5').split(',')[1]) };
       }
-      if (/\/auth\/v1\/user/.test(u)) return json(200, { id: UID, email: DEMO_EMAIL, role: 'authenticated' });
-      if (/\/auth\/v1\/token/.test(u)) return json(200, { access_token: makeJwt(Date.now()), refresh_token: 'r', token_type: 'bearer', expires_in: 3600, user: { id: UID, email: DEMO_EMAIL } });
+      if (/\/auth\/v1\/user/.test(u)) return json(200, { id: who.id, email: who.email, role: 'authenticated' });
+      if (/\/auth\/v1\/token/.test(u)) return json(200, { access_token: makeJwt(Date.now(), kind), refresh_token: 'r', token_type: 'bearer', expires_in: 3600, user: { id: who.id, email: who.email } });
       if (/\/auth\/v1\//.test(u)) return json(200, {});
       try { body = rawBody ? JSON.parse(rawBody) : {}; } catch (e) { body = {}; }
       if (/functions\/v1\/triumph-sourcer/.test(u)) return json(200, triumph(body));
@@ -5745,7 +5986,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
       if (/singles-live\/prices/.test(u)) { var ids = body.productIds || [], pr = {}; for (var i = 0; i < ids.length; i++) pr[ids[i]] = { printings: { Holofoil: { market: 3000, low: 2500 } }, asOf: iso(Date.now()) }; return json(200, { prices: pr }); }
       if (/singles-live\/recognize/.test(u)) return json(200, { candidates: [], confident: false });
       if (/slab-rates\/singles/.test(u)) return json(200, SINGLES);
-      if (/slab-rates\/(scanner|settings)/.test(u)) return json(200, { settings: RATES });
+      if (/slab-rates\/(scanner|settings)/.test(u)) return json(200, sourcer ? { settings: RATES, viewer: SRC_VIEWER } : { settings: RATES });
       if (/slab-rates/.test(u)) return json(200, { ok: true });
       if (/scanner_avg_requests/.test(u)) { var r = avgRows(u, m); return json(r.status, r.body); }
       if (/rest\/v1\/sourcers/.test(u)) return json(200, [{ active: true }]);
@@ -5754,7 +5995,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
       if (/rest\/v1\//.test(u)) return json(200, []);
       return json(404, {});
     }
-    return { answer: answer, triumph: triumph, locks: locks };
+    return { answer: answer, triumph: triumph, locks: locks, queued: queued, kind: sourcer ? 'sourcer' : 'owner' };
   }
 
   // ── fetch wrapper ──
@@ -5783,23 +6024,26 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     return orig;
   }
 
-  /** Installs demo mode on a window when ?demo=1 and no real login. Returns { active, session } (active false = nothing was changed). */
+  /** Installs demo mode on a window when ?demo=1 or ?demo=sourcer and no real login. Returns { active, session, kind, name } (active false = nothing was changed). */
   function install(win) {
-    var out = { active: false, session: 'none' };
+    var out = { active: false, session: 'none', kind: null, name: null };
     try {
-      if (!win || !isDemo(win.location && win.location.search)) return out;
-      if (win.fetch && win.fetch.__iopDemo) { out.active = true; out.session = 'kept'; return out; }
-      var ses = ensureSession(win.localStorage, Date.now());
+      var kind = win ? kindOf(win.location && win.location.search) : null;
+      if (!kind) return out;
+      if (win.fetch && win.fetch.__iopDemo) { out.active = true; out.session = 'kept'; out.kind = kind; out.name = kind === 'sourcer' ? SRC_NAME : null; return out; }
+      var ses = ensureSession(win.localStorage, Date.now(), kind);
       out.session = ses;
       if (ses === 'real') return out;
-      wrapFetch(win, createWorld(Date.now()));
-      out.active = true;
+      wrapFetch(win, createWorld(Date.now(), kind));
+      out.active = true; out.kind = kind;
+      if (kind === 'sourcer') { out.name = SRC_NAME; seedSheet(win.localStorage, Date.now()); }
+      addRibbon(win, 'DEMO');
     } catch (e) { /* demo mode must never break the page */ }
     return out;
   }
 
-  var api = { AUTH_KEY: AUTH_KEY, DEMO_EMAIL: DEMO_EMAIL, UID: UID, SLABS: SLABS, CERTS: certList(), isDemo: isDemo, makeJwt: makeJwt, ensureSession: ensureSession,
-    cardSvg: cardSvg, createWorld: createWorld, isOutside: isOutside, wrapFetch: wrapFetch, install: install };
+  var api = { AUTH_KEY: AUTH_KEY, DEMO_EMAIL: DEMO_EMAIL, UID: UID, SRC_EMAIL: SRC_EMAIL, SRC_UID: SRC_UID, SRC_NAME: SRC_NAME, SLABS: SLABS, EXTRAS: EXTRAS, CERTS: certList(), isDemo: isDemo, kindOf: kindOf, makeJwt: makeJwt, ensureSession: ensureSession,
+    seedSheet: seedSheet, addRibbon: addRibbon, nextSat3: nextSat3, cardSvg: cardSvg, createWorld: createWorld, isOutside: isOutside, wrapFetch: wrapFetch, install: install };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root && typeof module === 'undefined') {
     root.IOPDemo = api;
@@ -39420,6 +39664,7 @@ var CompsPane = (function () {
     function ux3Name() {
       var u = '';
       try { u = typeof sessionUsername === 'function' ? sessionUsername() : ''; } catch (e) { u = ''; }
+      try { if (!u && typeof IOPDemo !== 'undefined' && IOPDemo.state && IOPDemo.state.active && IOPDemo.state.name) return String(IOPDemo.state.name); } catch (eD) { /* demo mode (?demo=sourcer) names its fake login; nothing else does */ }
       if (!u) { try { u = String(session && session.email || '').split('@')[0]; } catch (e2) { u = ''; } }
       u = String(u || '');
       // the name shown is made from the login's email, so the owner's own account is renamed here (nothing on the account itself changes; remove this line to undo)
