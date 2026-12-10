@@ -16262,7 +16262,44 @@ function listCountsText(items, ctx) {
   return words.filter(function (w) { return n[w[0]] > 0; }).map(function (w) { return n[w[0]] + ' ' + w[1]; }).join(', ');
 }
 
+// ── what a card needs to be lockable: its Triumph confidence against the confidence (and grade) its price range requires ──
+var CATEGORY_ALIAS = { nfl: 'football', nba: 'basketball', mlb: 'baseball', nhl: 'hockey', soccer: 'soccer', pokemon: 'pokemon', magic: 'magic' };
+function catKey(c) { var k = String(c === null || c === undefined ? '' : c).toLowerCase().replace(/[^a-z]/g, ''); return CATEGORY_ALIAS[k] || k; }
+/**
+ * { have, need, haveGrade, needGrade, confOk, gradeOk, state, stateText, confText, reason } for a looked-up card and the function's bands (the rate table: category,
+ * min, max in dollars, minGrade, minConfidence). The requirement is the band of the card's category whose price range holds its market value; with no such band
+ * nothing is claimed (need null). state: 'locked' | 'queued' | 'lockable' | 'not'. Never throws; null for no card.
+ */
+function lockNeeds(item, bands) {
+  if (!item || typeof item !== 'object') return null;
+  var have = hasNum(item.confidence) ? Math.round(Number(item.confidence)) : null;
+  var haveGrade = hasNum(item.grade) ? Number(item.grade) : (parseFloat(item.grade) >= 0 ? parseFloat(item.grade) : null);
+  var need = null, needGrade = null;
+  if (hasNum(item.marketValue)) {
+    var mv = Number(item.marketValue), cat = catKey(item.category), best = null;
+    (Array.isArray(bands) ? bands : []).forEach(function (b) {
+      if (!b || catKey(b.category) !== cat || !hasNum(b.min)) return;
+      if (mv + 0.0001 < Number(b.min) || (hasNum(b.max) && mv - 0.0001 > Number(b.max))) return;
+      if (!best) best = b;
+    });
+    if (best) { need = hasNum(best.minConfidence) ? Number(best.minConfidence) : null; needGrade = hasNum(best.minGrade) ? Number(best.minGrade) : null; }
+  }
+  var confOk = need === null || (have !== null && have >= need);
+  var gradeOk = needGrade === null || haveGrade === null || haveGrade >= needGrade;
+  var state = item.mine === 'locked' ? 'locked' : item.mine === 'queued' ? 'queued' : (item.takeable === true && confOk && gradeOk) ? 'lockable' : 'not';
+  var reason = '';
+  if (state === 'not') {
+    if (!confOk) reason = have === null ? 'Confidence is not known, and this price range needs ' + need + ' or more.' : 'Confidence ' + have + ' is under the ' + need + ' this price range needs.';
+    else if (!gradeOk) reason = 'Grade ' + haveGrade + ' is under the ' + needGrade + ' this price range needs.';
+    else if (typeof item.reason === 'string' && item.reason) reason = item.reason;
+  }
+  var confText = have === null && need === null ? '' : 'Confidence ' + (have === null ? 'unknown' : have + '/5') + (need !== null ? '. Lock needs ' + need + '/5 or more.' : '.');
+  return { have: have, need: need, haveGrade: haveGrade, needGrade: needGrade, confOk: confOk, gradeOk: gradeOk, state: state,
+    stateText: state === 'locked' ? 'Locked' : state === 'queued' ? 'Queued for 3 AM' : state === 'lockable' ? 'Lockable' : 'Not lockable', confText: confText, reason: reason };
+}
+
 window.LockMode = {
+  lockNeeds: lockNeeds,
   listRow: listRow,
   listCountsText: listCountsText,
   LIST_CHIP: LIST_CHIP,
@@ -18358,6 +18395,20 @@ function laneCard(l, hidden) {
   return '<div class="u3-card u3-lane" data-u3="lane"' + (tone ? ' data-tone="' + tone + '"' : '') + '><div class="h">' + icon('lock', 16) + '<span>' + (tone === 'full' ? 'Lane full' : 'Locks into') + ' <b>' + esc(l.range) + '</b>' + (l.left && !hidden ? ' <span style="color:var(--u3-c-text2)">&middot;</span> <b>' + esc(l.left) + '</b> left' : '') + (tone === 'warn' ? ' <span style="color:var(--u3-c-warn)">(tight)</span>' : '') + '</span></div>' + meter(l.usedPct, tone) + '</div>';
 }
 
+/** What a lock needs, beside the card's own confidence: "Lock needs 3/5 or more", a clear Lockable / Not lockable state and, when not, why. */
+function needsBlock(n, conf) {
+  if (!n) return '';
+  var v = confNumber(conf);
+  var line = n.need !== null && n.need !== undefined ? 'Lock needs confidence ' + n.need + '/5 or more' + (n.needGrade !== null && n.needGrade !== undefined ? ' and grade ' + n.needGrade + ' or more' : '') + '.' : '';
+  var tone = n.state === 'lockable' || n.state === 'locked' || n.state === 'queued' ? 'pos' : 'neg';
+  var h = '<div class="u3-needs" data-u3="needs" data-state="' + esc(n.state) + '">';
+  if (v === null && n.confText) h += '<div class="u3-note">' + esc(n.confText) + '</div>';
+  if (line) h += '<div class="u3-note u3-needline">' + esc(line) + '</div>';
+  h += '<div class="u3-needstate">' + pill(n.stateText, tone, tone === 'pos' ? 'check' : 'alert') + '</div>';
+  if (n.reason) h += '<div class="u3-reason">' + esc(n.reason) + '</div>';
+  return h + '</div>';
+}
+
 function lockBlock(k) {
   if (!k) return '';
   var tone = k.tone === 'ok' ? 'ok' : k.tone === 'bad' ? 'bad' : k.tone === 'warn' ? 'warn' : '';
@@ -18403,6 +18454,7 @@ function cardPeek(m) {
   var v = verdictView(c);
   var h = '<div class="u3-peekrow">' + pill(v.text, v.tone, v.icon) + gradeChip(c.grader, c.grade, c.gradeText) + (confNumber(c.conf) !== null && confNumber(c.conf) <= 2 ? chip('Check comps', { tone: 'warn' }) : '') + '</div>';
   if (confNumber(c.conf) !== null) h += confidenceHtml(c.conf, { text: true }); // shown ONCE, as plain text
+  if (c.needs) h += needsBlock(c.needs, c.conf);
   if (v.reason) h += '<div class="u3-reason">' + esc(v.reason) + '</div>';
   if (c.offer && v.tone !== 'neg') h += offerBlock(c, hidden);
   else if (c.wait || c.avgPending) h += '<div class="u3-hero"><div class="u3-shim" style="width:200px;height:56px"></div></div>';
@@ -18492,7 +18544,7 @@ function confirmCard(s, hidden, conds) {
   // a slab the camera guessed as a raw card (Auto, 12/09): one tap goes back to the slab read, the match card goes away
   h += '<button type="button" class="u3-slabagain" data-u3-raw="slab" data-sid="' + esc(s.id) + '">' + icon('scan', 16) + 'It&#39;s a slab, scan again</button>';
   h += '<div class="u3-acts" data-u3-peekend="1">';
-  if (!s.off) h += (s.oneVersion ? button('Yes, add this card', 'raw', { data: { 'u3-raw': 'addit', sid: s.id }, icon: 'check' }) : button('Choose the version', 'raw', { data: { 'u3-raw': 'ver', sid: s.id }, icon: 'check' }));
+  if (!s.off) h += (s.oneVersion ? button('Add to Sheet', 'raw', { data: { 'u3-raw': 'addit', sid: s.id }, icon: 'check' }) : button('Choose the version', 'raw', { data: { 'u3-raw': 'ver', sid: s.id }, icon: 'check' }));
   h += button('Not this one', 'raw', { kind: s.off ? 'primary' : 'secondary', sm: !s.off, grow: !!s.off, data: { 'u3-raw': 'remove', sid: s.id } }) + '</div></section>';
   return h;
 }
@@ -18517,7 +18569,7 @@ function rawBody(m) {
   else h += '';
   h += '<div data-u3-halfend="1"></div>';
   if (lines.length) h += '<div class="u3-card" style="padding:2px 12px" data-u3="rawlist">' + lines.map(function (s, i) { return rawLineRow(s, hidden, i === 0 && !check && !failed && !loading); }).join('') + '</div>';
-  h += '<div class="u3-acts"><button type="button" class="u3-btn" data-kind="secondary" data-grow="1" data-u3-act="manual">' + icon('keyboard', 20) + (m.manualOpen ? 'Close typing' : 'Search by name') + '</button></div>' + typingRow(m);
+  h += '<div class="u3-acts"><button type="button" class="u3-btn" data-kind="secondary" data-grow="1" data-u3-act="manual">' + icon('keyboard', 20) + (m.manualOpen ? 'Close typing' : 'Search by name') + '</button>' + (lines.length && m.canSheet ? button('Open Sheet', 'tab:sheet', { kind: 'secondary', icon: 'sheet', grow: true }) : '') + '</div>' + typingRow(m);
   return h;
 }
 
@@ -18840,9 +18892,36 @@ function sheetRow(c, hidden, coll, titles, photos) {
   var sub = '';
   if (!hidden) sub = pct ? esc(pct) + ' of ' + esc(usd(c.mvCents)) + ' market' : c.mvCents ? 'Market ' + esc(usd(c.mvCents)) : c.why ? esc(c.why) : '';
   if (c.bad) { title = 'Cert number missing'; sub = esc(c.bad); }
+  if (c.lockChip && !c.bad) sub += (sub ? ' &middot; ' : '') + esc(c.lockChip);
   var right = '<div class="u3-val"><div class="v u3-num"' + (paid === null || paid === undefined ? ' data-tone="warn"' : '') + '>' + (paid === null || paid === undefined ? 'No price' : esc(usd(paid))) + '</div>' + (sub ? '<div class="p">' + sub + '</div>' : '') + '</div>';
   return '<button type="button" class="u3-row u3-srow" data-u3-act="detail" data-key="' + esc(c.key) + '" data-u3-row="' + esc(c.key) + '" aria-label="Open ' + esc(nm || 'cert ' + c.cert) + '">' + thumbHtml(photos && photos[String(c.cert).replace(/^0+(?=d)/, '')] || '', c.grader, nm || ((c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert)) +
     '<div><div class="u3-name">' + title + '</div><div class="u3-meta">' + (c.grader ? chip(String(c.grader).toUpperCase(), { kind: 'quiet' }) : '') + (coll && c.listName ? chip(c.listName, { kind: 'quiet' }) : '') + '<span>Added ' + esc(dayText(c.at)) + '</span></div></div>' + right + '</button>';
+}
+/** A raw card's row on the Sheet: photo, name, set and number, the printing and condition (x quantity), our payout with its percent of the card's market, and a Remove. r = one row of m.rawSheet.rows. */
+function rawSheetRow(r, hidden) {
+  var pct = !hidden && r.pctWords ? r.pctWords : '';
+  var sub = [r.num, r.set].filter(Boolean).join(' · ');
+  var mk = !hidden && isNum(r.marketCents) && r.marketCents > 0 ? 'market ' + usd(r.marketCents) : '';
+  return '<div class="u3-row" data-rm="1" data-u3-rawrow="' + esc(r.id) + '"><div class="u3-thumb u3-rthumb">' + (r.imageUrl ? '<img src="' + esc(r.imageUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>' +
+    '<div><div class="u3-name">' + esc(r.name) + '</div>' + (sub ? '<div class="u3-note" style="margin:0">' + esc(sub) + '</div>' : '') + '<div class="u3-meta">' + chip('Raw', { kind: 'quiet' }) + chip(r.lang || 'EN', { kind: 'quiet' }) + (r.printing ? chip(r.printing) : '') + chip((r.condition || 'NM') + (r.quantity > 1 ? ' x' + r.quantity : '')) + '</div></div>' +
+    '<div class="u3-val"><div class="v u3-num"' + (!r.buying ? ' data-tone="neg"' : r.pick ? ' data-tone="warn"' : '') + '>' + esc(r.payText || '') + '</div>' + ((pct || mk) ? '<div class="p">' + esc([pct, mk].filter(Boolean).join(' · ')) + '</div>' : '') + '</div>' +
+    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(r.id) + '" aria-label="Take ' + esc(r.name) + ' off the Sheet"><span>' + icon('close', 16) + '</span></button></div>';
+}
+/** The raw cards' total (what we pay for the cards we buy, with its percent of their market) and the list. raw = m.rawSheet. */
+function rawSheetBlock(raw, hidden) {
+  var pct = isNum(raw.payCents) && isNum(raw.marketCents) ? pctOf(raw.payCents, raw.marketCents) : '';
+  var h = '<section class="u3-block" data-u3="raw-total"><div class="u3-eyebrow">Raw cards</div><div class="u3-hero">' + heroNumber(isNum(raw.payCents) ? usd(raw.payCents) || '$0' : '$0', { size: 'md', label: 'Raw offers total ' + (isNum(raw.payCents) ? usd(raw.payCents) || '$0' : 'pending') }) +
+    (!hidden && (pct || raw.marketCents) ? '<div class="u3-pctcol">' + (pct ? '<div class="u3-pct u3-num" data-u3-pct="1" style="font-size:26px">' + esc(pct) + '</div>' : '') + (raw.marketCents ? '<div class="u3-of">of ' + esc(usd(raw.marketCents)) + ' market value</div>' : '') + '</div>' : '') + '</div>' +
+    '<div class="u3-sline"><span><b>' + (raw.cards || 0) + '</b> ' + (raw.cards === 1 ? 'card' : 'cards') + '</span>' + (raw.picks ? '<span><b>' + raw.picks + '</b> to pick a version</span>' : '') + '</div></section>';
+  h += '<section class="u3-card" style="padding:2px 12px" data-u3="raw-list">' + arr(raw.rows).map(function (r) { return rawSheetRow(r, hidden); }).join('') + '</section>';
+  return h;
+}
+/** Raw cards have their own words for an export: Copy list (what every raw list always copied) and CSV (name, set, number, printing, condition, qty, market, payout). Copy certs is for slabs only. */
+function rawExportCard(m) {
+  var raw = m.rawSheet;
+  if (!raw || !arr(raw.rows).length) return '';
+  return card('<h2>' + icon('share', 16) + 'Export raw cards</h2><div class="u3-grid2">' + button('Copy list', 'rawx:copy', { kind: 'secondary', sm: true, icon: 'copy' }) + button('CSV', 'rawx:csv', { kind: 'secondary', sm: true, icon: 'sheet' }) + '</div>' +
+    (m.rawNote && m.rawNote.text ? '<p class="u3-note" role="status" data-u3="rawnote"' + (m.rawNote.bad ? ' data-bad="1"' : '') + '>' + esc(m.rawNote.text) + '</p>' : ''), { id: 'raw-export' });
 }
 var SYNC_LOOK = { good: ['pos', 'check', 'Synced'], busy: ['ice', 'clock', 'Syncing'], wait: ['warn', 'clock', 'Waiting to sync'], bad: ['neg', 'alert', 'Sync failed'], off: ['ice', 'info', 'Not connected'] };
 function fieldHtml(label, name, o) {
@@ -18952,12 +19031,15 @@ RENDER.sheet = function (m) {
   var cards = arr(v.cards);
   if (m.prov) h += provisionCard(m.prov); // a sourcer's easy Google Sheet (an owner has the Apps Script card instead)
   if (arr(m.lists).length > 1) h += '<div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + m.lists.map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') + '</div>';
-  if (!cards.length) {
-    h += card(empty('Nothing on this sheet yet', 'Scan a slab, then tap Add to Sheet and it shows up here with your offer.', '', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan' } }), { id: 'empty' });
-  } else {
+  var rawRows = m.rawSheet ? arr(m.rawSheet.rows) : [];
+  if (!cards.length && !rawRows.length) {
+    h += card(empty('Nothing on this sheet yet', 'Scan a slab or a raw card, then tap Add to Sheet and it shows up here with your offer.', '', { icon: 'sheet', button: { text: 'Scan a card', act: 'tab:scan' } }), { id: 'empty' });
+  }
+  if (cards.length) {
     h += sheetBlock(v, hidden, 'This visit' + (v.name ? ' · ' + v.name : ''));
     h += '<section class="u3-card" style="padding:2px 12px" data-u3="sheet-list">' + cards.map(function (c) { return sheetRow(c, hidden, false, m.titles, m.photos); }).join('') + '</section>';
   }
+  if (rawRows.length) h += rawSheetBlock(m.rawSheet, hidden);
   if (m.sync) {
     {
       var s = m.sync, tone = !s.setUp || !s.linked ? 'off' : s.tone;
@@ -18967,6 +19049,7 @@ RENDER.sheet = function (m) {
     }
   }
   h += exportCard(m);
+  h += rawExportCard(m);
   return h + '</div>';
 };
 
@@ -19060,6 +19143,14 @@ RENDER['card-detail'] = function (m) {
       var pc = v.buying && !hidden ? pctOf(v.payCents, v.marketCents) : '';
       return '<div class="u3-sale u3-ver" data-u3-ver="' + (v.buying ? 'pay' : 'no') + '"><span class="d" style="color:var(--u3-c-text)">' + esc(v.label) + '</span><span class="d">' + (v.marketCents && !hidden ? 'market ' + esc(usd(v.marketCents)) : '') + (pc ? ' &middot; ' + esc(pc) : '') + '</span><span class="p u3-num"' + (v.buying ? '' : ' style="color:var(--u3-c-neg);font-size:13.5px"') + '>' + (v.buying ? esc(usd(v.payCents)) : 'Not buying') + '</span></div>';
     }).join('') + (m.note ? '<div class="u3-note" style="margin-top:6px" data-u3="pricenote">' + esc(m.note) + '</div>' : ''), { id: 'versions' });
+  }
+  if (m.addable && arr(m.variants).length) {
+    var many = m.variants.length > 1;
+    h += card('<h2>' + icon('sheet', 16) + 'Add to the Sheet</h2><div class="u3-acts" style="flex-wrap:wrap">' + m.variants.map(function (v) {
+      var label = (many ? v.label + ': ' : '') + (v.buying || m.hidden ? 'Add to Sheet' : 'Add, not buying');
+      return button(label, 'rawadd', { kind: v.buying || m.hidden ? 'primary' : 'secondary', sm: many, grow: true, icon: 'plus', data: { id: m.id, printing: v.printing || '' } });
+    }).join('') + '</div>' + (m.addNote && m.addNote.text ? '<p class="u3-note" role="status" data-u3="addnote"' + (m.addNote.bad ? ' data-bad="1"' : '') + '>' + esc(m.addNote.text) + '</p>' : '') +
+      '<p class="u3-note">Raw cards go on the Sheet at NM. Change the condition and quantity on the Sheet. We do not buy Japanese raw cards.</p>', { id: 'rawadd' });
   }
   var editorH = '';
   if (m.editor) {
@@ -19336,6 +19427,7 @@ window.Ux3 = {
   toggle: toggle,
   confNumber: confNumber,
   confidenceHtml: confidenceHtml,
+  needsBlock: needsBlock,
   deltaHtml: deltaHtml,
   tabsHtml: tabsHtml,
   header: header,
@@ -26328,7 +26420,7 @@ window.SinglesPrice = {
           if (next) { settings = next; ratesState = 'live'; } else if (!settings) ratesState = 'failed';
         }, function () {
           if (!settings) ratesState = 'failed';
-        }).then(function () { ratesAsking = false; ratesAt = now(); ensureJaBook(); ensureMtgBook(); if (settings && pile && flow.reassume(pile, cardOfLine, liveMap, settings)) commitPile(); render(); });
+        }).then(function () { ratesAsking = false; ratesAt = now(); ensureJaBook(); ensureMtgBook(); if (settings && pile && flow.reassume(pile, cardOfLine, liveMap, settings)) commitPile(); render(); if (!on) { try { if (host && typeof host.rawChanged === 'function') host.rawChanged(); } catch (e) { /* the Sheet draws it next time */ } } });
       }
       ensureJaBook();
       ensureMtgBook();
@@ -27925,7 +28017,7 @@ window.SinglesPrice = {
     }
     /** UX v3: one tap on a slide, the same function the old tray's own button calls. act: qty (val +1 / -1), cond (val), remove, flip, ver, addit, retry, type. */
     function v3Act(sid, act, val) {
-      if (!on || !flow || !sid) return false;
+      if (!flow || !sid || (!on && act !== 'remove')) return false; // (a Remove from the Sheet works with the Scan screen off)
       if (act === 'qty') stepQty(sid, Number(val));
       else if (act === 'cond') setCondition(sid, String(val || 'NM'));
       else if (act === 'remove') removeSlide(sid);
@@ -27937,6 +28029,59 @@ window.SinglesPrice = {
       else if (act === 'slab') slabAgain(sid);
       else return false;
       return true;
+    }
+
+    /** UX v3 Sheet: the raw list as the Sheet's raw rows (plain data, a read; nothing here changes a card). Works with the pane on or off: the list is the saved one
+        (iopSinglesPile), priced the same way the tray prices it. null when this login has no raw cards. Each row: id ('l:' + line key, what a Remove tap names), name, num, set,
+        imageUrl, lang, printing, condition, quantity, payText, buying, pick, payCents, marketCents (for the whole line), pctWords. totals: cards, payCents, marketCents (the cards we buy). */
+    function v3Sheet() {
+      if (!host || !allowed()) return null;
+      try { ensureEngine(); } catch (e) { return null; }
+      if (!flow || !pile) return null;
+      var lines = pile.lines();
+      if (lines.length && !settings && !ratesAsking && ratesState !== 'failed' && !on) { try { ensureData(); } catch (e) { /* the rows show without a price until the rates answer */ } }
+      var priced = settings ? flow.pricePile(lines, settings) : null;
+      var byKey = {};
+      if (priced) priced.rows.forEach(function (r) { byKey[r.key] = r; });
+      var rows = lines.map(function (line) {
+        var row = byKey[line.key], lp = flow.linePay(row);
+        return { id: 'l:' + line.key, name: motion ? motion.displayName(line.name, line.num) : line.name, num: line.num ? String(line.num) : '', set: flow.setTitle(line.setName) || line.setAbbr || '',
+          imageUrl: line.productId ? flow.imageUrl(line.productId) : '', lang: line.lang === 'ja' ? 'JP' : line.kind === 'magic' ? 'MTG' : 'EN',
+          printing: line.printing ? flow.printingLabel(line.printing) : '', condition: line.condition, quantity: line.quantity,
+          payText: priced ? lp.text : 'Pricing...', buying: priced ? !!lp.buying : true, pick: priced ? !!lp.pick : false, payCents: row && row.outcome === 'priced' ? row.lineCents : null,
+          marketCents: line.marketCents == null ? null : line.marketCents * line.quantity, pctWords: flow.linePctWords && priced ? flow.linePctWords(row) : '' };
+      });
+      var t = priced ? priced.totals : null;
+      return { rows: rows, hidden: sellerHidden(), priced: !!priced, cards: lines.reduce(function (a, l) { return a + l.quantity; }, 0),
+        payCents: t && lines.length ? t.payoutCents : null, marketCents: t ? t.acceptedMarketCents : null, picks: window.SinglesList ? window.SinglesList.exportBlockers(lines).length : 0 };
+    }
+    function csvCell(v) {
+      var s = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+      if (/^[=+\-@]/.test(s)) s = "'" + s; // a spreadsheet never runs a card name as a formula
+      return /[",]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+    function plainDollars(c) { return c == null ? '' : flow.fmt(c).replace(/[$,]/g, ''); } // dollars as the money module writes them, for a spreadsheet
+    /** UX v3 Sheet: the raw list as words for an export. kind 'copy' (flow.shareText: the Copy list text) or 'csv' (Name, Set, Number, Printing, Condition, Qty, Market, Payout, one line per card;
+        integer cents written as dollars). -> { ok, text, name, count, words }. A card with 2+ printings and none picked blocks it, as Copy list always did: the variant is never guessed. */
+    function v3SheetText(kind) {
+      if (!host || !allowed()) return { ok: false, words: 'Raw cards are not on for this login.' };
+      try { ensureEngine(); } catch (e) { return { ok: false, words: 'Raw cards are not ready yet.' }; }
+      var lines = pile.lines();
+      if (!lines.length) return { ok: false, words: 'No raw cards on the Sheet yet.' };
+      var blockers = window.SinglesList.exportBlockers(lines);
+      if (blockers.length) return { ok: false, words: 'Pick a version for ' + flow.plural(blockers.length, 'card') + ' first.' };
+      var priced = settings ? flow.pricePile(lines, settings) : null;
+      var count = lines.reduce(function (a, l) { return a + l.quantity; }, 0);
+      if (kind === 'copy') return { ok: true, text: flow.shareText(lines, priced), count: count, words: 'Copied ' + flow.plural(count, 'raw card') + '.' };
+      var byKey = {};
+      if (priced) priced.rows.forEach(function (r) { byKey[r.key] = r; });
+      var out = ['Name,Set,Number,Printing,Condition,Qty,Market,Payout'];
+      lines.forEach(function (l) {
+        var r = byKey[l.key];
+        out.push([l.name, flow.setTitle(l.setName) || l.setAbbr || '', l.num || '', l.printing ? flow.printingLabel(l.printing) : '', l.condition, l.quantity,
+          plainDollars(l.marketCents == null ? null : l.marketCents * l.quantity), r && r.outcome === 'priced' ? plainDollars(r.lineCents) : (r && r.outcome === 'rejected' ? 'Not buying' : '')].map(csvCell).join(','));
+      });
+      return { ok: true, text: out.join('\r\n') + '\r\n', name: 'raw-cards.csv', count: count, words: 'Saved raw-cards.csv.' };
     }
 
     function renderCam() {
@@ -28476,6 +28621,8 @@ window.SinglesPrice = {
       rawCount: rawCount, trayShows: trayShows, isUp: rawIsUp,
       // UX v3: v3() is the tray as data, v3(slideId, act, val) a tap on one of its cards
       v3: function (sid, act, val) { return act === undefined ? v3Model() : v3Act(sid, act, val); },
+      // UX v3 Sheet: the raw list as the Sheet's raw rows, and as words for Copy list / CSV (v3Sheet() -> model, v3Sheet('text', kind) -> { ok, text, name, words })
+      v3Sheet: function (act, kind) { return act === 'text' ? v3SheetText(kind) : v3Sheet(); },
       // UX v3: when the card matcher is in a short load back-off (epoch ms), else null
       backoff: function () { try { return live && live.photoBackoffUntil ? live.photoBackoffUntil() : null; } catch (e) { return null; } },
     };
@@ -30627,9 +30774,23 @@ window.SheetSync = {
         return copied(F.copyText(certs), "This phone can't save the file here. " + count + ' copied instead.');
       });
     }
+    /** The raw cards' export: the words come from the raw list (SinglesPane), the clipboard and the file save are the Sheet's own. kind 'copy' | 'csv'; p = { text, name, count }. */
+    function v3Deliver(kind, p) {
+      var text = p && typeof p.text === 'string' ? p.text : '';
+      if (!text) return Promise.resolve({ ok: false, words: 'Nothing to export yet.' });
+      var count = plural(p.count || 0, 'raw card', 'raw cards');
+      if (kind === 'copy') return clipboard(text).then(function (ok) { return ok ? { ok: true, words: 'Copied ' + count + '.' } : { ok: false, words: "Couldn't copy here. Try CSV." }; });
+      var name = String(p.name || 'raw-cards.csv');
+      return deliver(String.fromCharCode(0xfeff) + text, name, 'text/csv;charset=utf-8').then(function (res) {
+        if (res === 'saved') return { ok: true, words: 'Saved ' + name + '.' };
+        if (res === 'cancelled') return { ok: false, words: 'Not saved.' };
+        return clipboard(text).then(function (ok) { return ok ? { ok: true, words: "This phone can't save the file here. " + count + ' copied instead.' } : { ok: false, words: "Couldn't save or copy here." }; });
+      });
+    }
     function v3(act, a, b) {
       if (act === undefined) return v3Model();
       if (act === 'listen') { v3cb = typeof a === 'function' ? a : null; return true; }
+      if (act === 'deliver') return host ? v3Deliver(a, b) : Promise.resolve({ ok: false, words: 'Could not export.' });
       if (!v3Ready()) return Promise.resolve({ ok: false, words: 'The Sheet is not on for this login.' });
       var none = Promise.resolve({ ok: false, words: 'Sync is not available on this page.' });
       if (act === 'select') { var okSel = book.select(a); render(); v3Ping(); return Promise.resolve({ ok: !!okSel }); }
@@ -32449,8 +32610,30 @@ window.SearchBook = {
       if (!card) return null;
       var offer = offerOf(card);
       return { row: v3Row(card), rarity: card.rarity ? String(card.rarity) : '', status: offer.status,
-        variants: (offer.variants || []).map(function (v) { return { label: v.label, marketCents: v.marketCents, lowCents: v.lowCents, payCents: v.buying ? v.payCents : null, buying: !!v.buying, source: v.source || '' }; }),
+        variants: (offer.variants || []).map(function (v) { return { printing: v.printing, label: v.label, marketCents: v.marketCents, lowCents: v.lowCents, payCents: v.buying ? v.payCents : null, buying: !!v.buying, source: v.source || '' }; }),
         note: B.priceNote(offer, null, { state: 'done', bookAsOf: bookAsOf(), nowMs: Date.now() }).text };
+    }
+    /** UX v3: Add to Sheet from a card's detail. printing = the version tapped (a card with 2+ printings never guesses one). The same add the Search tab's "+ Add to list" makes
+        (IOPScan.addSingle: the raw list IS the Sheet's raw rows). Japanese raw is not bought and never goes on. -> { ok, words, notBuying }. */
+    function v3Add(id, printing) {
+      var card = cardById(id);
+      if (!card) return { ok: false, words: 'That card is not here any more.' };
+      if (card.lang === 'ja') return { ok: false, words: 'We do not buy Japanese raw cards.' };
+      if (!singlesCan()) return { ok: false, words: 'Raw cards are off right now.' };
+      var offer = offerOf(card);
+      var chosen = B.pickedVariant(offer, printing || null);
+      if (!chosen) return { ok: false, words: 'Pick a version first.' };
+      var opts = B.addOptions(chosen, Date.now(), { card: card, kit: kit(liveAnswer(card.productId)) });
+      if (!opts) return { ok: false, words: 'Could not add it. Try again.' };
+      var ok = false;
+      try {
+        if (window.IOPScan && typeof window.IOPScan.addSingle === 'function') ok = window.IOPScan.addSingle(card, opts) !== false;
+        else ok = addToSavedPile(card, opts);
+      } catch (e) { ok = false; }
+      if (!ok) return { ok: false, words: 'Could not add it. Try again.' };
+      try { if (window.IOPPress && window.IOPPress.haptic) window.IOPPress.haptic('success'); } catch (e) { /* no tick */ }
+      var no = offer.status !== 'hidden' && !chosen.buying;
+      return { ok: true, notBuying: no, words: no ? 'Added, but we are not buying this one.' : 'Added to the Sheet.' };
     }
     /** ScannerTab's ties: { showPrices(), moved() }. Called again when who is signed in may have changed (refresh). */
     function attach(h) { host = h || null; refresh(); }
@@ -32465,7 +32648,7 @@ window.SearchBook = {
     document.addEventListener('iop:panes-ready', register);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', register);
 
-    return { attach: attach, refresh: refresh, enter: enter, leave: leave, register: register, isActive: function () { return active; }, place: place, restore: restore, v3: v3, v3Card: v3Card };
+    return { attach: attach, refresh: refresh, enter: enter, leave: leave, register: register, isActive: function () { return active; }, place: place, restore: restore, v3: v3, v3Card: v3Card, v3Add: v3Add };
   })();
 /* SEARCH-PANE-JS:END */
 </script>
@@ -38927,6 +39110,7 @@ var CompsPane = (function () {
       else if (p.kind === 'paused') k.buttons = [{ act: '', label: 'Locking is paused', disabled: true }];
       return k;
     }
+    function confNumberOk(v) { return v !== null && v !== undefined && isFinite(Number(v)); }
     function ux3Lane(item) {
       var a = item && item.allocation;
       if (!a || !hasNumber(a.min)) return null;
@@ -38981,6 +39165,12 @@ var CompsPane = (function () {
         c.stats = { lite: true, cl: { value: c.market && c.market !== 'No value' ? c.market : '', sub: '' }, avg3: { value: '', sub: '' }, last: { value: '', sub: '' } };
         c.sales = []; c.spark = null;
         c.lock = ux3LockModel(li);
+      }
+      if (li && lkView() !== false) {
+        try {
+          var nd = LockMode.lockNeeds(li, lk.alloc && lk.alloc.bands);
+          if (nd) { if (confNumberOk(c.conf) === false && nd.have !== null) c.conf = nd.have; c.needs = nd; }
+        } catch (e) { /* the card just has no requirement line */ }
       }
       c.lane = ux3Lane(li);
       var bd = c.breakdown && Array.isArray(c.breakdown.rows) ? c.breakdown : null;
@@ -39236,7 +39426,7 @@ var CompsPane = (function () {
           if (!x || x.cert === undefined || x.cert === null) return;
           var k = Certs.certKey(String(x.cert));
           if (x.error) { rowFacts[k] = { at: Date.now(), miss: 'The lookup did not answer' }; return; }
-          rowFacts[k] = { at: Date.now(), t: x.card || '', g: x.grade || '', mv: typeof x.marketValue === 'number' ? Math.round(x.marketValue * 100) : null, pay: typeof x.youGetDollars === 'number' ? Math.round(x.youGetDollars * 100) : null, pct: typeof x.youGetPct === 'number' ? x.youGetPct : null, miss: typeof x.marketValue === 'number' ? '' : 'No market value yet' };
+          rowFacts[k] = { at: Date.now(), t: x.card || '', g: x.grade || '', mv: typeof x.marketValue === 'number' ? Math.round(x.marketValue * 100) : null, pay: typeof x.youGetDollars === 'number' ? Math.round(x.youGetDollars * 100) : null, pct: typeof x.youGetPct === 'number' ? x.youGetPct : null, lc: (function () { try { var nd = LockMode.lockNeeds(x, lk.alloc && lk.alloc.bands); return nd && nd.have !== null ? 'Conf ' + nd.have + '/5' + (nd.need !== null ? ', needs ' + nd.need : '') + ' \u00b7 ' + nd.stateText : ''; } catch (e) { return ''; } })(), miss: typeof x.marketValue === 'number' ? '' : 'No market value yet' };
           try { lkPhotoNote(x); } catch (e) { /* no photo */ }
         });
         ux3RowFactsSave(); ux3.cache = {}; if (ux3.on) ux3Render();
@@ -39251,6 +39441,7 @@ var CompsPane = (function () {
         if (f && f.t && titles && !titles[c.cert]) titles[c.cert] = f.t;
         if (o.mvCents === null || o.mvCents === undefined) { if (f && f.mv != null) o.mvCents = f.mv; }
         if (o.costCents === null || o.costCents === undefined) { if (f && f.pay != null) { o.costCents = f.pay; o.derived = true; } }
+        if (f && f.lc) o.lockChip = f.lc;
         if ((o.mvCents === null || o.mvCents === undefined)) o.why = f ? (f.miss || 'No market value yet') : (lkLocks(lk.mode) && !ux3Offline() ? 'Looking up the value' : 'No market value yet');
         return o;
       });
@@ -39372,6 +39563,8 @@ var CompsPane = (function () {
         ux3Render();
       }, function () { if (uid !== ux3p.uid) return; ux3p.working = false; ux3p.note = { text: 'Could not reach the server. Check your connection.', bad: true }; ux3Render(); });
     }
+    /** UX v3 Sheet: the raw list as the Sheet's raw rows (no argument), or its Copy list / CSV words ('text', kind). Through the pane, guarded like every other call: null when there is none. */
+    function ux3RawSheet(act, kind) { try { var rp = window.SinglesPane; return rp && typeof rp.v3Sheet === 'function' ? rp.v3Sheet(act, kind) : null; } catch (e) { return null; } }
     function ux3SheetModel() {
       var raw = null;
       try { raw = SheetPane.v3(); } catch (e) { raw = null; }
@@ -39379,6 +39572,8 @@ var CompsPane = (function () {
       if (!raw) return m;
       m.visit = raw.open; m.coll = raw.coll; m.lists = raw.sheets; m.sync = raw.owner ? raw.sync : null; m.canExport = raw.canExport; m.costed = raw.costed;
       m.titles = ux3Titles();
+      m.rawNote = ux3.rawNote;
+      try { var rsm = ux3RawSheet(); m.rawSheet = rsm && rsm.rows && rsm.rows.length ? rsm : null; } catch (e) { m.rawSheet = null; } // raw cards are rows of the Sheet too (the raw list, priced by the singles engine)
       m.prov = ux3ProvModel(raw);
       try { ux3FillRows((raw.open && raw.open.cards) || [], m.titles); m.visit = ux3WithFacts(raw.open, m.titles); } catch (e) { /* the plain rows stand */ }
       // cert -> the photo a lookup gave. The pile's own lookups carry it (pileMeta) and are copied into the lock photo map, which the phone keeps, so a Sheet row shows its card now and after a restart
@@ -39445,6 +39640,8 @@ var CompsPane = (function () {
         else if (o.status === 'pick') m.head = { label: 'We pay, up to', text: Ux3.usd(o.upToCents), pct: '', market: '' };
         else if (o.status === 'not') m.head = { label: 'Our offer', text: 'Not buying', pct: '', market: '' };
         m.variants = cd.variants; m.note = cd.note;
+        m.id = String(d.id); m.addNote = ux3.addNote;
+        try { m.addable = !!(SheetPane.canAdd() || SinglesPane.rawAllowed()) && typeof SearchPane.v3Add === 'function'; } catch (e) { m.addable = false; }
         m.salesState = 'none'; m.salesText = 'This app has no sales list for raw cards.'; m.salesSrc = 'a TCGplayer recent sales feed';
         m.shareText = Ux3.shareTextOf(m);
         return m;
@@ -39714,7 +39911,24 @@ var CompsPane = (function () {
       if (act.indexOf('sview:') === 0) { ux3.sview = act.slice(6) === 'coll' ? 'coll' : 'visit'; ux3.exportNote = ''; ux3Render(); return true; }
       if (act.indexOf('list:') === 0) { try { SheetPane.v3('select', act.slice(5)); } catch (e) { /* stays on this sheet */ } ux3Render(); return true; }
       if (act === 'detail') { ux3.detail = { src: 'sheet', key: a.getAttribute('data-key'), back: 'sheet', range: '6M' }; ux3.editNote = null; ux3SetTab('card-detail'); return true; }
-      if (act === 'sdetail') { ux3.detail = { src: 'search', id: a.getAttribute('data-id'), back: 'search', range: '6M' }; ux3SetTab('card-detail'); return true; }
+      if (act === 'sdetail') { ux3.detail = { src: 'search', id: a.getAttribute('data-id'), back: 'search', range: '6M' }; ux3.addNote = null; ux3SetTab('card-detail'); return true; }
+      if (act === 'rawadd') { // Add to Sheet on a Search card: the raw list's own add, at NM (the condition and quantity change on the Sheet)
+        var ra = null;
+        try { ra = SearchPane.v3Add(a.getAttribute('data-id'), a.getAttribute('data-printing') || null); } catch (e) { ra = null; }
+        ux3.addNote = { text: ra && ra.words ? ra.words : 'Could not add it. Try again.', bad: !(ra && ra.ok) };
+        ux2.last = ''; ux3Render();
+        return true;
+      }
+      if (act.indexOf('rawx:') === 0) { // the raw cards' Copy list / CSV: the words come from the raw list, the clipboard and the file save are the Sheet's own
+        var rk2 = act.slice(5) === 'csv' ? 'csv' : 'copy', rt = null;
+        try { rt = ux3RawSheet('text', rk2); } catch (e) { rt = null; }
+        if (!rt || !rt.ok) { ux3.rawNote = { text: rt && rt.words ? rt.words : 'Could not export.', bad: true }; ux3Render(); return true; }
+        ux3.rawNote = { text: 'Working...', bad: false }; ux3Render();
+        var rd = null;
+        try { rd = SheetPane.v3('deliver', rk2, rt); } catch (e) { rd = null; }
+        Promise.resolve(rd).then(function (r) { ux3.rawNote = { text: r && r.words ? r.words : 'Could not export.', bad: !(r && r.ok) }; ux3Render(); }, function () { ux3.rawNote = { text: 'Could not export.', bad: true }; ux3Render(); });
+        return true;
+      }
       if (act === 'detail-back') { ux3SetTab(ux3.detail && ux3.detail.back ? ux3.detail.back : 'sheet'); return true; }
       if (act.indexOf('range:') === 0) { if (ux3.detail) ux3.detail.range = act.slice(6); ux3Render(); return true; }
       if (act === 'share') { ux3Share(); return true; }
