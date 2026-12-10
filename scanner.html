@@ -4538,7 +4538,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   <section class="sc-card sc-sh-head" id="sc-sh-head">
     <div class="sc-sh-top">
       <button type="button" class="sc-sh-pick" id="sc-sh-pick" aria-haspopup="dialog" aria-controls="sc-sh-sheets" title="Your sheets"><span class="sc-sh-name" id="sc-sh-name">Sheet</span></button>
-      <button type="button" class="sc-btn sc-btn-quiet sc-sh-coll-open" id="sc-sh-coll-open" aria-haspopup="dialog" aria-controls="sc-sh-coll">Collection</button>
+      <button type="button" class="sc-btn sc-btn-quiet sc-sh-coll-open" id="sc-sh-coll-open" aria-haspopup="dialog" aria-controls="sc-sh-coll">Sync to Google Sheet</button>
       <button type="button" class="sc-btn sc-btn-primary" id="sc-sh-export-open" aria-haspopup="dialog" aria-controls="sc-sh-export" disabled>Export</button>
     </div>
     <div class="sc-sh-count"><span class="sc-sh-num" id="sc-sh-num">0</span><span class="sc-sh-unit" id="sc-sh-unit">slabs</span><span class="sc-sh-cost" id="sc-sh-cost" hidden></span><span class="sc-sh-flag" id="sc-sh-unexported" hidden>Not exported yet</span></div>
@@ -4614,7 +4614,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
 
   <dialog class="sc-settings sc-sh-dialog" id="sc-sh-coll" aria-labelledby="sc-sh-coll-title">
     <div class="sc-settings-head">
-      <h2 class="sc-settings-title" id="sc-sh-coll-title">Collection</h2>
+      <h2 class="sc-settings-title" id="sc-sh-coll-title">Sync to Google Sheet</h2>
       <button type="button" class="sc-btn sc-btn-quiet" id="sc-sh-coll-done">Done</button>
     </div>
     <p class="sc-sh-export-sub" id="sc-sh-coll-sub"></p>
@@ -17608,8 +17608,51 @@ function hallCss() {
   var o = [];
   Object.keys(HALL.color).forEach(function (k) { o.push('--u3-c-' + kebab(k) + ':' + HALL.color[k]); });
   o.push('--u3-hero:' + (60 + HALL.heroPlus) + 'px', '--u3-bw:' + HALL.borderPx + 'px');
-  return '.u3-root[data-hall="bright"]{' + o.join(';') + '}.u3-root[data-hall="bright"] .u3-block::before{display:none}.u3-root[data-hall="bright"] .u3-tab{color:var(--u3-c-text2)}';
+  return '.u3-root[data-hall="bright"]:not([data-theme]){' + o.join(';') + '}.u3-root[data-hall="bright"] .u3-block::before{display:none}.u3-root[data-hall="bright"] .u3-tab{color:var(--u3-c-text2)}';
 }
+
+// ── colour themes (Settings > Look > Theme): Ice Floor is the default (no data-theme); every other theme is one block of overrides on .u3-root[data-theme] ──
+function hexRgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function rgbHex(c) { return '#' + c.map(function (v) { return ('0' + Math.max(0, Math.min(255, Math.round(v))).toString(16)).slice(-2); }).join(''); }
+function mix(a, b, t) { var x = hexRgb(a), y = hexRgb(b); return rgbHex([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t]); }
+function rgba(h, a) { var c = hexRgb(h); return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
+/** WCAG relative luminance and contrast ratio of two #rrggbb colours. */
+function luminance(h) { return hexRgb(h).map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }).reduce(function (s, v, i) { return s + v * [0.2126, 0.7152, 0.0722][i]; }, 0); }
+function contrast(a, b) { var x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+/** id, name, swatch, and the colours a theme sets (acc = the ice hue, deep = its darker step, ink = text on the accent button). */
+var THEME_DEFS = [
+  { id: 'ice', name: 'Ice Floor', swatch: '#6FD8FF' },
+  { id: 'midnight', name: 'Midnight', c: { bg: '#0B0D1F', surface: '#12152B', surface2: '#1A1E3A', surface3: '#232848', line: '#2A3058', line2: '#38406F', text: '#EEF0FF', text2: '#A3ABD6', text3: '#7882B2', acc: '#8EA2FF', deep: '#4C63E8', ink: '#0B1240' } },
+  { id: 'graphite', name: 'Graphite', c: { bg: '#101010', surface: '#181818', surface2: '#202020', surface3: '#2A2A2A', line: '#2E2E2E', line2: '#3E3E3E', text: '#F2F2F2', text2: '#A8A8A8', text3: '#858585', acc: '#D6DBE1', deep: '#8F98A3', ink: '#14171A' } },
+  { id: 'forest', name: 'Forest', c: { bg: '#0A130E', surface: '#101D15', surface2: '#17281D', surface3: '#1F3527', line: '#223B2B', line2: '#2F4F3B', text: '#EAF6EE', text2: '#98B8A4', text3: '#6A8B76', acc: '#5EE2A0', deep: '#1FAF72', ink: '#04281A' } },
+  { id: 'ocean', name: 'Ocean', c: { bg: '#07131C', surface: '#0D1E2B', surface2: '#132B3C', surface3: '#1A3A4F', line: '#1D4058', line2: '#2A5873', text: '#E8F6FF', text2: '#95BCD3', text3: '#6590A8', acc: '#38BDF8', deep: '#0C86C2', ink: '#032B40' } },
+  { id: 'sunset', name: 'Sunset', c: { bg: '#1A0F12', surface: '#251519', surface2: '#301B20', surface3: '#3D242B', line: '#4A2A33', line2: '#5E3743', text: '#FFF1EA', text2: '#D9AEA4', text3: '#A67E74', acc: '#FF9A5C', deep: '#E5622B', ink: '#3A1304' } },
+  { id: 'rose', name: 'Rose', c: { bg: '#1A0E15', surface: '#25141F', surface2: '#301A29', surface3: '#3D2234', line: '#4A2740', line2: '#5E3454', text: '#FFEFF6', text2: '#D9A9C6', text3: '#A67993', acc: '#FF7EB6', deep: '#E0388A', ink: '#3D0A24' } },
+  { id: 'gold', name: 'Gold on black', c: { bg: '#0A0A08', surface: '#131310', surface2: '#1B1B16', surface3: '#25251D', line: '#2E2E22', line2: '#403F2E', text: '#FAF6E8', text2: '#C7BF98', text3: '#908968', acc: '#F5C84B', deep: '#C9961A', ink: '#2A1D00' } },
+  { id: 'light', name: 'Light', light: true, c: { bg: '#F3F6F9', surface: '#FFFFFF', surface2: '#EAF0F5', surface3: '#DCE6EE', line: '#D3DEE7', line2: '#BFCCD8', text: '#0E1B26', text2: '#44586A', text3: '#5E7384', acc: '#0B6FA4', deep: '#075E8C', ink: '#FFFFFF', pos: '#0B7A53', neg: '#C0352B', warn: '#8A5B00' } }
+];
+THEME_DEFS.forEach(function (t) { if (t.c) t.swatch = t.c.acc; });
+var THEME_KEY = 'iopUx3Theme';
+function themeColors(t) {
+  var c = t.c, L = !!t.light;
+  var o = { bg: c.bg, surface: c.surface, surface2: c.surface2, surface3: c.surface3, line: c.line, line2: c.line2, text: c.text, text2: c.text2, text3: c.text3,
+    ice: c.acc, iceDeep: c.deep, iceInk: c.ink, iceBg: rgba(c.acc, .12), iceLine: rgba(c.acc, .35),
+    blockA: mix(c.surface2, c.acc, L ? .16 : .22), blockB: mix(c.surface, c.acc, L ? .1 : .14), blockC: mix(c.bg, c.acc, L ? .06 : .09),
+    primaryA: mix(c.acc, '#FFFFFF', L ? .18 : .2), primaryB: L ? c.deep : mix(c.acc, c.deep, .55),
+    glass: rgba(c.surface, L ? .86 : .75), stepFill: L ? 'rgba(0,0,0,.05)' : 'rgba(255,255,255,.06)' };
+  if (L) { o.pos = c.pos; o.neg = c.neg; o.warn = c.warn; o.posBg = rgba(c.pos, .12); o.negBg = rgba(c.neg, .1); o.warnBg = rgba(c.warn, .12); o.posLine = rgba(c.pos, .35); o.negLine = rgba(c.neg, .35); o.warnLine = rgba(c.warn, .35); }
+  return o;
+}
+function themesCss() {
+  return THEME_DEFS.filter(function (t) { return t.c; }).map(function (t) {
+    var col = themeColors(t), o = [];
+    Object.keys(col).forEach(function (k) { o.push('--u3-c-' + kebab(k) + ':' + col[k]); });
+    if (t.light) o.push('color-scheme:light');
+    return '.u3-root[data-theme="' + t.id + '"]{' + o.join(';') + '}';
+  }).join('') + '.u3-root[data-theme][data-hall="bright"]{--u3-hero:' + (60 + HALL.heroPlus) + 'px;--u3-bw:' + HALL.borderPx + 'px}';
+}
+/** The theme id to use for a saved value: a known id, else the default. */
+function themeOf(id) { return THEME_DEFS.some(function (t) { return t.id === id; }) ? id : 'ice'; }
 
 /** The structural + visual stylesheet: every value from a token (no hex colour here; rgba only inside the shadows). */
 function baseCss() {
@@ -17709,6 +17752,7 @@ function baseCss() {
     '.u3-vf i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}.u3-vf i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}.u3-vf i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0}.u3-vf i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0}',
     '.u3-vf .sweep{position:absolute;left:8px;right:8px;top:0;height:2px;background:linear-gradient(90deg,transparent,' + C('ice') + ',transparent);box-shadow:0 0 14px ' + C('ice') + ';animation:u3-sweep 2000ms linear infinite}.u3-vf[data-found] .sweep,.u3-vf[data-still] .sweep{animation:none;opacity:0}',
     '.u3-hint{position:absolute;left:0;right:0;text-align:center;font-size:13px;font-weight:600;color:' + C('text2') + ';top:calc(' + VF_TOP + 'px + min(360px,44vh) + 12px + env(safe-area-inset-top,0px))}.u3-hint b{color:' + C('pos') + '}',
+    '.u3-themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px 12px}.u3-theme{min-height:56px;border-radius:var(--u3-r-md);border:var(--u3-bw) solid ' + C('line') + ';background:' + C('surface2') + ';color:' + C('text') + ';display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:8px 4px;font:600 12px/1.15 var(--u3-body)}.u3-theme[aria-pressed=true]{border-color:' + C('ice') + ';box-shadow:0 0 0 1px ' + C('ice') + '}.u3-theme .u3-sw{width:22px;height:22px;border-radius:50%;border:1px solid ' + C('line2') + '}.u3-theme .u3-nm{text-align:center}',
     '.u3-camoff{position:absolute;left:16px;right:16px;top:calc(190px + env(safe-area-inset-top,0px));background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-lg);padding:12px 14px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}.u3-camoff .t{display:none}.u3-camoff .u3-empty{padding:0;gap:4px}',
     // the pull-up sheet
     '.u3-sheet{position:absolute;left:0;right:0;bottom:var(--u3-tabh);height:calc(100% - var(--u3-tabh) - 56px);background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-bottom:0;border-radius:var(--u3-r-lg) var(--u3-r-lg) 0 0;box-shadow:var(--u3-e-sheet);transform:translateY(calc(100% - var(--u3-vis,300px)));transition:transform var(--u3-m-slow) var(--u3-m-out);z-index:4;display:flex;flex-direction:column;overflow:hidden}',
@@ -18005,7 +18049,7 @@ var SCREENS = [
   { id: 'pile', title: 'Pile page', states: ['empty', 'rows', 'selection'], data: ['rows with offer', 'total', 'send to Sheet'] },
   { id: 'open', title: 'What is open', states: ['loading', 'category tabs', 'group open', 'group full', 'nothing open', 'locking window closed', 'error'], data: ['categories', 'groups: name, ranges, percent, room left, used %', 'status line for the locking window'] },
   { id: 'locks', title: 'My locks', states: ['loading', 'list', 'empty', 'near limit', 'full', 'error'], data: ['locks used of limit', 'each lock: cert, card, grade, percent, status (locked / queued / failed)', 'queued for 3 AM list', 'ticket text and CSV export'] },
-  { id: 'sheet', title: 'Sheet (collection)', states: ['empty', 'rows', 'syncing', 'synced', 'sync failed', 'Not connected (address and key fields)', 'row detail'], data: ['rows: cert, grader, price paid, market value, percent of market, added when', 'portfolio total (sum of the offers paid) with percent of market', 'sync status and the Google Sheet link (owner)', 'export / share: copy, CSV, Excel'] },
+  { id: 'sheet', title: 'Sheet', states: ['empty', 'rows', 'syncing', 'synced', 'sync failed', 'Not connected (address and key fields)', 'row detail'], data: ['rows: cert, grader, price paid, market value, percent of market, added when', 'portfolio total (sum of the offers paid) with percent of market', 'sync status and the Google Sheet link (owner)', 'export / share: copy, CSV, Excel'] },
   { id: 'search', title: 'Search', states: ['idle', 'loading the card list', 'results', 'no results', 'filters (set, year)', 'card list failed'], data: ['query, results: card, set, number, image, our offer with percent of market', 'filters: set, year (name search finds raw cards, so no grader filter: slabs are found by cert)'] },
   { id: 'card-detail', title: 'Card detail', states: ['full', 'sales arriving', 'no sales', 'no price history', 'no population', 'sheet row with the price editor'], data: ['offer block: offer or price paid, percent of market value', 'recent sales with range chips (1M, 3M, 6M, 1Y) and the trend', 'price history and population: honest empty states naming the source they need', 'versions (raw cards), transactions (sheet rows)', 'share'] },
   { id: 'settings', title: 'Settings', states: ['default', 'Bright hall', 'scan mode', 'sound and buzz', 'hide staff numbers', 'sync connection', 'old look', 'sign out (tap twice)', 'delete account (the account window)'], data: ['theme (Bright hall), sound, scan mode, raw scope', 'offers higher or lower, hide staff numbers', 'account name and role, version', 'Google Sheet sync status (owner)'] },
@@ -18588,9 +18632,9 @@ function syncCard(m) {
   var work = !!m.syncWorking;
   var tone = !s.setUp || !s.linked ? 'off' : s.tone === 'good' || s.tone === 'busy' || s.tone === 'wait' || s.tone === 'bad' ? s.tone : 'off';
   var look = SYNC_LOOK[tone];
-  var h = '<h2>' + icon('cloud', 16) + 'Google Sheet</h2><div class="u3-statrow">' + pill(look[2], look[0], look[1]) + '</div>';
+  var h = '<h2>' + icon('cloud', 16) + 'Sync to Google Sheet</h2><div class="u3-statrow">' + pill(look[2], look[0], look[1]) + '</div>';
   if (!s.setUp) {
-    h += '<p class="u3-note">Keep this collection in your own Google Sheet. Paste the web app address and the connection key from your Apps Script. They stay on this phone only.</p>' +
+    h += '<p class="u3-note">Keep this sheet in your own Google Sheet. Paste the web app address and the connection key from your Apps Script. They stay on this phone only.</p>' +
       '<form class="u3-fields" data-u3-sform="connect" aria-label="Connect your Google Sheet">' + fieldHtml('Web app address', 'syncurl', { type: 'url', mode: 'url', ph: 'Address that ends in /exec' }) + fieldHtml('Connection key', 'synckey', { type: 'password', auto: 'new-password', ph: 'Paste the key' }) +
       '<button type="submit" class="u3-btn" data-kind="primary" data-sm="1"' + (work ? ' disabled' : '') + '>' + (work ? 'Connecting' : 'Save connection') + '</button></form>';
   } else if (!s.linked) {
@@ -18622,28 +18666,25 @@ RENDER.sheet = function (m) {
   var view = m.view === 'coll' ? 'coll' : 'visit';
   var visit = m.visit || { name: '', cards: [], totals: { count: 0 } }, coll = m.coll || { cards: [], totals: { count: 0 } };
   var nv = arr(visit.cards).length, nc = arr(coll.cards).length;
-  h += '<div class="u3-seg" role="group" aria-label="Sheet view"><button type="button" data-u3-act="sview:visit" aria-pressed="' + (view === 'visit' ? 'true' : 'false') + '">This visit &middot; ' + nv + '</button><button type="button" data-u3-act="sview:coll" aria-pressed="' + (view === 'coll' ? 'true' : 'false') + '">Collection &middot; ' + nc + '</button></div>';
-  var v = view === 'coll' ? coll : visit;
+  var open = m.view === 'coll'; // the sync card is open (the strip below the total opens and closes it)
+  var v = visit;
   var cards = arr(v.cards);
-  if (view === 'visit' && arr(m.lists).length > 1) h += '<div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + m.lists.map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') + '</div>';
+  if (arr(m.lists).length > 1) h += '<div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + m.lists.map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') + '</div>';
   if (!cards.length) {
-    h += view === 'coll'
-      ? card(empty('Your first card goes here', 'Every card you add to the sheet is kept with what you paid and what it was worth.', '', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan' } }), { id: 'empty' })
-      : card(empty('Nothing on this sheet yet', 'Scan a slab, then tap Add to Sheet and it shows up here with your offer.', '', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan' } }), { id: 'empty' });
+    h += card(empty('Nothing on this sheet yet', 'Scan a slab, then tap Add to Sheet and it shows up here with your offer.', '', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan' } }), { id: 'empty' });
   } else {
-    h += sheetBlock(v, hidden, view === 'coll' ? 'Portfolio total' : 'This visit' + (v.name ? ' · ' + v.name : ''));
-    if (view === 'coll' && m.sync) h += syncCard(m); // under the total, before the rows: a long collection never pushes the connection out of sight
-    h += '<section class="u3-card" style="padding:2px 12px" data-u3="sheet-list">' + cards.map(function (c) { return sheetRow(c, hidden, view === 'coll', m.titles, m.photos); }).join('') + '</section>';
+    h += sheetBlock(v, hidden, 'This visit' + (v.name ? ' · ' + v.name : ''));
+    h += '<section class="u3-card" style="padding:2px 12px" data-u3="sheet-list">' + cards.map(function (c) { return sheetRow(c, hidden, false, m.titles, m.photos); }).join('') + '</section>';
   }
   if (m.sync) {
-    if (view === 'coll') { if (!cards.length) h += syncCard(m); }
-    else {
+    {
       var s = m.sync, tone = !s.setUp || !s.linked ? 'off' : s.tone;
       var look = SYNC_LOOK[SYNC_LOOK[tone] ? tone : 'off'];
-      h += '<button type="button" class="u3-strip u3-card u3-syncline" data-u3-act="sview:coll" data-u3="syncline" data-sync="' + esc(tone) + '">' + icon('cloud', 16) + '<span>Google Sheet &middot; <b>' + esc(!s.setUp ? 'Not connected' : !s.linked ? 'Not linked yet' : s.tone === 'good' && s.lastWords ? s.lastWords : look[2]) + '</b></span>' + icon('chevron', 16) + '</button>';
+      h += '<button type="button" class="u3-strip u3-card u3-syncline" data-u3-act="' + (open ? 'sview:visit' : 'sview:coll') + '" aria-expanded="' + (open ? 'true' : 'false') + '" data-u3="syncline" data-sync="' + esc(tone) + '">' + icon('cloud', 16) + '<span>Sync to Google Sheet &middot; <b>' + esc(!s.setUp ? 'Not connected' : !s.linked ? 'Not linked yet' : s.tone === 'good' && s.lastWords ? s.lastWords : look[2]) + '</b></span>' + icon('chevron', 16) + '</button>';
+      if (open) h += syncCard(m);
     }
   }
-  if (view === 'visit') h += exportCard(m);
+  h += exportCard(m);
   return h + '</div>';
 };
 
@@ -18841,6 +18882,9 @@ RENDER.settings = function (m) {
   if (m.sync) more += srw('cloud', 'Google Sheet sync', m.sync.words, '', 'sync-open-settings', { tone: m.sync.tone });
   more += srw(m.offline ? 'wifi-off' : 'info', 'Connection status', 'What the app is telling you right now', '', 'tab:system');
   h += setGroup('Sheet and status', more, 'more');
+  var cur = themeOf(m.theme);
+  var themes = '<div class="u3-themes" role="group" aria-label="Color theme">' + THEME_DEFS.map(function (t) { return '<button type="button" class="u3-theme" data-u3-act="theme:' + t.id + '" aria-pressed="' + (t.id === cur ? 'true' : 'false') + '" aria-label="' + esc(t.name) + ' theme"><span class="u3-sw" style="background:' + t.swatch + '"></span><span class="u3-nm">' + esc(t.name) + '</span></button>'; }).join('') + '</div>';
+  h += setGroup('Theme', themes, 'theme');
   h += setGroup('Look', srw('home', 'Use the old look', 'Switch this phone back to the previous screens', '', 'exit'), 'look');
   var acct = srw('close', m.armedOut ? 'Tap again to log out' : 'Log out', m.version || '', '', 'signout', { tone: 'neg', noChev: true }) + srw('trash', 'Delete account', 'Opens the account window. You confirm with your password there.', '', 'delete', { tone: 'neg' });
   h += setGroup('Account', acct, 'account');
@@ -18922,6 +18966,11 @@ window.Ux3 = {
   on: on,
   tokensCss: tokensCss,
   hallCss: hallCss,
+  themesCss: themesCss,
+  THEME_DEFS: THEME_DEFS,
+  THEME_KEY: THEME_KEY,
+  themeOf: themeOf,
+  contrast: contrast,
   baseCss: baseCss,
   camCss: camCss,
   spriteHtml: spriteHtml,
@@ -38486,7 +38535,7 @@ var CompsPane = (function () {
       if (ux3.on || !ux3Want()) return;
       ux3.on = true; ux3.tab = 'scan'; ux3.stop = 'peek'; ux3.cache = {}; ux3.parts = {};
       var host = document.head || document.body;
-      var st = document.createElement('style'); st.id = 'ux3-style'; st.textContent = Ux3.tokensCss() + '\n' + Ux3.hallCss() + '\n' + Ux3.baseCss(); host.appendChild(st);
+      var st = document.createElement('style'); st.id = 'ux3-style'; st.textContent = Ux3.tokensCss() + '\n' + Ux3.hallCss() + '\n' + Ux3.themesCss() + '\n' + Ux3.baseCss(); host.appendChild(st);
       var cs = document.createElement('style'); cs.id = 'ux3-cam'; cs.textContent = Ux3.camCss(); host.appendChild(cs);
       ux3.styleEls = [st, cs];
       ux3.root = document.createElement('div'); ux3.root.id = 'ux3-root'; ux3.root.className = 'u3-root';
@@ -38955,7 +39004,7 @@ var CompsPane = (function () {
       var base = ux2SettingsModel();
       var role = '';
       try { role = barRole(); } catch (e) { role = ''; }
-      var m = { name: ux3Name() || 'Your account', role: role === 'owner' ? 'Owner' : role === 'sourcer' ? 'Sourcer' : 'Signed in', hall: ux3Hall(), hidden: !!sellerMode, offline: ux3Offline(), scanModes: base.scanModes, sound: base.sound, rawScope: base.rawScope,
+      var m = { name: ux3Name() || 'Your account', role: role === 'owner' ? 'Owner' : role === 'sourcer' ? 'Sourcer' : 'Signed in', hall: ux3Hall(), theme: ux3Theme(), hidden: !!sellerMode, offline: ux3Offline(), scanModes: base.scanModes, sound: base.sound, rawScope: base.rawScope,
         adjust: base.adjust, adjustText: base.adjust === null || base.adjust === undefined ? '' : Ux2.adjustText(base.adjust), version: ux3VersionText(), armedOut: ux3.armedOut, sync: null, ext: extModel() };
       try { var sh = SheetPane.v3(); if (sh && sh.owner && sh.sync) m.sync = { words: !sh.sync.setUp ? 'Not connected' : sh.sync.words, tone: sh.sync.tone === 'bad' ? 'bad' : sh.sync.tone === 'good' ? 'good' : '', setUp: sh.sync.setUp, linked: sh.sync.linked }; } catch (e) { m.sync = null; }
       return m;
@@ -39026,7 +39075,7 @@ var CompsPane = (function () {
       if (m && tab !== 'pile') { if (m.offline === undefined) m.offline = ux3Offline(); m.notices = ux3Notices(); }
       var out = Ux3.render(tab, m, { badge: ux3Badge(), active: tab === 'card-detail' && ux3.detail ? ux3.detail.back : tab });
       ux3.lastDetail = tab === 'card-detail' ? m : null;
-      try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); } catch (e) { /* attributes are cosmetic */ }
+      try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); var th = ux3Theme(); if (th !== 'ice') ux3.root.setAttribute('data-theme', th); else ux3.root.removeAttribute('data-theme'); } catch (e) { /* attributes are cosmetic */ }
       var typed = null;
       try { var ti = ux3.parts.sheet && ux3.parts.sheet.querySelector ? ux3.parts.sheet.querySelector('.u3-in') : null; typed = ti ? { v: ti.value, f: document.activeElement === ti } : null; } catch (e) { typed = null; }
       if (out.scan) {
@@ -39109,6 +39158,10 @@ var CompsPane = (function () {
       ux3.toastTimer = setTimeout(function () { ux3.toastTimer = null; ux3.toast = ''; ux3Render(); }, 2600);
       ux3Render();
     }
+    /** The colour theme (Settings > Look > Theme), remembered for THIS login on this phone; Ice Floor when none was picked. */
+    function ux3ThemeKey() { var u = ''; try { u = String((session && session.email) || '').toLowerCase(); } catch (e) { u = ''; } return Ux3.THEME_KEY + ':' + u; }
+    function ux3Theme() { try { return Ux3.themeOf(localStorage.getItem(ux3ThemeKey())); } catch (e) { return 'ice'; } }
+    function ux3SetTheme(id) { try { localStorage.setItem(ux3ThemeKey(), Ux3.themeOf(id)); } catch (e) { /* this load only */ } ux3.cache = {}; if (ux3.on) ux3Render(); }
     function ux3SetHall(on) { try { localStorage.setItem(Ux3.HALL_KEY, on ? '1' : '0'); } catch (e) { /* this load only */ } ux3.cache = {}; if (ux3.on) ux3Render(); }
     function ux3SetStop(stop) { ux3.stop = stop; ux3Render(); }
     function ux3Cycle() {
@@ -39279,6 +39332,7 @@ var CompsPane = (function () {
       if (act.indexOf('tab:') === 0) { ux3SetTab(act.slice(4)); return; }
       if (act === 'exit') { try { localStorage.setItem(Ux3.FLAG_KEY, '0'); localStorage.setItem(Ux2.FLAG_KEY, '0'); } catch (e) { /* this load only */ } try { history.replaceState(null, '', location.pathname); } catch (e) { /* the flag already says off */ } location.reload(); return; }
       if (act === 'hall') { ux3SetHall(!ux3Hall()); return; }
+      if (act.indexOf('theme:') === 0) { ux3SetTheme(act.slice(6)); return; }
       if (act === 'extscan') { extSetOn(!extOn()); ux3Render(); return; } // Settings > External scanner: this phone only (localStorage), at once
       if (act === 'hide' || act === 'unhide') { try { setSellerMode(act === 'hide' ? !sellerMode : false); } catch (e) { /* stays */ } ux3Render(); return; } // a plain toggle: the eye button flips it, the Hidden label shows the numbers again with one tap
       if (act === 'sheet') { ux3Cycle(); return; }
