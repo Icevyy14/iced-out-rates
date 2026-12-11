@@ -16876,7 +16876,32 @@ function allocFreshness(o) {
   return { state: stale ? 'stale' : 'fresh', text: updatedText(s) + (stale ? '. Percents may have changed' : ''), tone: stale ? 'warn' : 'ice', stale: stale };
 }
 
+// ── a card Triumph was too slow or too busy to check (12/11, capacity rehearsal) ──
+// The function answers HTTP 200 with a per-card error 'lookup failed' (reasonCode lookup_failed) when Triumph did not answer for that card. A lookup is READ-ONLY (it never locks,
+// queues or submits), so asking again is safe: it can never lock a card twice. The page asks again for ONLY those cards, up to LOOKUP_RETRIES times, after a short random wait.
+var LOOKUP_RETRIES = 2;
+/** Which certs of a lookup answer came back "could not check" (the cards worth asking again about). */
+function lookupFailedCerts(body) {
+  var out = [];
+  ((body && Array.isArray(body.results)) ? body.results : []).forEach(function (r) {
+    if (r && r.cert && (r.reasonCode === 'lookup_failed' || r.error === 'lookup failed')) out.push(String(r.cert));
+  });
+  return out;
+}
+/** The wait before retry number n (1, 2): 600 to 1,400 ms, plus 800 ms more for the second, so a busy Triumph is not asked by every phone at the same instant. rand is 0..1. */
+function lookupRetryDelayMs(n, rand) { var r = typeof rand === 'number' && rand >= 0 && rand <= 1 ? rand : 0.5; return Math.round(600 + r * 800 + (n > 1 ? 800 : 0)); }
+/** The first answer with its failed cards replaced by the retry's answers (same order, nothing added or dropped). */
+function mergeLookup(prev, next) {
+  var by = {};
+  (Array.isArray(next) ? next : []).forEach(function (r) { if (r && r.cert) by[String(r.cert)] = r; });
+  return (Array.isArray(prev) ? prev : []).map(function (r) { return r && r.cert && by[String(r.cert)] ? by[String(r.cert)] : r; });
+}
+
 window.LockMode = {
+  LOOKUP_RETRIES: LOOKUP_RETRIES,
+  lookupFailedCerts: lookupFailedCerts,
+  lookupRetryDelayMs: lookupRetryDelayMs,
+  mergeLookup: mergeLookup,
   recordedAlloc: recordedAlloc,
   recordedRange: recordedRange,
   recordedRate: recordedRate,
@@ -38918,7 +38943,22 @@ var CompsPane = (function () {
     function lkCall(action, extra) {
       // the function is only ever asked for a login the server has called a sourcer
       if (!lkLocks(lk.mode)) return Promise.resolve({ ok: false, status: 0, body: {}, notReady: true });
-      return lkSend(action, extra);
+      if (action !== 'lookup') return lkSend(action, extra); // a lock, a queue or a cancel is NEVER asked twice
+      // A lookup is read-only. A card Triumph did not answer for ("lookup failed") is asked about again, only that card, up to LockMode.LOOKUP_RETRIES times, after a short random wait.
+      function again(r, tried) {
+        if (!r || !r.ok || !r.body) return r;
+        var bad = LockMode.lookupFailedCerts(r.body);
+        if (!bad.length || tried >= LockMode.LOOKUP_RETRIES) return r;
+        return new Promise(function (go) { setTimeout(go, LockMode.lookupRetryDelayMs(tried + 1, Math.random())); }).then(function () {
+          return lkSend('lookup', { certs: bad });
+        }).then(function (r2) {
+          if (!r2 || !r2.ok || !r2.body) return r; // the retry itself failed: keep the first answer
+          var merged = Object.assign({}, r, { body: Object.assign({}, r.body, { results: LockMode.mergeLookup(r.body.results, r2.body.results) }) });
+          if (r2.body.lock) merged.body.lock = r2.body.lock;
+          return again(merged, tried + 1);
+        });
+      }
+      return lkSend(action, extra).then(function (r) { return again(r, 0); });
     }
     /** The two READ-ONLY screens (Open: allocation, Locks: locks) are open to the owner as well (12/10); nothing else is. */
     function lkRead(action) {
