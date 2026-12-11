@@ -40208,6 +40208,14 @@ var CompsPane = (function () {
       m.hasAlloc = !!lk.alloc; m.err = lk.allocErr || '';
       if (lk.alloc && lk.alloc.ownLookupsCounted) m.notes.push(LockMode.ALLOC_NOTES.counted);
       // the owner reads the same lanes read-only, at Triumph's own percent: sourcers see their cut less (the function says how many points)
+      // the owner set an overstock (backfill) rate of their own for a category: say so, and warn when it is above Triumph's number (locks still record the lower one)
+      try {
+        var oo = lk.alloc && lk.alloc.ownerView === true && lk.alloc.overstockOverrides && typeof lk.alloc.overstockOverrides === 'object' ? lk.alloc.overstockOverrides : null;
+        if (oo) Object.keys(oo).forEach(function (k) {
+          var o = oo[k] || {}, label = String(k).replace(/_/g, ' ').replace(/^./, function (ch) { return ch.toUpperCase(); });
+          m.notes.unshift('Backfill for ' + label + ' is set by us to ' + o.override + '% (Triumph shows ' + (o.triumph === null || o.triumph === undefined ? 'nothing' : o.triumph + '%') + ').' + (o.overquoteRisk ? ' Overquote risk: locks and the 3 AM run still record the lower number.' : ''));
+        });
+      } catch (eO) { /* the note is optional */ }
       if (lk.alloc && lk.alloc.ownerView === true) m.notes.unshift('You are looking at this as the owner: the percents are what we are paid, and nothing here can be locked. Sourcers see ' + (Number(lk.alloc.sourcerCutPoints) > 0 ? lk.alloc.sourcerCutPoints + ' points' : 'a little') + ' less.');
       var v = ux3OpenGroups();
       m.cats = v.cats; m.label = v.label; m.groups = v.groups; m.pots = v.pots; m.empty = v.empty;
