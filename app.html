@@ -16928,6 +16928,8 @@ window.LockMode = {
 'use strict';
 // The owner's "offer the seller" number for the Triumph portal: Triumph's own percent minus a few points. DISPLAY ONLY: nothing here is
 // ever sent to a server, used to price a pile or a lock, or shown to a sourcer (a sourcer sees Triumph minus their own cut, as always).
+// Scope (2026-12-11): the offer belongs to NORMAL (table-rate) ranges only. Nothing overstock-related ever shows an offer: an overstock line, a full range's row, the lane's "once full" part and
+// the scan card of a card in a full range say only what we are paid. The cut stays the owner's setting for the table-rate offers.
 // One named setting, kept in one place: the page's price + lock comparison and the owner's Open / scan screens all read the same number.
 'use strict';
 
@@ -17766,9 +17768,9 @@ function rangeRow(r, openFn, cut) {
   var o = rangeRowBase(r, openFn);
   // the owner's view only (cut is a number of points): what we offer a seller for this range, and for its backfill rate. Added fields; every old field is as it was.
   if (typeof cut === 'number') {
+    // only a range that is not full carries an offer: a full range pays the overstock rate and shows what we are paid, never an offer (2026-12-11)
     var mo = rangeRowBase(mapRangePcts(r, cut), openFn);
-    o.offer = mo.pct;
-    o.offerNote = /once full$/.test(mo.note) ? mo.note : '';
+    o.offer = openFn(r) ? mo.pct : '';
   }
   return o;
 }
@@ -17842,13 +17844,10 @@ function overstockView(a, key, cut) {
   if (!o) return null;
   var span = function (lo, hi) { return spanText(lo, hi !== lo ? hi : null); };
   var owner = typeof cut === 'number';
-  var line, offer = '';
-  if (owner) {
-    offer = span(OfferCut.offerPct(o.lo, cut), OfferCut.offerPct(o.hi, cut));
-    line = 'Overstock ' + span(o.lo, o.hi) + ' paid, offer ' + offer;
-  } else line = 'Overstock ' + span(o.lo, o.hi);
-  var ranges = o.applies + (owner ? '. Offer is paid less your ' + cut + (cut === 1 ? ' point' : ' points') + ' cut' : '');
-  return { key: o.key, label: o.label, pct: span(o.lo, o.hi), paid: owner ? span(o.lo, o.hi) : '', offer: offer, line: line, when: 'when a range is full', ranges: ranges, applies: o.applies, full: o.fullRanges.length > 0, owner: owner };
+  // what we are paid and nothing else, for the owner and a sourcer alike: no offer figure anywhere on an overstock line
+  var line = 'Overstock ' + span(o.lo, o.hi);
+  var ranges = o.applies;
+  return { key: o.key, label: o.label, pct: span(o.lo, o.hi), paid: owner ? span(o.lo, o.hi) : '', offer: '', line: line, when: 'when a range is full', ranges: ranges, applies: o.applies, full: o.fullRanges.length > 0, owner: owner };
 }
 
 function openView(a, st, isOpen) {
@@ -17890,8 +17889,9 @@ function openView(a, st, isOpen) {
         rangeCount: ranges.length, span: groupSpan(g, ranges, open), rows: ranges.map(function (r) { return rangeRow(r, openFn, cut); })
       });
       if (typeof cut === 'number') {
-        var mg = mapRangePcts(g, cut), mr = ranges.map(function (r) { return mapRangePcts(r, cut); });
-        groups[groups.length - 1].offerSpan = groupSpan(mg, mr, mr.filter(openFn));
+        // the lane's offer is for its table-rate ranges only (the ones with room); a full range's overstock rate never turns into an offer
+        var mro = open.map(function (r) { return mapRangePcts(r, cut); });
+        groups[groups.length - 1].offerSpan = mro.length ? groupSpan({}, mro, mro) : '';
       }
     });
   }
@@ -18835,6 +18835,9 @@ function baseCss() {
     '.u3-ln{width:100%;text-align:left;display:flex;flex-direction:column;gap:8px;padding:14px 12px 12px}.u3-ln[data-tone=warn]{border-color:' + C('warn-line') + '}.u3-ln[data-tone=full]{opacity:.6}',
     '.u3-ln .top{display:flex;align-items:center;justify-content:space-between;gap:8px}.u3-ln .rg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:700 19px/1.1 var(--u3-display);letter-spacing:-.02em;min-width:0}.u3-ln .pc{text-align:right;flex:none}',
     '.u3-ln .pc b{font:800 22px/1 var(--u3-display);letter-spacing:-.02em;color:' + C('ice') + '}.u3-ln .pc small{display:block;font-size:11.5px;color:' + C('text2') + ';font-weight:600;margin-top:2px}.u3-ln[data-tone=warn] .pc b{color:' + C('warn') + '}.u3-ln[data-tone=full] .pc b{color:' + C('neg') + '}',
+    // lane header (2026-12-11, no overlap): title and percent share a row that wraps (the title is one line, never squeezed); chips and the note lines are normal-flow rows below
+    '.u3-ln .lh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-start;gap:6px 8px}.u3-ln .nm{order:1;flex:1 1 auto;font:700 19px/1.25 var(--u3-display);letter-spacing:-.02em;white-space:nowrap}.u3-ln .lh .pc{order:2;flex:0 1 auto;margin-left:auto;min-width:0}.u3-ln .pc b{display:block;white-space:nowrap;line-height:1.25}.u3-ln .lh .ch{order:3;flex:0 0 100%}.u3-ln .lh .lns{order:4;flex:0 0 100%}',
+    '.u3-ln .ch{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0}.u3-ln .ch .u3-chip{max-width:100%;white-space:normal;overflow-wrap:anywhere}.u3-ln .lns{display:flex;flex-direction:column;gap:2px;min-width:0;text-align:left}.u3-ln .lns small{display:block;font-size:12.5px;line-height:1.3;color:' + C('text2') + ';font-weight:600;overflow-wrap:anywhere}',
     '.u3-ln .u3-track{height:8px;border-radius:4px}.u3-ln .st{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:' + C('text2') + '}.u3-ln .st b{color:' + C('text') + ';font-weight:700}',
     '.u3-block .u3-track{margin-top:14px}',
     '.u3-ln .subs{display:flex;flex-direction:column;gap:8px;border-top:1px solid ' + C('line') + ';padding-top:8px}.u3-ln .sr{display:grid;grid-template-columns:minmax(0,1fr) 72px 48px;gap:8px;align-items:center;font-size:13px}.u3-ln .sr b{text-align:right;color:' + C('ice') + '}.u3-ln .sr small{grid-column:1/-1;font-size:12px;color:' + C('text2') + '}',
@@ -19468,7 +19471,7 @@ function skeletonCard(n) { var h = ''; for (var i = 0; i < (n || 1); i++) h += '
 function triumphLine(t) {
   if (!t || t.paid === null || t.paid === undefined || !isFinite(Number(t.paid))) return '';
   var f = function (n) { return String(Math.round(Number(n) * 100) / 100) + '%'; };
-  return 'Triumph pays ' + f(t.paid) + (t.full ? ' (range full: overstock rate)' : '') + (t.offer !== null && t.offer !== undefined && isFinite(Number(t.offer)) ? ' \u00b7 offer ' + f(t.offer) : '');
+  return 'Triumph pays ' + f(t.paid) + (t.full ? ' (range full: overstock rate)' : '') + (!t.full && t.offer !== null && t.offer !== undefined && isFinite(Number(t.offer)) ? ' \u00b7 offer ' + f(t.offer) : '');
 }
 function lanePct(g) { return g.full ? 'full' : g.span || g.pct || ''; }
 
@@ -19493,7 +19496,7 @@ function rangeRows(rows, hidden) {
     var pc = s.rateOnScan ? s.scanText || 'Rate on scan' : s.pct || '';
     return '<div class="sr" data-u3-range="' + esc(st) + '"><div class="a"><span class="u3-num rn">' + esc(s.range) + (s.rules ? ' <em>' + esc(s.rules) + '</em>' : '') + '</span><b class="u3-num"' + (s.rateOnScan ? ' data-u3="scanrate"' : '') + '>' + esc(pc) + '</b></div>' +
       meter(st === 'full' ? 100 : s.usedPct, st === 'full' ? 'full' : st === 'nearly' ? 'warn' : 'none') +
-      '<div class="b">' + chip(s.stateText || (st === 'full' ? 'Full' : st === 'nearly' ? 'Almost full' : 'Open'), { tone: STATE_TONE[st] }) + (hidden || st === 'full' ? '' : '<span class="u3-num">' + esc(s.leftText) + '</span>') + (s.note ? '<span class="nt">' + esc(s.note) + '</span>' : '') + (s.offer && !s.rateOnScan && !hidden ? '<span class="nt" data-u3="roffer">' + esc('offer ' + s.offer) + '</span>' : '') + (s.offerNote && !hidden ? '<span class="nt" data-u3="roffer-fill">' + esc('offer ' + s.offerNote) + '</span>' : '') + '</div>' +
+      '<div class="b">' + chip(s.stateText || (st === 'full' ? 'Full' : st === 'nearly' ? 'Almost full' : 'Open'), { tone: STATE_TONE[st] }) + (hidden || st === 'full' ? '' : '<span class="u3-num">' + esc(s.leftText) + '</span>') + (s.note ? '<span class="nt">' + esc(s.note) + '</span>' : '') + (s.offer && !s.rateOnScan && st !== 'full' && !hidden ? '<span class="nt" data-u3="roffer">' + esc('offer ' + s.offer) + '</span>' : '') + '</div>' +
       (s.room && !hidden ? '<small>' + esc(s.room) + '</small>' : '') + '</div>';
   }).join('') + '</div>';
 }
@@ -19538,8 +19541,11 @@ function openLane(g, hidden) {
   var allRows = arr(g.rows).length > 0, canOpen = !!g.expandable && (allRows || !g.full), nR = g.rangeCount || arr(g.rows).length;
   var rangeWords = allRows ? nR + ' ranges' + (g.full ? ', all full' : g.openCount < nR ? ', ' + g.openCount + ' open' : ' open') : g.openCount + ' ranges open';
   var usedHtml = (canOpen ? esc(g.usedText) + ' &middot; ' + esc(rangeWords) : esc(g.usedText)) + (tone === 'warn' ? ' &middot; tight' : '');
-  var inner = '<div class="top"><div class="rg"><span>' + esc(g.name) + '</span>' + (g.rules ? chip(g.rules, { kind: 'quiet' }) : '') + '</div>' +
-    '<div class="pc"><b class="u3-num">' + esc(lanePct(g)) + '</b>' + (cap ? '<small' + (g.overflow && !g.full && tone !== 'warn' ? ' data-u3="overflow"' : '') + '>' + esc(cap) + '</small>' : '') + (g.offerSpan && !g.full && !hidden ? '<small data-u3="offer">' + esc('Offer sellers ' + g.offerSpan + (g.offerOverflow && !tone ? ', then ' + g.offerOverflow + ' once full' : '')) + '</small>' : '') + '</div></div>' +
+  var offerLine = g.offerSpan && !g.full && !hidden ? '<small data-u3="offer">' + esc('Offer sellers ' + g.offerSpan) + '</small>' : '';
+  var capLine = cap ? '<small' + (g.overflow && !g.full && tone !== 'warn' ? ' data-u3="overflow"' : '') + '>' + esc(cap) + '</small>' : '';
+  // one flex-wrap block in reading order (title, rules chip, percent, note lines); CSS puts the title and percent on one row, the chip under them, then one line each for the notes
+  var inner = '<div class="top lh"><span class="nm">' + esc(g.name) + '</span>' + (g.rules ? '<div class="ch">' + chip(g.rules, { kind: 'quiet' }) + '</div>' : '') +
+    '<div class="pc"><b class="u3-num">' + esc(lanePct(g)) + '</b></div>' + (capLine || offerLine ? '<div class="lns">' + capLine + offerLine + '</div>' : '') + '</div>' +
     meter(g.full ? 100 : g.usedPct, tone || undefined) +
     '<div class="st"><span>' + usedHtml + '</span>' + (hidden ? '' : '<b class="u3-num">' + esc(g.full ? 'Full' : g.leftText) + '</b>') + '</div>';
   if (g.expanded && allRows) inner += rangeRows(g.rows, hidden);
@@ -40289,12 +40295,12 @@ var CompsPane = (function () {
     function ux3OpenGroups() {
       var v = Ux2.openView(lk.alloc, { cat: ux3.cat, expanded: ux3.exp, fullsOpen: {}, owner: !!(lk.alloc && lk.alloc.ownerView === true), offerCut: ownerOfferCut() });
       ux3.cat = v.cat;
-      var fixRow = function (r) { return { range: r.range.replace('-', ' to '), rules: r.rules, usedPct: r.usedPct, leftText: r.leftText, pct: r.pct, rateOnScan: r.rateOnScan, scanText: r.scanText, state: r.state, stateText: r.stateText, note: r.note, room: r.room, offer: r.offer, offerNote: r.offerNote }; };
+      var fixRow = function (r) { return { range: r.range.replace('-', ' to '), rules: r.rules, usedPct: r.usedPct, leftText: r.leftText, pct: r.pct, rateOnScan: r.rateOnScan, scanText: r.scanText, state: r.state, stateText: r.stateText, note: r.note, room: r.room, offer: r.offer }; };
       v.groups = v.groups.map(function (g) {
         // every range of a lane is a row, full ones too (v3 hides none): a lane with more than one range opens on a tap
         var rows = (g.rows || []).map(fixRow), expandable = rows.length > 1;
         var shown = g.span || g.pct;
-        return { id: g.id, name: g.name.replace('-', ' to '), rules: g.rules, pct: g.pct, span: g.span, offerSpan: g.offerSpan, overflow: ux3Overflow(v.cat, g.id, shown), offerOverflow: ux3OfferOverflow(ux3Overflow(v.cat, g.id, shown), g.offerSpan), usedPct: g.usedPct, usedText: g.usedText, leftText: g.leftText, status: g.status, full: g.full, openCount: g.openCount, rangeCount: rows.length, expandable: expandable, expanded: expandable && !!ux3.exp[g.id],
+        return { id: g.id, name: g.name.replace('-', ' to '), rules: g.rules, pct: g.pct, span: g.span, offerSpan: g.offerSpan, overflow: ux3Overflow(v.cat, g.id, shown), usedPct: g.usedPct, usedText: g.usedText, leftText: g.leftText, status: g.status, full: g.full, openCount: g.openCount, rangeCount: rows.length, expandable: expandable, expanded: expandable && !!ux3.exp[g.id],
           rows: rows, subs: g.subs.map(function (s) { return { range: s.range.replace('-', ' to '), pct: s.pct, usedPct: s.usedPct, room: s.room }; }) };
       });
       // the specialty pots of the category on show: the steps as rows, the names once (their list opens on a tap and is searched in place)
