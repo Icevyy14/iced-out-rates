@@ -19115,6 +19115,7 @@ var SCREENS = [
   { id: 'settings', title: 'Settings', states: ['default', 'Bright hall', 'scan mode', 'sound and buzz', 'hide staff numbers', 'sync connection', 'old look', 'sign out (tap twice)', 'delete account (the account window)'], data: ['theme (Bright hall), sound, scan mode, raw scope', 'offers higher or lower, hide staff numbers', 'account name and role, version', 'Google Sheet sync status (owner)'] },
   { id: 'sign-in', title: 'Sign in', states: ['signed out'], data: ['the sign-in form itself stays the page’s own: v3 only mounts for a signed-in test or owner login'] },
   { id: 'home', title: 'Home', states: ['welcome', 'quick actions', 'week status'], data: ['name, locks used, pile count, what is open summary'] },
+  { id: 'help', title: 'How it works', states: ['sections in plain words'], data: ['static text: scanning, Open, once full, calculator, 3 AM, Locks, Sheet, no signal'] },
   { id: 'system', title: 'System states', states: ['offline banner', 'Triumph not answering', 'card matcher busy (back-off)', 'nothing wrong'], data: ['plain one-line messages from the signals the app really has (the browser being offline, a failed Triumph read, the matcher back-off); an update waiting and permission prompts have no signal to read, so they are not listed'] }
 ];
 var RENDER = {};
@@ -20194,6 +20195,7 @@ RENDER.settings = function (m) {
   h += setGroup('Screen', srwToggle('sun', !!m.hall, 'hall', 'Bright hall', 'Whiter text, lighter panels, bigger numbers'), 'screen');
   var more = '';
   if (m.sync) more += srw('cloud', 'Google Sheet sync', m.sync.words, '', 'sync-open-settings', { tone: m.sync.tone });
+  more += srw('info', 'How it works', 'Open, Locks, 3 AM and once full, in plain words', '', 'tab:help');
   more += srw(m.offline ? 'wifi-off' : 'info', 'Connection status', 'What the app is telling you right now', '', 'tab:system');
   h += setGroup('Sheet and status', more, 'more');
   var cur = themeOf(m.theme);
@@ -20217,6 +20219,23 @@ RENDER.system = function (m) {
   var h = header('Connection', { back: 'tab:settings', sub: 'What the app is telling you' }) + '<div class="u3-scroll" data-u3="system">';
   if (!items.length) return h + card(empty('Everything is working', 'The app is online and Triumph and the card matcher are answering.', '', { icon: 'check' }), { id: 'ok' }) + '</div>';
   return h + items.map(function (n) { return card('<h2>' + icon(n.icon, 16) + esc(n.title) + '</h2>' + (n.text ? '<p class="u3-note" style="margin-top:6px">' + esc(n.text) + '</p>' : ''), { id: 'sys-' + n.id }); }).join('') + '</div>';
+};
+
+// ── How it works: plain words for a sourcer (no codes, no jargon, no em dashes). Reached from Settings. ──
+var HELP_SECTIONS = [
+  { id: 'scan', icon: 'scan', title: 'Scanning a card', text: 'Point the camera at the slab label, or tap Type a cert. You see the card, its market value and what you get paid. If it says it could not check the card, Triumph was busy: the app already tried again, so tap Check again.' },
+  { id: 'open', icon: 'unlock', title: 'The Open tab', text: 'Each lane (Pokemon, One Piece, Basketball and the rest) shows what Triumph has room for this week. The percent is what you get paid, with your cut already taken off. A bar shows how full a price range is and how many dollars are left. Tap a lane to see its price ranges.' },
+  { id: 'full', icon: 'alert', title: 'What "once full" means', text: 'Every price range has a limit for the week. When a range fills up, cards in it pay a lower rate, shown as "then 80% once full". Cards you lock before it fills pay the higher rate. If a range is full when your card locks, you get the lower rate.' },
+  { id: 'calc', icon: 'plus', title: 'The calculator', text: 'On the Open tab, tap Calculator and type a card value. It shows what that card pays now and what it would pay once its range is full. It is a guide, Triumph decides at the moment you lock.' },
+  { id: 'window', icon: 'clock', title: 'What 3 AM means', text: 'Locking opens Saturday at 3:00 AM Eastern. Before that, tap Queue for 3 AM on a card and it locks the moment the window opens. A queued card is never paid more than the rate you were shown, and it can pay less if its range filled up first.' },
+  { id: 'locks', icon: 'lock', title: 'The Locks tab', text: 'Your locks for this week, counted from Friday 8 PM Eastern. Locked is done. Queued is waiting for 3 AM. Not confirmed means we sent it and have not heard back yet, so it is checked again each time you open the list. Not locked says why. Copy for ticket and CSV give you the list.' },
+  { id: 'sheet', icon: 'sheet', title: 'The Sheet tab', text: 'Everything you added with Add to Sheet, with a total at the top. A card with no price says why. You can copy it, or export it as a CSV or Excel file. It stays on this phone.' },
+  { id: 'signal', icon: 'wifi-off', title: 'If the signal drops', text: 'The last prices stay on screen and what you added is kept on the phone. It sends again by itself when you are back online.' }
+];
+RENDER.help = function (m) {
+  m = m || {};
+  var h = header('How it works', { back: 'tab:settings', sub: 'In plain words' }) + '<div class="u3-scroll" data-u3="help">';
+  return h + HELP_SECTIONS.map(function (s) { return card('<h2>' + icon(s.icon, 16) + esc(s.title) + '</h2><p class="u3-note" style="margin-top:6px">' + esc(s.text) + '</p>', { id: 'help-' + s.id }); }).join('') + '</div>';
 };
 
 // ── Sign in ────────────────────────────────────────────────────────────────
@@ -40913,7 +40932,7 @@ var CompsPane = (function () {
       if (!ux3.on || !t || t === 'scan') return '';
       if (t === 'card-detail') return ux3.detail && ux3.detail.back ? ux3.detail.back : 'sheet';
       if (t === 'search') return ux3.searchBack || 'home';
-      if (t === 'system') return 'settings';
+      if (t === 'system' || t === 'help') return 'settings';
       return 'scan';
     }
     /** How many Back presses it takes to reach Scan from a screen (one history entry each, made at the tap that went deeper). */
@@ -40921,7 +40940,7 @@ var CompsPane = (function () {
       if (!ux3.on || !t || t === 'scan') return 0;
       if (t === 'card-detail') return 1 + ux3Depth(ux3.detail && ux3.detail.back ? ux3.detail.back : 'sheet');
       if (t === 'search') return 1 + ux3Depth(ux3.searchBack || 'home');
-      if (t === 'system') return 1 + ux3Depth('settings');
+      if (t === 'system' || t === 'help') return 1 + ux3Depth('settings');
       return 1;
     }
     function ux3SyncBack() {
