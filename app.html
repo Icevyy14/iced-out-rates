@@ -18563,6 +18563,142 @@ window.Ux2 = {
 
 (function () {
 'use strict';
+// A plain pocket calculator for the app (Josh, 12/11: "a calculator button, I use a calculator constantly while buying"). Digits, + - x /, %, decimals, clear, backspace, =.
+// Pure and tested on its own (calc.test.js); the page draws it in a panel (scanner/ux3.js) and feeds it key names.
+//
+// It works like a pocket calculator, left to right: 2 + 3 x 4 = 20 (it adds first, then multiplies the 5), because that is what the keys look like they do.
+// Percent: after + or - it is that percent OF THE FIRST NUMBER (100 + 10 % = 110, 100 - 10 % = 90); after x or / it is the number divided by 100 (50 x 20 % = 10);
+// on its own it is the number divided by 100 (50 % = 0.5). Money-safe: results are rounded to 10 decimals so 0.1 + 0.2 shows 0.3, never 0.30000000000000004.
+//
+//   state = init(); state = press(state, '7'); state = press(state, '+'); ...; display(state) -> '7'
+//   keys: '0'..'9', '.', '+', '-', '*', '/', '%', '=', 'C' (clear all), 'CE' (clear this number), 'B' (backspace), 'N' (plus or minus)
+
+var MAX_DIGITS = 12;
+var OPS = { '+': true, '-': true, '*': true, '/': true };
+
+function init() { return { a: null, op: null, cur: '0', fresh: true, err: false, tape: '' }; }
+
+function num(s) { return Number(s); }
+/** Round away binary noise (0.1 + 0.2) and keep the result a finite number. */
+function clean(n) { return Math.round(n * 1e10) / 1e10; }
+function text(n) {
+  if (!isFinite(n)) return 'Error';
+  var t = String(clean(n));
+  if (/e/i.test(t)) t = n.toExponential(6);
+  return t;
+}
+
+function apply(a, op, b) {
+  if (op === '+') return a + b;
+  if (op === '-') return a - b;
+  if (op === '*') return a * b;
+  if (op === '/') return b === 0 ? NaN : a / b;
+  return b;
+}
+
+function copy(s) { var c = {}; Object.keys(s).forEach(function (k) { c[k] = s[k]; }); return c; }
+function failed() { var s = init(); s.err = true; s.cur = 'Error'; return s; }
+
+function press(state, key) {
+  var s = copy(state || init());
+  if (s.err && key !== 'C' && key !== 'CE') s = init(); // after an error any key starts fresh
+  if (key === 'C') return init();
+  if (key === 'CE') { s.cur = '0'; s.fresh = true; s.err = false; return s; }
+  if (/^[0-9]$/.test(key)) {
+    if (s.fresh) { s.cur = key; s.fresh = false; return s; }
+    var digits = s.cur.replace(/[-.]/g, '');
+    if (digits.length >= MAX_DIGITS) return s;
+    s.cur = s.cur === '0' ? key : s.cur === '-0' ? '-' + key : s.cur + key;
+    return s;
+  }
+  if (key === '.') {
+    if (s.fresh) { s.cur = '0.'; s.fresh = false; return s; }
+    if (s.cur.indexOf('.') < 0) s.cur += '.';
+    return s;
+  }
+  if (key === 'B') {
+    if (s.fresh) return s; // a result is not edited digit by digit
+    s.cur = s.cur.length > 1 && !(s.cur.length === 2 && s.cur.charAt(0) === '-') ? s.cur.slice(0, -1) : '0';
+    return s;
+  }
+  if (key === 'N') {
+    if (s.cur === '0' || s.cur === '0.') return s;
+    s.cur = s.cur.charAt(0) === '-' ? s.cur.slice(1) : '-' + s.cur;
+    return s;
+  }
+  if (OPS[key]) {
+    if (s.op && s.a !== null && !s.fresh) { // 2 + 3 + ...: finish the first sum, carry the answer
+      var r = apply(s.a, s.op, num(s.cur));
+      if (!isFinite(r)) return failed();
+      s.a = clean(r); s.cur = text(s.a);
+    } else if (s.a === null || !s.op) {
+      s.a = num(s.cur);
+    }
+    s.op = key; s.fresh = true;
+    return s;
+  }
+  if (key === '%') {
+    var v = num(s.cur);
+    if (s.op && s.a !== null) v = (s.op === '+' || s.op === '-') ? s.a * v / 100 : v / 100;
+    else v = v / 100;
+    s.cur = text(v); s.fresh = false;
+    return s;
+  }
+  if (key === '=') {
+    if (s.op && s.a !== null) {
+      var out = apply(s.a, s.op, num(s.cur));
+      if (!isFinite(out)) return failed();
+      s.cur = text(out); s.a = null; s.op = null; s.fresh = true;
+    } else { s.fresh = true; }
+    return s;
+  }
+  return s;
+}
+
+/** The big number: digits with thousands commas (a trailing "." and trailing zeros the person typed are kept). */
+function display(state) {
+  var s = state || init();
+  if (s.err) return 'Error';
+  var neg = s.cur.charAt(0) === '-', body = neg ? s.cur.slice(1) : s.cur;
+  var parts = body.split('.');
+  var whole = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (neg ? '-' : '') + whole + (parts.length > 1 ? '.' + parts[1] : '');
+}
+
+var OP_SIGN = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+/** The small line over the number: "120 x" while a second number is being typed. */
+function pending(state) {
+  var s = state || init();
+  if (s.err || s.a === null || !s.op) return '';
+  var a = String(s.a), neg = a.charAt(0) === '-', parts = (neg ? a.slice(1) : a).split('.');
+  return (neg ? '-' : '') + parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (parts.length > 1 ? '.' + parts[1] : '') + ' ' + OP_SIGN[s.op];
+}
+
+/** Which keys a keyboard sends: the ones the panel knows, or null. */
+function keyOfEvent(k) {
+  if (/^[0-9]$/.test(k)) return k;
+  if (k === '.' || k === ',') return '.';
+  if (k === '+' || k === '-' || k === '/' || k === '%') return k;
+  if (k === '*' || k === 'x' || k === 'X') return '*';
+  if (k === 'Enter' || k === '=') return '=';
+  if (k === 'Backspace') return 'B';
+  if (k === 'Escape' || k === 'c' || k === 'C') return 'C';
+  return null;
+}
+
+window.Calc = {
+  MAX_DIGITS: MAX_DIGITS,
+  init: init,
+  press: press,
+  display: display,
+  pending: pending,
+  keyOfEvent: keyOfEvent,
+  OP_SIGN: OP_SIGN,
+};
+})();
+
+(function () {
+'use strict';
 // UX v3 "Ice Floor": the clean-slate front end, shipped HIDDEN behind ?ux=3. It shares NO styling, layout or markup with UX v2 (scanner/ux2.js): every class here
 // starts u3-, every colour is a token, and the module only reads what the page's UX3 block hands it as plain view models (the card on screen, its offer, the
 // pile, the batch, the raw tray). Everything in this file is pure (strings in, strings out), so a screen is rebuilt by editing one function and one token.
@@ -18577,6 +18713,7 @@ window.Ux2 = {
 
 // What a lookup or lock RECORDS for a range (scanner/lockMode.js recordedAlloc): the calculator reads it. In the page it is window.LockMode.
 var LockMode = typeof window !== 'undefined' && window.LockMode ? window.LockMode : require('./lockMode');
+var Calc = typeof window !== 'undefined' && window.Calc ? window.Calc : require('./calc');
 
 var FLAG_KEY = 'iopUx3';
 var TEST_UID = '63d02341-e962-4c06-bede-621c6ffec45c'; // iphonetest
@@ -18769,6 +18906,16 @@ function baseCss() {
     '.u3-track[data-tone=warn] i{background:linear-gradient(90deg,' + C('warn-deep') + ',' + C('warn') + ')}.u3-track[data-tone=full] i{background:' + C('neg') + '}',
     // rows
     '.u3-brk{height:20px}.u3-val{max-width:46vw}.u3-val .v[data-tone]{font-size:13.5px;line-height:1.2;overflow-wrap:anywhere}',
+    // the plain calculator: a button on Scan (under the avatar) and a bottom panel with big keys, reachable from every main screen
+    '.u3-disc.u3-calcfloat{position:absolute;right:max(16px,env(safe-area-inset-right,0px));left:auto;top:calc(122px + env(safe-area-inset-top,0px));z-index:3}',
+    '.u3-root .u3-calcp,.u3-root .u3-calcp *{pointer-events:auto}.u3-calcp{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;justify-content:flex-end}',
+    '.u3-calcback{position:absolute;inset:0;background:rgba(0,0,0,.55);border:0;width:100%}',
+    '.u3-calcbox{position:relative;width:100%;max-width:440px;margin:0 auto;background:' + C('surface') + ';border-top:1px solid ' + C('line2') + ';border-radius:24px 24px 0 0;padding:10px 12px calc(12px + env(safe-area-inset-bottom,0px))}',
+    '.u3-calchead{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 6px;color:' + C('text2') + ';font:700 13px var(--u3-display)}',
+    '.u3-calcout{padding:6px 10px 10px;text-align:right;min-height:96px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}.u3-calcpend{font:600 16px var(--u3-display);color:' + C('text2') + ';min-height:22px}.u3-calcnum{font:700 48px/1.1 var(--u3-display);font-variant-numeric:tabular-nums;color:' + C('text') + ';overflow-wrap:anywhere}',
+    '.u3-calcgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.u3-calcgrid button{min-height:64px;border-radius:18px;background:' + C('surface2') + ';border:1px solid ' + C('line') + ';color:' + C('text') + ';font:700 24px var(--u3-display)}.u3-calcgrid button:active{filter:brightness(1.25)}.u3-calcgrid button[data-op]{color:' + C('ice') + '}.u3-calcgrid button[data-fn]{color:' + C('text2') + '}.u3-calcgrid button.eq{background:' + C('ice') + ';color:' + C('bg') + ';border-color:transparent}',
+    // a pile or batch row opens its card when tapped anywhere on it (the Remove button keeps its own tap)
+    '.u3-rowtap{cursor:pointer;-webkit-tap-highlight-color:transparent}.u3-rowtap:active{background:' + C('surface2') + '}',
     '.u3-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:64px;padding:8px 0;border-top:1px solid ' + C('line') + '}',
     '.u3-row:first-child{border-top:0}.u3-row[data-rm]{grid-template-columns:44px minmax(0,1fr) auto 44px}.u3-row>*{min-width:0}@media (max-width:380px){.u3-row[data-rm] .u3-val{display:contents}.u3-row[data-rm] .u3-val .v{grid-column:3;grid-row:1;text-align:right;align-self:end}.u3-row[data-rm] .u3-val .p{grid-column:2 / span 2;grid-row:2;text-align:left;margin-top:0}.u3-row[data-rm] .u3-thumb{grid-row:1 / span 2}.u3-row[data-rm] .u3-rm{grid-column:4;grid-row:1 / span 2}.u3-row[data-rm]>div:not(.u3-thumb){align-self:end}}',
     '.u3-row:active{background:' + C('surface2') + '}',
@@ -18944,6 +19091,7 @@ var ICON_PATHS = {
   open: '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7a4 4 0 017.5-2"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  calc: '<rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 8h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01"/>',
   minus: '<path d="M5 12h14"/>',
   up: '<path d="M5 16l5-6 4 4 5-7"/><path d="M15 7h4v4"/>',
   down: '<path d="M5 8l5 6 4-4 5 7"/><path d="M15 17h4v-4"/>',
@@ -19127,7 +19275,8 @@ var SCREENS = [
 var RENDER = {};
 
 /** The gear in a screen's header: Settings from every main screen. */
-var SETTINGS_DISC = '<button type="button" class="u3-disc" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button>';
+var CALC_DISC = '<button type="button" class="u3-disc" data-u3-act="k2:open" aria-label="Calculator">' + icon('calc') + '</button>';
+var SETTINGS_DISC = CALC_DISC + '<button type="button" class="u3-disc" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button>';
 function header(title, o) {
   o = o || {};
   return '<header class="u3-top">' + (o.back ? '<button type="button" class="u3-disc" data-u3-act="' + esc(o.back) + '" aria-label="Back">' + icon('back') + '</button>' : '') +
@@ -19315,7 +19464,7 @@ function idlePeek(m) {
 
 function batchRow(r, hidden) {
   var bad = r.payKind === 'no', wait = r.payKind === 'chk';
-  return '<div class="u3-row" data-rm="1" data-u3-row="' + esc(r.key) + '">' + thumbHtml(r.imageUrl, r.grader, r.name) + '<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, String(r.grade || '').replace(/^[A-Za-z]+\s+/, ''), r.grade) + '</div></div>' +
+  return '<div class="u3-row u3-rowtap" data-rm="1" data-u3-row="' + esc(r.key) + '" data-u3-act="pick" data-key="' + esc(r.key) + '" role="button" tabindex="0" aria-label="Show ' + esc(r.name) + ' again">' + thumbHtml(r.imageUrl, r.grader, r.name) + '<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, String(r.grade || '').replace(/^[A-Za-z]+\s+/, ''), r.grade) + '</div></div>' +
     '<div class="u3-val"><div class="v u3-num"' + (bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + esc(r.payText || '') + '</div>' + (!hidden && r.marketText && !bad && !wait ? '<div class="p">' + (r.pctText ? esc(r.pctText) + ' ' : '') + 'of ' + esc(r.marketText) + ' market</div>' : '') + '</div>' +
     '<button type="button" class="u3-rm" data-u3-act="brm" data-key="' + esc(r.key) + '" aria-label="Remove ' + esc(r.name) + '"><span>' + icon('close', 16) + '</span></button></div>';
 }
@@ -19392,6 +19541,7 @@ function camHtml(m) {
     '<div class="u3-seg" data-glass="1" role="group" aria-label="What are you scanning">' + ['auto', 'slab', 'raw'].filter(function (k) { return m.rawAllowed !== false || k === 'slab'; }).map(function (k) { return '<button type="button" data-u3-act="kind:' + k + '" aria-pressed="' + (kind === k ? 'true' : 'false') + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>'; }).join('') + '</div>' +
     '<button type="button" class="u3-disc" data-glass="1" data-u3-act="flash" aria-label="Flashlight">' + icon('flash') + '</button>' +
     '<button type="button" class="u3-disc" data-glass="1" data-u3-act="manual" aria-label="Type a cert" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '">' + icon('keyboard') + '</button></div>';
+  h += '<button type="button" class="u3-disc u3-calcfloat" data-glass="1" data-u3-act="k2:open" aria-label="Calculator">' + icon('calc') + '</button>';
   if (m.zoom) h += '<button type="button" class="u3-disc u3-zoom" data-glass="1" data-u3-act="zoom" aria-label="Zoom ' + esc(m.zoom) + ', tap for the next">' + esc(m.zoom) + '</button>';
   if (m.hiddenChip) h += '<button type="button" class="u3-hiddenchip" data-u3-act="unhide" aria-label="Numbers are hidden. Tap to show them">' + icon('eye-off', 16) + 'Hidden. Tap to show</button>';
   if (m.camera && m.camera.off) {
@@ -19442,7 +19592,7 @@ function renderScan(m) {
 function pileRow(r, hidden) {
   var bad = r.payKind === 'no', wait = r.payKind === 'chk';
   var gradeNum = String(r.grade || '').replace(/^[A-Za-z]+\s+/, '');
-  return '<div class="u3-row" data-rm="1" data-u3-row="' + esc(r.key) + '"><button type="button" data-u3-act="pick" data-key="' + esc(r.key) + '" style="display:contents">' + thumbHtml(r.imageUrl, r.grader) + '</button>' +
+  return '<div class="u3-row u3-rowtap" data-rm="1" data-u3-row="' + esc(r.key) + '" data-u3-act="pick" data-key="' + esc(r.key) + '" role="button" tabindex="0" aria-label="Show ' + esc(r.name) + ' again">' + thumbHtml(r.imageUrl, r.grader) +
     '<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, gradeNum, r.grade) + (r.set ? '<span>' + esc(r.set) + '</span>' : '') + '</div></div>' +
     '<div class="u3-val"><div class="v u3-num"' + (bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + esc(r.payText || (r.pending ? 'Pricing' : '')) + '</div>' + (!hidden && r.pctText && r.marketText && !bad && !wait ? '<div class="p">' + esc(r.pctText) + ' of ' + esc(r.marketText) + ' market</div>' : '') + '</div>' +
     '<button type="button" class="u3-rm" data-u3-act="rm" data-key="' + esc(r.key) + '" data-cert="' + esc(r.cert) + '" data-grader="' + esc(r.grader) + '" aria-label="Remove ' + esc(r.name) + ' from the pile"><span>' + icon('close', 16) + '</span></button></div>';
@@ -19646,8 +19796,8 @@ function calcResultHtml(q, cents) {
 }
 function calcCard(c) {
   if (!c) return '';
-  if (!c.open) return '<button type="button" class="u3-strip" data-u3-act="calc" aria-expanded="false">' + icon('plus', 16) + '<span>Calculator <small>what a card pays</small></span></button>';
-  return card('<h2>' + icon('plus', 16) + 'Calculator</h2><label class="u3-fl"><span>Card value (' + esc(c.catLabel || 'this category') + ')</span><input class="u3-in" type="text" inputmode="decimal" autocomplete="off" data-u3-calc="1" data-u3-keep="calc" placeholder="$ value" value="' + esc(c.value || '') + '"></label><div data-u3-calcres="1">' + calcResultHtml(c.quote, c.cents) + '</div><div class="u3-acts"><button type="button" class="u3-btn" data-kind="secondary" data-sm="1" data-u3-act="calc">Close</button></div>', { id: 'calc' });
+  if (!c.open) return '<button type="button" class="u3-strip" data-u3-act="calc" aria-expanded="false">' + icon('plus', 16) + '<span>Payout calculator <small>what a card pays</small></span></button>';
+  return card('<h2>' + icon('plus', 16) + 'Payout calculator</h2><label class="u3-fl"><span>Card value (' + esc(c.catLabel || 'this category') + ')</span><input class="u3-in" type="text" inputmode="decimal" autocomplete="off" data-u3-calc="1" data-u3-keep="calc" placeholder="$ value" value="' + esc(c.value || '') + '"></label><div data-u3-calcres="1">' + calcResultHtml(c.quote, c.cents) + '</div><div class="u3-acts"><button type="button" class="u3-btn" data-kind="secondary" data-sm="1" data-u3-act="calc">Close</button></div>', { id: 'calc' });
 }
 
 function openStatusRow(m, groups) {
@@ -19750,7 +19900,7 @@ RENDER.home = function (m) {
   m = m || {};
   var hidden = !!m.hidden;
   var h = '<header class="u3-top u3-home"><span class="u3-pen"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></span><div style="flex:1 1 150px;min-width:0"><h1>' + esc(m.greeting || 'Welcome back') + '</h1><div class="u3-sub">' + esc(m.sub || '') + '</div></div>' +
-    '<button type="button" class="u3-disc" data-u3-act="tab:search" aria-label="Search cards by name">' + icon('search') + '</button>' +
+    '<button type="button" class="u3-disc" data-u3-act="tab:search" aria-label="Search cards by name">' + icon('search') + '</button>' + CALC_DISC +
     button('Settings', 'tab:settings', { kind: 'secondary', icon: 'gear', sm: true }) + '</header>';
   h += strips(m);
   h += '<div class="u3-scroll" data-u3="home">';
@@ -20180,7 +20330,7 @@ function extScannerRows(e) {
 }
 RENDER.settings = function (m) {
   m = m || {};
-  var h = header('Settings', { back: 'tab:scan' }) + strips(m) + '<div class="u3-scroll" data-u3="settings">';
+  var h = header('Settings', { back: 'tab:scan', right: CALC_DISC }) + strips(m) + '<div class="u3-scroll" data-u3="settings">';
   h += '<button type="button" class="u3-card u3-prof" data-u3-act="account" data-u3="profile"><span class="u3-pen"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></span><span class="tx"><b>' + esc(m.name || 'Your account') + '</b><small>' + esc(m.role || 'Signed in') + '</small></span>' + icon('chevron', 18) + '</button>';
   var cam = '';
   if (m.scanModes && arr(m.scanModes.list).length) {
@@ -20232,7 +20382,8 @@ var HELP_SECTIONS = [
   { id: 'scan', icon: 'scan', title: 'Scanning a card', text: 'Point the camera at the slab label, or tap Type a cert. You see the card, its market value and what you get paid. If it says it could not check the card, Triumph was busy: the app already tried again, so tap Check again.' },
   { id: 'open', icon: 'info', title: 'The Open tab', text: 'Each lane (Pokemon, One Piece, Basketball and the rest) shows what Triumph has room for this week. The percent is what you get paid, with your cut already taken off. A bar shows how full a price range is and how many dollars are left. Tap a lane to see its price ranges.' },
   { id: 'full', icon: 'info', title: 'What "once full" means', text: 'Every price range has a limit for the week. When a range fills up, cards in it pay a lower rate, shown as "then 80% once full". Cards you lock before it fills pay the higher rate. If a range is full when your card locks, you get the lower rate.' },
-  { id: 'calc', icon: 'plus', title: 'The calculator', text: 'On the Open tab, tap Calculator and type a card value. It shows what that card pays now and what it would pay once its range is full. It is a guide, Triumph decides at the moment you lock.' },
+  { id: 'calc2', icon: 'calc', title: 'The calculator button', text: 'The small calculator button at the top of every screen (under the zoom button on Scan) opens a plain calculator with big keys: digits, plus, minus, times, divide, percent and clear. It keeps your number when you close it.' },
+  { id: 'calc', icon: 'plus', title: 'The payout calculator', text: 'On the Open tab, tap Payout calculator and type a card value. It shows what that card pays now and what it would pay once its range is full. It is a guide, Triumph decides at the moment you lock.' },
   { id: 'window', icon: 'clock', title: 'What 3 AM means', text: 'Locking opens Saturday at 3:00 AM Eastern. Before that, tap Queue for 3 AM on a card and it locks the moment the window opens. A queued card is never paid more than the rate you were shown, and it can pay less if its range filled up first.' },
   { id: 'locks', icon: 'lock', title: 'The Locks tab', text: 'Your locks for this week, counted from Friday 8 PM Eastern. Locked is done. Queued is waiting for 3 AM. Not confirmed means we sent it and have not heard back yet, so it is checked again each time you open the list. Not locked says why. Copy for ticket and CSV give you the list.' },
   { id: 'sheet', icon: 'sheet', title: 'The Sheet tab', text: 'Everything you added with Add to Sheet, with a total at the top. A card with no price says why. You can copy it, or export it as a CSV or Excel file. It stays on this phone.' },
@@ -20264,6 +20415,28 @@ function render(tab, m, o) {
   if (tab === 'pile') out.bar = pileBar(m);
   if (tab === 'home') out.bar = homeBar();
   return out;
+}
+
+// ── The plain calculator panel (Calc, scanner/calc.js): a bottom panel with big keys; the page feeds it key names (data-u3-act="k2:<key>") ──
+var CALC_KEYS = [
+  ['C', 'C', 'Clear', 'fn'], ['B', '⌫', 'Backspace', 'fn'], ['%', '%', 'Percent', 'op'], ['/', '÷', 'Divide', 'op'],
+  ['7', '7'], ['8', '8'], ['9', '9'], ['*', '×', 'Times', 'op'],
+  ['4', '4'], ['5', '5'], ['6', '6'], ['-', '−', 'Minus', 'op'],
+  ['1', '1'], ['2', '2'], ['3', '3'], ['+', '+', 'Plus', 'op'],
+  ['N', '±', 'Plus or minus', 'fn'], ['0', '0'], ['.', '.', 'Decimal point'], ['=', '=', 'Equals', 'eq']
+];
+/** The number and the small line over it (what changes at every key). */
+function calcOutHtml(st) {
+  return '<div class="u3-calcpend">' + esc(Calc.pending(st)) + '</div><div class="u3-calcnum" data-u3="calc-num">' + esc(Calc.display(st)) + '</div>';
+}
+/** The whole panel: a dim backdrop (a tap closes it), the number, and the 4 x 5 keys. */
+function calcPanelHtml(st) {
+  return '<div class="u3-calcp" data-u3-calcp="1" role="dialog" aria-label="Calculator"><button type="button" class="u3-calcback" data-u3-act="k2:close" aria-label="Close the calculator"></button>' +
+    '<div class="u3-calcbox"><div class="u3-calchead"><span>Calculator</span><button type="button" class="u3-disc" data-u3-act="k2:close" aria-label="Close the calculator">' + icon('close', 18) + '</button></div>' +
+    '<div class="u3-calcout" data-u3-calcout="1" role="status" aria-live="polite">' + calcOutHtml(st) + '</div>' +
+    '<div class="u3-calcgrid">' + CALC_KEYS.map(function (k) {
+      return '<button type="button" data-u3-act="k2:' + esc(k[0]) + '"' + (k[3] === 'op' || k[3] === 'fn' ? ' data-' + k[3] + '="1"' : '') + (k[3] === 'eq' ? ' class="eq"' : '') + ' aria-label="' + esc(k[2] || k[1]) + '">' + esc(k[1]) + '</button>';
+    }).join('') + '</div></div></div>';
 }
 
 /** The fixed shell, built once by the page (createElement, so the sheet persists and can animate); render() fills the parts by name. */
@@ -20352,6 +20525,10 @@ function onboardCss() {
 }
 
 window.Ux3 = {
+  calcPanelHtml: calcPanelHtml,
+  calcOutHtml: calcOutHtml,
+  CALC_KEYS: CALC_KEYS,
+  CALC_DISC: CALC_DISC,
   FLAG_KEY: FLAG_KEY,
   HALL_KEY: HALL_KEY,
   TOKENS: TOKENS,
@@ -41114,6 +41291,7 @@ var CompsPane = (function () {
       var a = ux3Closest(ev, '[data-u3-act]');
       if (!a) return;
       var act = String(a.getAttribute('data-u3-act'));
+      if (act.indexOf('k2:') === 0) { ux3CalcAct(act.slice(3)); return; } // the plain calculator: open, close, and its keys
       if (ux3ClickG3(act, a)) return;
       if (act.indexOf('tab:') === 0) { ux3SetTab(act.slice(4)); return; }
       if (act === 'exit') { try { localStorage.setItem(Ux3.FLAG_KEY, '0'); localStorage.setItem(Ux2.FLAG_KEY, '0'); } catch (e) { /* this load only */ } try { history.replaceState(null, '', location.pathname); } catch (e) { /* the flag already says off */ } location.reload(); return; }
@@ -41154,6 +41332,33 @@ var CompsPane = (function () {
       if (act === 'refresh-locks') { lkAct('locks-refresh'); ux3Render(); return; }
       if (act === 'sheet1') { ux3AddToSheet(currentKey, true); return; }
       if (act === 'psheet') { ux3AddToSheet(null, false); return; }
+    }
+    /** The plain pocket calculator (Calc): one panel on top of whatever screen is up, the sum kept while it is closed and across tabs. Keys come from its buttons or a keyboard. */
+    function ux3CalcEl() { try { return ux3.root.querySelector('[data-u3-calcp]'); } catch (e) { return null; } }
+    function ux3CalcKeys(ev) {
+      if (!ux3CalcEl()) return;
+      var t = ev && ev.target; if (t && t.closest && t.closest('input,textarea')) return; // a typing box keeps its own keys
+      var k = Calc.keyOfEvent(ev.key); if (!k) return;
+      try { ev.preventDefault(); } catch (e) { /* nothing to stop */ }
+      ux3CalcAct(k);
+    }
+    function ux3CalcAct(key) {
+      if (!ux3.arith) ux3.arith = Calc.init();
+      if (key === 'open') {
+        if (ux3CalcEl()) return;
+        var host = document.createElement('div'); host.innerHTML = Ux3.calcPanelHtml(ux3.arith);
+        if (host.firstChild) ux3.root.appendChild(host.firstChild);
+        try { document.addEventListener('keydown', ux3CalcKeys); } catch (e) { /* no keyboard */ }
+        return;
+      }
+      if (key === 'close') {
+        var el = ux3CalcEl(); if (el && el.parentNode) el.parentNode.removeChild(el);
+        try { document.removeEventListener('keydown', ux3CalcKeys); } catch (e) { /* none */ }
+        return;
+      }
+      ux3.arith = Calc.press(ux3.arith, key);
+      var out = ux3CalcEl() ? ux3CalcEl().querySelector('[data-u3-calcout]') : null;
+      if (out) out.innerHTML = Ux3.calcOutHtml(ux3.arith);
     }
     /** The names search of a specialty pot: what is typed is kept (it survives every redraw) and only the pot's names list is redrawn, so the box keeps the keyboard. */
     /** The calculator's box: every keystroke redraws only its answer (the box keeps the keyboard). */
