@@ -41364,6 +41364,9 @@ var CompsPane = (function () {
         else { ux3.root.style.removeProperty('--u3-vh'); ux3.root.style.removeProperty('--u3-vtop'); }
         // A redraw only when the keyboard came or went. A focus alone (a finger landing on a button) must NOT redraw: the button under the finger would be replaced
         // before the tap's click and the tap would be lost (phone test 12/10: the Open category tabs did nothing, the age text had changed since the last draw).
+        // When the keyboard goes away, put the screen back to where it was: the browser scrolls the root (overflow hidden, but still scrollable by focus) to keep the typing box in sight, and
+        // that offset stayed after the keyboard closed (phone test 12/11: after typing a card name and pressing Enter the whole Scan screen sat about 280 px high with a blank band under the tab bar).
+        if (!kb && (kbChanged || ux3.root.scrollTop || ux3.root.scrollLeft)) { try { ux3.root.scrollTop = 0; ux3.root.scrollLeft = 0; if (document.scrollingElement) { document.scrollingElement.scrollTop = 0; } window.scrollTo(0, 0); } catch (e) { /* nothing to reset */ } }
         if (kbChanged || force === true) ux3Render();
       } catch (e) { /* the css default (the whole window) stands */ }
     }
