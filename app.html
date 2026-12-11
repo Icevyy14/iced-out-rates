@@ -19590,8 +19590,9 @@ function calcQuote(alloc, catKey, cents, o) {
   });
   if (!hit) return { ok: false, why: 'No range in ' + cat.label + ' covers ' + usd(cents) + '.' };
   var fullNow = hit.full === true || hit.fill === 'full';
-  var table = isNum(Number(hit.youGetPct)) ? Number(hit.youGetPct) : null;
-  var over = isNum(Number(hit.overflowPct)) ? Number(hit.overflowPct) : null;
+  // null means "no rate", not 0 percent (Number(null) is 0, which used to read as "once full: $0.00 at 0%" for lanes with no overstock rate)
+  var table = hit.youGetPct !== null && hit.youGetPct !== undefined && isNum(Number(hit.youGetPct)) ? Number(hit.youGetPct) : null;
+  var over = hit.overflowPct !== null && hit.overflowPct !== undefined && isNum(Number(hit.overflowPct)) && Number(hit.overflowPct) > 0 ? Number(hit.overflowPct) : null;
   var now = table; // already what a lookup records: the lower of table and overstock when the range is full, the table rate when it is only almost full
   var rules = [];
   if (isNum(Number(grp.minGrade)) && Number(grp.minGrade) > 0) rules.push('Grade ' + grp.minGrade + '+');
