@@ -15759,6 +15759,8 @@ var TZ = 'America/New_York';
 
 // The reason codes the function sends (sourcer-lock/logic.ts REASON_TEXT). Soft ones can change when the window opens or
 // someone's lock falls through; hard ones cannot, so a card with one is never worth a place in the 3 AM list.
+/** What a sourcer reads for a CGC slab Triumph will not lock. */
+var CGC_TEXT = 'Triumph takes PSA slabs only';
 var SOFT_CODES = { allocation_full: true, range_full: true, not_allocated: true, not_published: true, other: true };
 
 function isNum(n) { return typeof n === 'number' && isFinite(n); }
@@ -15965,6 +15967,9 @@ function cardPhase(item, ctx) {
   }
   phase.kind = 'blocked'; phase.tone = 'bad';
   phase.status = item.reason || 'Not available';
+  // A CGC slab Triumph will not take (12/11: its own screen says only PSA slabs are accepted, and a real CGC cert came back "restricted to 7+ certs"): say it plainly
+  // instead of Triumph's range wording, which reads as if the price range were the problem.
+  if (String(item.grader || '').toUpperCase() === 'CGC') { phase.status = CGC_TEXT; phase.note = 'This is a CGC slab. For locking, Triumph takes PSA slabs only.'; }
   return phase;
 }
 
@@ -16888,6 +16893,7 @@ function mergeLookup(prev, next) {
 }
 
 window.LockMode = {
+  CGC_TEXT: CGC_TEXT,
   LOOKUP_RETRIES: LOOKUP_RETRIES,
   lookupFailedCerts: lookupFailedCerts,
   lookupRetryDelayMs: lookupRetryDelayMs,
@@ -20293,7 +20299,7 @@ function galleryHtml() {
 
 var ONB_KEY = 'iopOnboarded';
 var ONB_STEPS = [
-  { title: 'Scan', text: 'Point the camera at the slab label, or type the cert number. PSA and CGC slabs only. You see its value, what you get paid and whether it can be locked.' },
+  { title: 'Scan', text: 'Point the camera at the slab label, or type the cert number. Triumph takes PSA slabs only for locking. You see its value, what you get paid and whether it can be locked.' },
   { title: 'Sheet', text: 'Tap Add to Sheet to build your list. Each card keeps its payout and the sheet keeps a total. The Open tab shows what is left this week in every price range.' },
   { title: 'Submit and lock', text: 'When Triumph\'s window is open, you lock your slabs from the app. Before it opens you can queue a card and it locks the moment it opens. Prices come from the weekly rates, and a full range pays the lower overstock rate.' }
 ];
