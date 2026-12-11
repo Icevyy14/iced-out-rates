@@ -19477,11 +19477,11 @@ function lockOnly(what) {
   return card(empty('Lock accounts only', 'This login prices cards. ' + what + ' show here for lock accounts.', 'a lock account on the Triumph feed', { icon: 'lock', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }));
 }
 function skeletonCard(n) { var h = ''; for (var i = 0; i < (n || 1); i++) h += '<div class="u3-card u3-ln" aria-busy="true"><div class="u3-shim" style="height:20px;width:55%"></div><div class="u3-shim" style="height:8px;width:100%"></div><div class="u3-shim" style="height:12px;width:70%"></div></div>'; return h; }
-/** The owner's scan card line: what Triumph pays us for this card and what we offer the seller, "Triumph pays 90% · offer 85%". t: { paid, offer } in percent; '' when Triumph's percent is not known. */
+/** The owner's scan card line: what Triumph pays us for this card, "Triumph pays 90%". t: { paid } in percent; '' when Triumph's percent is not known. The seller offer part was removed 12/11 (code dormant: scanner/offerCut.js). */
 function triumphLine(t) {
   if (!t || t.paid === null || t.paid === undefined || !isFinite(Number(t.paid))) return '';
   var f = function (n) { return String(Math.round(Number(n) * 100) / 100) + '%'; };
-  return 'Triumph pays ' + f(t.paid) + (t.full ? ' (range full: overstock rate)' : '') + (!t.full && t.offer !== null && t.offer !== undefined && isFinite(Number(t.offer)) ? ' \u00b7 offer ' + f(t.offer) : '');
+  return 'Triumph pays ' + f(t.paid) + (t.full ? ' (range full: overstock rate)' : '');
 }
 function lanePct(g) { return g.full ? 'full' : g.span || g.pct || ''; }
 
@@ -19506,7 +19506,7 @@ function rangeRows(rows, hidden) {
     var pc = s.rateOnScan ? s.scanText || 'Rate on scan' : s.pct || '';
     return '<div class="sr" data-u3-range="' + esc(st) + '"><div class="a"><span class="u3-num rn">' + esc(s.range) + (s.rules ? ' <em>' + esc(s.rules) + '</em>' : '') + '</span><b class="u3-num"' + (s.rateOnScan ? ' data-u3="scanrate"' : '') + '>' + esc(pc) + '</b></div>' +
       meter(st === 'full' ? 100 : s.usedPct, st === 'full' ? 'full' : st === 'nearly' ? 'warn' : 'none') +
-      '<div class="b">' + chip(s.stateText || (st === 'full' ? 'Full' : st === 'nearly' ? 'Almost full' : 'Open'), { tone: STATE_TONE[st] }) + (hidden || st === 'full' ? '' : '<span class="u3-num">' + esc(s.leftText) + '</span>') + (s.note ? '<span class="nt">' + esc(s.note) + '</span>' : '') + (s.offer && !s.rateOnScan && st !== 'full' && !hidden ? '<span class="nt" data-u3="roffer">' + esc('offer ' + s.offer) + '</span>' : '') + '</div>' +
+      '<div class="b">' + chip(s.stateText || (st === 'full' ? 'Full' : st === 'nearly' ? 'Almost full' : 'Open'), { tone: STATE_TONE[st] }) + (hidden || st === 'full' ? '' : '<span class="u3-num">' + esc(s.leftText) + '</span>') + (s.note ? '<span class="nt">' + esc(s.note) + '</span>' : '') + '</div>' +
       (s.room && !hidden ? '<small>' + esc(s.room) + '</small>' : '') + '</div>';
   }).join('') + '</div>';
 }
@@ -19551,7 +19551,7 @@ function openLane(g, hidden) {
   var allRows = arr(g.rows).length > 0, canOpen = !!g.expandable && (allRows || !g.full), nR = g.rangeCount || arr(g.rows).length;
   var rangeWords = allRows ? nR + ' ranges' + (g.full ? ', all full' : g.openCount < nR ? ', ' + g.openCount + ' open' : ' open') : g.openCount + ' ranges open';
   var usedHtml = (canOpen ? esc(g.usedText) + ' &middot; ' + esc(rangeWords) : esc(g.usedText)) + (tone === 'warn' ? ' &middot; tight' : '');
-  var offerLine = g.offerSpan && !g.full && !hidden ? '<small data-u3="offer">' + esc('Offer sellers ' + g.offerSpan) + '</small>' : '';
+  var offerLine = ''; // the lane's seller-offer line was removed 12/11 (g.offerSpan stays dormant, never drawn)
   var capLine = cap ? '<small' + (g.overflow && !g.full && tone !== 'warn' ? ' data-u3="overflow"' : '') + '>' + esc(cap) + '</small>' : '';
   // one flex-wrap block in reading order (title, rules chip, percent, note lines); CSS puts the title and percent on one row, the chip under them, then one line each for the notes
   var inner = '<div class="top lh"><span class="nm">' + esc(g.name) + '</span>' + (g.rules ? '<div class="ch">' + chip(g.rules, { kind: 'quiet' }) + '</div>' : '') +
@@ -20171,7 +20171,7 @@ RENDER.settings = function (m) {
   if (m.ext) h += setGroup('External scanner', extScannerRows(m.ext), 'extscan');
   var pr = srwToggle('eye-off', !!m.hidden, 'hide', 'Hide staff numbers', 'Market value and percent leave the screen');
   if (m.adjust !== null && m.adjust !== undefined) pr += '<div class="u3-srw u3-adj" data-u3="adjust"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Offers up or down</b><small>Points of market</small></span><span class="u3-step"><button type="button" data-u3-act="adj:-0.5" aria-label="Lower every offer by half a point">' + icon('minus', 18) + '</button><b class="u3-num" data-u3="adjv">' + esc(m.adjustText || 'No change') + '</b><button type="button" data-u3-act="adj:0.5" aria-label="Raise every offer by half a point">' + icon('plus', 18) + '</button></span></div>';
-  if (m.offerCut) pr += '<div class="u3-srw u3-adj" data-u3="offercut"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Seller offer</b><small>Triumph minus ' + esc(m.offerCut.text) + '</small></span><span class="u3-step"><button type="button" data-u3-act="offercut:-0.5" aria-label="Offer sellers half a point more"' + (m.offerCut.points <= 0 ? ' disabled' : '') + '>' + icon('minus', 18) + '</button><b class="u3-num" data-u3="offercutv">' + esc(m.offerCut.text) + '</b><button type="button" data-u3-act="offercut:0.5" aria-label="Offer sellers half a point less"' + (m.offerCut.points >= 20 ? ' disabled' : '') + '>' + icon('plus', 18) + '</button></span></div>';
+  // the seller-offer stepper row was removed 12/11 (m.offerCut and the 'offercut:' action stay dormant, never drawn)
   h += setGroup('Pricing', pr, 'pricing');
   h += setGroup('Screen', srwToggle('sun', !!m.hall, 'hall', 'Bright hall', 'Whiter text, lighter panels, bigger offer'), 'screen');
   var more = '';
@@ -40268,7 +40268,7 @@ var CompsPane = (function () {
       var li = null;
       try {
         var tpay = ux3IsOwner() && meta && meta.facts && typeof meta.facts.lockRatePct === 'number' && isFinite(meta.facts.lockRatePct) ? meta.facts.lockRatePct : null;
-        c.triumphLine = tpay === null ? '' : Ux3.triumphLine({ paid: tpay, offer: OfferCut.offerPct(tpay, ownerOfferCut()), full: !!meta.facts.lockRateFull });
+        c.triumphLine = tpay === null ? '' : Ux3.triumphLine({ paid: tpay, full: !!meta.facts.lockRateFull });
       } catch (eT) { c.triumphLine = ''; }
       if (f) {
         var cl = triumphValue(f);
@@ -40848,7 +40848,7 @@ var CompsPane = (function () {
       try { role = barRole(); } catch (e) { role = ''; }
       var m = { name: ux3Name() || 'Your account', role: role === 'owner' ? 'Owner' : role === 'sourcer' ? 'Sourcer' : 'Signed in', hall: ux3Hall(), theme: ux3Theme(), hidden: !!sellerMode, offline: ux3Offline(), scanModes: base.scanModes, sound: base.sound, rawScope: base.rawScope,
         adjust: base.adjust, adjustText: base.adjust === null || base.adjust === undefined ? '' : Ux2.adjustText(base.adjust), version: ux3VersionText(), armedOut: ux3.armedOut, sync: null, ext: extModel(),
-        offerCut: role === 'owner' ? { points: ownerOfferCut(), text: OfferCut.offerCutText(ownerOfferCut()) } : null };
+        offerCut: null /* the seller-offer row is gone (12/11); ownerOfferCut() still feeds the price+lock comparison */ };
       try { var sh = SheetPane.v3(); if (sh && sh.owner && sh.sync) m.sync = { words: !sh.sync.setUp ? 'Not connected' : sh.sync.words, tone: sh.sync.tone === 'bad' ? 'bad' : sh.sync.tone === 'good' ? 'good' : '', setUp: sh.sync.setUp, linked: sh.sync.linked }; } catch (e) { m.sync = null; }
       return m;
     }
