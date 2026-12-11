@@ -18838,7 +18838,7 @@ function baseCss() {
     // lane header (2026-12-11, no overlap): title and percent share a row that wraps (the title is one line, never squeezed); chips and the note lines are normal-flow rows below
     '.u3-ln .lh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-start;gap:6px 8px}.u3-ln .nm{order:1;flex:1 1 auto;font:700 19px/1.25 var(--u3-display);letter-spacing:-.02em;white-space:nowrap}.u3-ln .lh .pc{order:2;flex:0 1 auto;margin-left:auto;min-width:0}.u3-ln .pc b{display:block;white-space:nowrap;line-height:1.25}.u3-ln .lh .ch{order:3;flex:0 0 100%}.u3-ln .lh .lns{order:4;flex:0 0 100%}',
     '.u3-ln .ch{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0}.u3-ln .ch .u3-chip{max-width:100%;white-space:normal;overflow-wrap:anywhere}.u3-ln .lns{display:flex;flex-direction:column;gap:2px;min-width:0;text-align:left}.u3-ln .lns small{display:block;font-size:12.5px;line-height:1.3;color:' + C('text2') + ';font-weight:600;overflow-wrap:anywhere}',
-    '.u3-ln .u3-track{height:8px;border-radius:4px}.u3-ln .st{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:' + C('text2') + '}.u3-ln .st b{color:' + C('text') + ';font-weight:700}',
+    '.u3-ln .u3-track{height:8px;border-radius:4px}.u3-ln .st>span{min-width:0}.u3-ln .st{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;font-size:13px;color:' + C('text2') + '}.u3-ln .st b{color:' + C('text') + ';font-weight:700}',
     '.u3-block .u3-track{margin-top:14px}',
     '.u3-ln .subs{display:flex;flex-direction:column;gap:8px;border-top:1px solid ' + C('line') + ';padding-top:8px}.u3-ln .sr{display:grid;grid-template-columns:minmax(0,1fr) 72px 48px;gap:8px;align-items:center;font-size:13px}.u3-ln .sr b{text-align:right;color:' + C('ice') + '}.u3-ln .sr small{grid-column:1/-1;font-size:12px;color:' + C('text2') + '}',
     '.u3-warnrow{display:flex;align-items:center;gap:8px;background:' + C('warn-bg') + ';color:' + C('warn') + ';border-radius:var(--u3-r-sm);padding:6px 10px;font-size:12.5px;font-weight:600}.u3-warnrow span{flex:1}.u3-warnrow button{color:' + C('ice') + ';font-weight:700;min-height:36px;padding:0 6px}',
@@ -18857,7 +18857,8 @@ function baseCss() {
     '.u3-main[data-enter] .u3-track i{animation:u3-grow 400ms var(--u3-m-out) both}@keyframes u3-grow{from{transform:scaleX(0)}}',
     // group 3: Sheet, Search, Card detail, Settings, system strips
     '.u3-main .u3-offline{margin-bottom:6px}.u3-notice{height:auto;min-height:28px;padding:6px 10px;line-height:1.25;align-items:flex-start}.u3-notice span{flex:1;min-width:0}.u3-notice[data-tone=neg]{background:' + C('neg-bg') + ';color:' + C('neg') + '}.u3-notice[data-tone=ice]{background:' + C('ice-bg') + ';color:' + C('ice') + '}',
-    '.u3-srow{width:100%;text-align:left;color:inherit}.u3-srow .u3-val{max-width:48vw}.u3-sline{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:' + C('text2') + '}.u3-sline b{color:' + C('text') + ';font-weight:700}',
+    // a Sheet row wraps instead of squeezing its title: at a big text size the price block drops under the name (flex-wrap) rather than leaving the title 60px wide
+    '.u3-srow{width:100%;text-align:left;color:inherit;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.u3-srow>.u3-thumb,.u3-srow>.u3-thumbwrap,.u3-srow>:first-child{flex:none}.u3-srow>:nth-child(2){flex:1 1 140px;min-width:0}.u3-srow .u3-val{max-width:none;margin-left:auto;flex:0 1 auto}.u3-sline{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:' + C('text2') + '}.u3-sline b{color:' + C('text') + ';font-weight:700}',
     'a.u3-btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}',
     '.u3-fl{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:' + C('text2') + '}.u3-fl .u3-in{flex:none;width:100%;border-radius:var(--u3-r-md)}.u3-fields{display:flex;flex-direction:column;gap:10px}.u3-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.u3-grid2 .u3-btn{width:100%}',
     '.u3-sync{display:flex;flex-direction:column;gap:10px}.u3-sync .u3-note[data-bad],.u3-note[data-bad]{color:' + C('neg') + '}.u3-sync .u3-acts .u3-btn{min-width:0;padding:0 10px}.u3-syncline{min-height:44px;width:100%;text-align:left}.u3-syncline[data-sync=bad]{border-color:' + C('neg-line') + '}',
@@ -25874,6 +25875,8 @@ function validateSettings(raw) {
     pausedMessage: typeof src.pausedMessage === 'string' ? src.pausedMessage : '',
     excludeGroups: readExcludeGroups(src.excludeGroups),
     bannedProductIds: readBannedProductIds(src.bannedProductIds),
+    // The gradables rule's numbers (gradables/settings.js reads and checks them); optional, so an older sheet stays valid. Passed through untouched.
+    ...(src.gradables && typeof src.gradables === 'object' ? { gradables: src.gradables } : {}),
     // null = legacy mode, every row keeps its own pct; a real (non-empty) list turns on lot-size
     // pricing - see tierForTotal and singles/comp.js's applyLotTiers.
     lotTiers: readLotTiers(src.lotTiers),
