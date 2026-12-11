@@ -16052,9 +16052,10 @@ function hintOf(hint, nowMs) {
  * The function's bands grouped by category, in its order, each row as the words it shows. A band the function's own hint calls Full, or says has no
  * allocation, is left out (a sourcer has no use for what they cannot source), and a category left with no band is not drawn.
  */
-function bandGroups(bands, nowMs) {
+function bandGroups(bands, nowMs, alloc) {
   var out = [];
   var by = {};
+  alloc = recordedAlloc(alloc);
   (Array.isArray(bands) ? bands : []).forEach(function (b) {
     var key = b.category;
     if (b.hint && (b.hint.status === 'full' || b.hint.status === 'none')) return;
@@ -16063,9 +16064,57 @@ function bandGroups(bands, nowMs) {
     var needs = [];
     if (b.minGrade !== null && b.minGrade !== undefined) needs.push('Grade ' + b.minGrade + '+');
     if (b.minConfidence !== null && b.minConfidence !== undefined) needs.push('Conf ' + b.minConfidence + '+');
-    g.rows.push({ range: rangeText(b.min, b.max), youGet: pctText(b.youGetPct), needs: needs.join(', '), hint: hintOf(b.hint, nowMs) });
+    var rate = bandRecorded(b, alloc);
+    var row = { range: rangeText(b.min, b.max), youGet: rate ? rate.text : pctText(b.youGetPct), needs: needs.join(', '), hint: hintOf(b.hint, nowMs) };
+    if (rate) row.note = rate.note;
+    g.rows.push(row);
   });
+  if (alloc && Array.isArray(alloc.categories)) {
+    out.forEach(function (g) {
+      var o = overstockOf(alloc, g.category);
+      g.overstock = o ? { pct: youGetSpan(o.lo, o.hi !== o.lo ? o.hi : null), text: 'Overstock ' + youGetSpan(o.lo, o.hi !== o.lo ? o.hi : null) + ': when a range is full', applies: o.applies } : null;
+    });
+  }
   return out;
+}
+
+/**
+ * What a rate-table band pays right now when the allocation is known: the allocation ranges the band touches (same category), each read as a lookup records it.
+ * Every one full: the overstock rate, said so. Some full: the table rate, and what the full part pays. null when there is no allocation or no range to compare.
+ */
+function bandRecorded(b, alloc) {
+  if (!alloc || !Array.isArray(alloc.categories) || !hasNum(b.min)) return null;
+  var cat = catKey(b.category);
+  var hits = [];
+  alloc.categories.forEach(function (c) {
+    if (!c || (catKey(c.key) !== cat && catKey(c.category) !== cat)) return;
+    (Array.isArray(c.groups) ? c.groups : []).forEach(function (g) {
+      (Array.isArray(g && g.ranges) ? g.ranges : []).forEach(function (r) {
+        if (!r || !hasNum(r.min)) return;
+        var lo = toCents(r.min);
+        var hi = hasNum(r.max) ? toCents(r.max) : null;
+        var bMax = hasNum(b.max) ? toCents(b.max) : null;
+        if ((bMax !== null && lo > bMax) || (hi !== null && hi < toCents(b.min))) return;
+        hits.push(r);
+      });
+    });
+  });
+  if (!hits.length) return null;
+  var rec = hits.map(recordedRate);
+  var fulls = rec.filter(function (x) { return x.state === 'full'; });
+  if (fulls.length === rec.length) {
+    var table = hasNum(b.youGetPct) ? Number(b.youGetPct) : null;
+    var best = null;
+    fulls.forEach(function (x) { if (x.pct !== null && (best === null || x.pct < best)) best = x.pct; });
+    if (best === null) return { text: 'Full', note: 'Full: no rate is promised' };
+    return { text: pctText(table !== null ? Math.min(table, best) : best), note: 'Full: pays the overstock rate' };
+  }
+  if (fulls.length) {
+    var lows = fulls.filter(function (x) { return x.pct !== null; }).map(function (x) { return x.pct; });
+    return { text: pctText(b.youGetPct), note: lows.length ? 'Part of this range is full and pays the overstock rate, ' + pctText(Math.min.apply(null, lows)) : 'Part of this range is full' };
+  }
+  if (rec.every(function (x) { return x.state === 'nearly'; })) return { text: pctText(b.youGetPct), note: 'Almost full: still pays this until it fills' };
+  return null;
 }
 
 // ── the Allocation tab: what is open, group by group ───────────────────────────────────────────────────────────────
@@ -16231,7 +16280,7 @@ function pctCondition(open) {
   });
   ov.sort(function (a, b) { return a - b; });
   var full = ov.length ? pctText(ov[0]) + (ov.length > 1 ? ' to ' + pctText(ov[ov.length - 1]) : '') : '';
-  if (!roomy) return 'Nearly full: this is the rate once a range fills.';
+  if (!roomy) return 'Almost full: still pays this rate until a range fills.';
   return 'Holds while a range has room.' + (full ? ' ' + full + ' once a range is full.' : '');
 }
 
@@ -16296,6 +16345,7 @@ function openCountOf(c, specialty) {
  */
 function allocView(a, st) {
   st = st || {};
+  a = recordedAlloc(a);
   var cats = a && Array.isArray(a.categories) ? a.categories : [];
   var expanded = st.expanded || {};
   var ratesKnown = !(a && a.ratesKnown === false);
@@ -16593,6 +16643,149 @@ function lockNeeds(item, bands) {
     stateText: state === 'locked' ? 'Locked' : state === 'queued' ? 'Queued for 3 AM' : state === 'lockable' ? 'Lockable' : 'Not lockable', confText: confText, reason: reason };
 }
 
+// ── what the function will RECORD for a price range: ONE rule for every screen ─────────────────────────────────────────────
+// The server (sourcer-lock/logic.ts) records, for a card in a range: room -> the table rate; NEARLY full (97% used, or less left than one average card) -> STILL the
+// table rate (currentRateOf lowers a card only when the range is FULL); FULL -> the lower of the table rate and the overstock (overflow) rate. Its Allocation answer
+// words a nearly full range with the overflow percent instead (pctViewOf), so a screen that drew that number would promise less than a lookup records, and one that drew
+// the table rate for a full range would promise more. recordedAlloc() rewrites an answer ONCE so every screen reads what a lookup or lock would record, with the state
+// named. It adds nothing the function did not send and works out no rate of its own beyond that min().
+
+/** 'full' | 'nearly' | 'room' for one range, from the function's own full / fill (an unlimited range is never full). */
+function stateOfRange(r) {
+  if (!r || r.unlimited === true) return 'room';
+  if (r.full === true || r.fill === 'full') return 'full';
+  return r.fill === 'nearly' ? 'nearly' : 'room';
+}
+
+/** What a lookup or lock records for a card in this range: { state, pct, high, table, overflow }. pct is null when no number is promised. */
+function recordedRate(r) {
+  var st = stateOfRange(r);
+  var ov = r && hasNum(r.overflowPct) ? Number(r.overflowPct) : null;
+  var table = r && hasNum(r.tablePct) ? Number(r.tablePct) : (r && hasNum(r.youGetPct) && (st === 'room' || ov === null) ? Number(r.youGetPct) : null);
+  var raw = r && hasNum(r.youGetPct) ? Number(r.youGetPct) : null;
+  var rawHigh = r && hasNum(r.youGetPctHigh) ? Number(r.youGetPctHigh) : null;
+  var pct = null;
+  var high = null;
+  if (st === 'room') { pct = raw; high = rawHigh; }
+  else if (st === 'nearly') {
+    if (table !== null) { pct = table; high = ov === null ? rawHigh : null; } // the table rate: a lookup does not lower a nearly full range
+    else { pct = raw; high = rawHigh; } // an answer without tablePct (an old one): what it said
+  } else if (ov !== null) pct = table !== null ? Math.min(table, ov) : ov; // full: the lower of the two, as the server's lookup records it
+  return { state: st, pct: pct, high: high, table: table, overflow: ov };
+}
+
+/** The condition said next to a range's recorded percent, in words that match the server's rule. */
+function recordedNote(rr, serverNote) {
+  var span = rr.pct === null ? '' : youGetSpan(rr.pct, rr.high);
+  if (rr.state === 'full') return rr.pct === null ? 'Full: no rate is promised' : 'Full: pays the overstock rate, ' + pctText(rr.pct);
+  if (rr.pct === null) return '';
+  if (rr.state === 'nearly') return 'Almost full: still pays About ' + span + ' (the table rate) until it fills' + (rr.overflow !== null ? '. ' + pctText(rr.overflow) + ' once full' : '');
+  return serverNote || ('About ' + span + (rr.overflow !== null ? '. ' + pctText(rr.overflow) + ' once this range is full' : ' while this range has room'));
+}
+
+function copyOf(o) {
+  var c = {};
+  Object.keys(o).forEach(function (k) { c[k] = o[k]; });
+  return c;
+}
+
+/** One range (or specialty step) with the percent a lookup records. A range with room is returned as the function sent it. */
+function recordedRange(r) {
+  if (!r || typeof r !== 'object' || r.rateOnScan === true) return r;
+  var rr = recordedRate(r);
+  var c = copyOf(r);
+  if (rr.table !== null) c.tablePct = rr.table;
+  c.recordedState = rr.state;
+  if (rr.state === 'room') return c;
+  c.youGetPct = rr.pct;
+  c.youGetPctHigh = rr.high;
+  c.pctNote = recordedNote(rr, '');
+  return c;
+}
+
+/** A group's percent from its ranges' recorded ones, when any range is not roomy (a group of roomy ranges keeps the function's own percent). */
+function recordedGroup(g) {
+  var rs = Array.isArray(g.ranges) ? g.ranges : [];
+  if (!rs.some(function (r) { return r.recordedState && r.recordedState !== 'room'; })) return g;
+  var lo = Infinity;
+  var hi = -Infinity;
+  var states = [];
+  rs.forEach(function (r) {
+    states.push(r.recordedState || stateOfRange(r));
+    if (!hasNum(r.youGetPct)) return;
+    var l = Number(r.youGetPct);
+    var h = hasNum(r.youGetPctHigh) ? Number(r.youGetPctHigh) : l;
+    if (l < lo) lo = l;
+    if (h > hi) hi = h;
+  });
+  var allFull = states.every(function (s) { return s === 'full'; });
+  var anyFull = states.some(function (s) { return s === 'full'; });
+  if (lo === Infinity && !allFull && !hasNum(g.tablePct)) return g; // no range carries a percent and the group has no table rate to fall back on: the function's own words
+  var c = copyOf(g);
+  c.youGetPct = lo === Infinity ? (allFull ? null : Number(g.tablePct)) : lo;
+  c.youGetPctHigh = lo !== Infinity && hi > lo ? hi : null;
+  c.recordedState = allFull ? 'full' : states.every(function (s) { return s !== 'room'; }) ? 'nearly' : 'room';
+  if (lo === Infinity && allFull) c.pctNote = 'Full: no rate is promised';
+  else if (lo === Infinity) c.pctNote = 'Almost full: still pays the table rate until a range fills';
+  else if (allFull) c.pctNote = 'Full: pays the overstock rate, ' + youGetSpan(lo, c.youGetPctHigh);
+  else if (anyFull) c.pctNote = 'Open ranges pay the table rate. A full range pays the overstock rate';
+  else c.pctNote = 'Almost full: still pays the table rate until a range fills';
+  return c;
+}
+
+/**
+ * The allocation answer as a lookup or lock would record it (see above). Idempotent (it marks its result `recorded`), pure, never throws, and a copy:
+ * what it was given is not touched. Anything that is not an allocation answer comes back as it was.
+ */
+function recordedAlloc(a) {
+  if (!a || typeof a !== 'object' || a.recorded === true || !Array.isArray(a.categories)) return a;
+  var out = copyOf(a);
+  out.recorded = true;
+  out.categories = a.categories.map(function (c) {
+    if (!c || typeof c !== 'object') return c;
+    var cc = copyOf(c);
+    cc.groups = (Array.isArray(c.groups) ? c.groups : []).map(function (g) {
+      if (!g || typeof g !== 'object') return g;
+      var gg = copyOf(g);
+      gg.ranges = (Array.isArray(g.ranges) ? g.ranges : []).map(recordedRange);
+      return recordedGroup(gg);
+    });
+    return cc;
+  });
+  if (Array.isArray(a.specialty)) out.specialty = a.specialty.map(recordedRange);
+  return out;
+}
+
+/**
+ * The overstock (backfill) rate of one category and the price ranges it applies to NOW: { key, label, lo, hi, fullRanges, fullText, applies, override } or null when the
+ * category has no overstock rate. lo / hi are the percents the function sent on the category's ranges (a sourcer's already have their cut off); with none on the ranges
+ * the owner's override stands (`overstockOverrides`). fullRanges are the FULL ranges, fullText says them ("$0 to $30 is full now"), applies the line for none.
+ */
+function overstockOf(a, want) {
+  var cats = a && Array.isArray(a.categories) ? a.categories : [];
+  var cat = null;
+  cats.forEach(function (c) { if (!cat && c && (c.key === want || c.category === want || catKey(c.key) === catKey(want))) cat = c; });
+  if (!cat) return null;
+  var vals = [];
+  var full = [];
+  (Array.isArray(cat.groups) ? cat.groups : []).forEach(function (g) {
+    (Array.isArray(g && g.ranges) ? g.ranges : []).forEach(function (r) {
+      if (!r) return;
+      if (hasNum(r.overflowPct)) vals.push(Number(r.overflowPct));
+      if (stateOfRange(r) === 'full' && hasNum(r.min)) full.push(r);
+    });
+  });
+  var oo = a && a.overstockOverrides && typeof a.overstockOverrides === 'object' ? (a.overstockOverrides[cat.category] || a.overstockOverrides[cat.key] || null) : null;
+  var override = oo && hasNum(oo.override) ? Number(oo.override) : null;
+  if (!vals.length && override !== null) vals.push(override);
+  if (!vals.length) return null;
+  var cover = full.length ? coverOf(full) : '';
+  return {
+    key: cat.key, label: cat.label || cat.key, lo: Math.min.apply(null, vals), hi: Math.max.apply(null, vals), fullRanges: full, override: override,
+    fullText: cover ? cover + (cover.indexOf(',') >= 0 || / and more$/.test(cover) ? ' are' : ' is') + ' full now' : '', applies: cover ? cover + ' ' + (cover.indexOf(',') >= 0 ? 'are' : 'is') + ' full now' : 'Applies to any range that fills',
+  };
+}
+
 // ── where a scanned card sits in the loaded allocation, and how old that allocation is ──────────────────────────────────
 
 /**
@@ -16627,6 +16820,19 @@ function rangeOfItem(item, allocation) {
   };
 }
 
+/**
+ * Triumph's own percent for a scanned card (`lockRatePct`, sent to the owner and the test logins only) as Triumph pays it NOW. The function sends the TABLE rate, but
+ * when the card's range is full Triumph pays the overstock rate, so a card in a full range reads the lower of the two (the loaded allocation says which range it is in).
+ * { pct, full }: pct null when the lookup carried none; full true when the range is full and an overstock rate is known.
+ */
+function triumphRateNow(item, alloc) {
+  var pct = item && hasNum(item.lockRatePct) ? Number(item.lockRatePct) : null;
+  if (pct === null) return { pct: null, full: false };
+  var f = rangeOfItem(item, alloc);
+  if (f && f.full && f.overflowPct !== null) return { pct: Math.min(pct, f.overflowPct), full: true };
+  return { pct: pct, full: false };
+}
+
 /** The line a scanned card's lock block says BEFORE it is queued when its range is full or nearly full: { tone, text }, or null when the range has room. */
 function rangeWarning(found) {
   if (!found || !found.full && !found.nearly) return null;
@@ -16657,14 +16863,21 @@ function allocFreshness(o) {
   var stale = s >= ALLOC_STALE_S;
   if (o.err) return { state: 'error', text: 'Could not refresh, showing numbers from ' + ageWords(s) + ' ago', tone: 'warn', stale: stale };
   if (o.busy) return { state: 'refreshing', text: 'Refreshing', tone: stale ? 'warn' : 'ice', stale: stale };
-  return { state: stale ? 'stale' : 'fresh', text: updatedText(s), tone: stale ? 'warn' : 'ice', stale: stale };
+  return { state: stale ? 'stale' : 'fresh', text: updatedText(s) + (stale ? '. Percents may have changed' : ''), tone: stale ? 'warn' : 'ice', stale: stale };
 }
 
 window.LockMode = {
+  recordedAlloc: recordedAlloc,
+  recordedRange: recordedRange,
+  recordedRate: recordedRate,
+  overstockOf: overstockOf,
+  coverOf: coverOf,
+  stateOfRange: stateOfRange,
   rangeOfItem: rangeOfItem,
   rangeWarning: rangeWarning,
   allocFreshness: allocFreshness,
   ALLOC_STALE_S: ALLOC_STALE_S,
+  triumphRateNow: triumphRateNow,
   lockNeeds: lockNeeds,
   listRow: listRow,
   listCountsText: listCountsText,
@@ -16871,6 +17084,8 @@ var DEFAULT_THEME = 'iced-out';
 
 // The owner's "offer the seller" number (scanner/offerCut.js): Triumph's own percent less a few points. Display only. In the page that file is window.OfferCut.
 var OfferCut = typeof window !== 'undefined' && window.OfferCut ? window.OfferCut : require('./offerCut');
+// The one rule for what a lookup or lock RECORDS for a range (scanner/lockMode.js recordedAlloc): full pays the overstock rate, almost full still the table rate. In the page it is window.LockMode.
+var LockMode = typeof window !== 'undefined' && window.LockMode ? window.LockMode : require('./lockMode');
 
 function isNum(n) { return typeof n === 'number' && isFinite(n); }
 function hasNum(n) { return n !== null && n !== undefined && n !== '' && isNum(Number(n)); }
@@ -17510,7 +17725,7 @@ function groupNote(open) {
   });
   if (!any) return '';
   ov.sort(function (a, b) { return a - b; });
-  if (!roomy) return 'Nearly full: this is the rate once a range fills';
+  if (!roomy) return 'Almost full: still pays this rate until a range fills';
   return 'Holds while a range has room' + (ov.length ? '. ' + pctText(ov[0]) + (ov.length > 1 ? ' to ' + pctText(ov[ov.length - 1]) : '') + ' once a range is full' : '');
 }
 
@@ -17575,8 +17790,9 @@ function rangeRowBase(r, openFn) {
     leftText: unl ? 'Unlimited' : (state === 'full' ? 'Full' : dollarsShort(r.left) + ' left'),
     pct: scan ? '' : spanText(r.youGetPct, r.youGetPctHigh), rateOnScan: scan, scanText: scan ? 'Rate on scan' : '',
     state: state, stateText: state === 'full' ? 'Full' : state === 'nearly' ? 'Almost full' : 'Open',
-    // the backfill rate, said once: not under a percent that already IS that rate (a nearly full range shows the overflow rate as its own)
-    note: state === 'full' ? (ov && !scan ? 'if queued' : '') : (ov && !scan && ov !== spanText(r.youGetPct, r.youGetPctHigh) ? ov + ' once full' : ''),
+    // what the percent is, said once. FULL by the function: the percent IS the overstock rate. Full only because under $10 is left (the function still has room): the table
+    // rate holds. Nearly full: the table rate, and the overstock rate once it fills. Never the table rate on a range the function marks full.
+    note: state === 'full' ? (scan ? '' : (r.full === true || r.fill === 'full') ? (hasNum(r.youGetPct) ? 'overstock rate' : '') : (hasNum(r.youGetPct) ? 'still the table rate until full' : '')) : (ov && !scan && ov !== spanText(r.youGetPct, r.youGetPctHigh) ? ov + ' once full' : ''),
     room: state === 'open' ? roomText(r) : ''
   };
 }
@@ -17616,8 +17832,28 @@ function potsOf(a, cur, openFn, cut) {
     return { id: 'pot:' + (cur.category || cur.key) + ':' + label, label: label, range: rangeText(lo, unb ? null : hi), rules: rules, rows: rows, openCount: openN, full: openN === 0, names: p.names, nameCount: p.names.length };
   });
 }
+/**
+ * The Overstock row of a category (the Open tab, under the lanes): what a card pays once its range is FULL, and which price ranges that is true for now.
+ * { pct, paid, offer, line, ranges, applies, full } or null when the category has no overstock rate. cut is a number only for the owner: then the line says
+ * what we are paid and what we offer a seller (paid less the cut, scanner/offerCut.js). A sourcer's text carries no owner figure.
+ */
+function overstockView(a, key, cut) {
+  var o = LockMode.overstockOf(a, key);
+  if (!o) return null;
+  var span = function (lo, hi) { return spanText(lo, hi !== lo ? hi : null); };
+  var owner = typeof cut === 'number';
+  var line, offer = '';
+  if (owner) {
+    offer = span(OfferCut.offerPct(o.lo, cut), OfferCut.offerPct(o.hi, cut));
+    line = 'Overstock ' + span(o.lo, o.hi) + ' paid, offer ' + offer;
+  } else line = 'Overstock ' + span(o.lo, o.hi);
+  var ranges = o.applies + (owner ? '. Offer is paid less your ' + cut + (cut === 1 ? ' point' : ' points') + ' cut' : '');
+  return { key: o.key, label: o.label, pct: span(o.lo, o.hi), paid: owner ? span(o.lo, o.hi) : '', offer: offer, line: line, when: 'when a range is full', ranges: ranges, applies: o.applies, full: o.fullRanges.length > 0, owner: owner };
+}
+
 function openView(a, st, isOpen) {
   st = st || {};
+  a = LockMode.recordedAlloc(a); // every percent below is what a lookup or lock records (full: the overstock rate, almost full: still the table rate)
   // owner: the allocation answer is the owner's (Triumph's own percents). Then every lane and range also carries what we would offer a seller (Triumph less the cut, default 5 points).
   var cut = st.owner === true ? OfferCut.offerCutPoints(st.offerCut) : undefined;
   // open = the function says so (a rate covers it, not full) and something is left; a range with less left than its lowest price still holds one cheaper card
@@ -17661,6 +17897,7 @@ function openView(a, st, isOpen) {
   }
   return {
     cats: cats.map(function (c) { return { key: c.key, label: c.label, active: c.key === key }; }), cat: key, label: cur ? cur.label : '', groups: groups, pots: potsOf(a, cur, openFn, cut), ownerOffer: typeof cut === 'number' ? { cutPoints: cut } : null,
+    overstock: overstockView(a, key, cut),
     fullGroups: groups.filter(function (g) { return g.full; }).map(function (g) { return { id: g.id, name: g.name }; }), fullsOpen: !!(st.fullsOpen || {})._all,
     empty: !cats.length ? 'Nothing is open right now.' : (!groups.length ? 'Nothing is open in ' + (cur ? cur.label : 'this category') + ' right now.' : '')
   };
@@ -18071,8 +18308,8 @@ function openHtml(v, mode, rates, state) {
     h += '<h3 class="ux2-sec3">Rates</h3><p class="ux2-note t0">What you are paid in each price range while it has room. A range that fills pays less.</p>';
     ratesFor(rates, v.label).forEach(function (g) {
       h += '<div class="ux2-g"><div class="ux2-l1"><b>' + esc(g.label) + '</b></div>' + g.rows.map(function (r) {
-        return '<div class="ux2-sr" style="grid-template-columns:1fr 60px"><span>' + esc(r.range) + '</span><span class="p">' + esc(r.youGet) + '</span></div>';
-      }).join('') + '</div>';
+        return '<div class="ux2-sr" style="grid-template-columns:1fr 60px"><span>' + esc(r.range) + (r.note ? ' <small data-ux2="rate-note">' + esc(r.note) + '</small>' : '') + '</span><span class="p">' + esc(r.youGet) + '</span></div>';
+      }).join('') + (g.overstock ? '<p class="ux2-note" data-ux2="overstock"><b>' + esc(g.overstock.text) + '</b>. ' + esc(g.overstock.applies) + '</p>' : '') + '</div>';
     });
     if (!ratesFor(rates, v.label).length) h += '<p class="ux2-note">No rates to show yet.</p>';
     return h + '</div>';
@@ -18230,6 +18467,7 @@ function statusHtml2(s) {
 }
 
 window.Ux2 = {
+  overstockView: overstockView,
   breakdownRows: breakdownRows,
   fitNeeded: fitNeeded,
   statusHtml: statusHtml,
@@ -18305,6 +18543,9 @@ window.Ux2 = {
 // The gate (on): ?ux=3 in the URL, or localStorage iopUx3 === '1'. Never a customer, never by default. '0' (or ?ux=0) switches it off again.
 // Where the data does not exist (price history, population, the other grades' prices) a card says so and names the source; nothing is drawn from made-up numbers.
 'use strict';
+
+// What a lookup or lock RECORDS for a range (scanner/lockMode.js recordedAlloc): the calculator reads it. In the page it is window.LockMode.
+var LockMode = typeof window !== 'undefined' && window.LockMode ? window.LockMode : require('./lockMode');
 
 var FLAG_KEY = 'iopUx3';
 var TEST_UID = '63d02341-e962-4c06-bede-621c6ffec45c'; // iphonetest
@@ -18605,6 +18846,7 @@ function baseCss() {
     '.u3-spec{margin-top:8px}.u3-pot .nm{display:flex;flex-direction:column;gap:8px;border-top:1px solid ' + C('line') + ';padding-top:8px;min-width:0}.u3-pot .nms{font-size:13px;color:' + C('text2') + ';overflow-wrap:anywhere}.u3-pot .nms span{color:' + C('text3') + ';white-space:nowrap}',
     '.u3-pot .nm .u3-link{align-self:flex-start;min-height:44px;padding:0 4px}.u3-pot .nm .u3-in{flex:none;width:100%}.u3-pot .nl{max-height:240px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:1px solid ' + C('line') + ';border-radius:var(--u3-r-md);padding:0 12px 4px;min-width:0}',
     '.u3-pot .nl .nc{font-size:12px;color:' + C('text2') + ';font-weight:600;padding:8px 0 4px;position:sticky;top:0;background:' + C('surface') + '}.u3-pot .nl ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:0 12px}.u3-pot .nl li{font-size:13px;padding:7px 0;overflow-wrap:anywhere;border-top:1px solid ' + C('line') + '}',
+    '.u3-ov{display:flex;flex-direction:column;gap:2px;padding:10px 12px;margin:0;border:1px solid ' + C('line') + ';border-radius:14px;background:' + C('surface') + '}.u3-ov .l{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:14px;color:' + C('text') + '}.u3-ov .l b{font-weight:700}.u3-ov .l span{font-size:12.5px;color:' + C('text2') + '}.u3-ov .r{font-size:12.5px;line-height:1.35;color:' + C('text2') + '}.u3-ov[data-tone=warn]{border-color:' + C('warn') + '}',
     '.u3-fresh{font-size:12.5px;color:' + C('text2') + ';font-weight:600;min-height:20px;padding:0 2px}.u3-fresh[data-stale]{color:' + C('warn') + '}.u3-fresh[data-state=refreshing]{color:' + C('ice') + '}',
     '.u3-lock .u3-lkwarn{display:flex;gap:8px;align-items:flex-start;color:' + C('warn') + ';background:' + C('warn-bg') + ';border-radius:var(--u3-r-sm);padding:8px 10px;font-size:12.5px;font-weight:600}.u3-lkwarn .u3-ic{flex:none;margin-top:1px}',
     '.u3-tools .u3-btn[data-kind=secondary]{flex:0 0 34%}.u3-lsec{padding:6px 12px}.u3-lsec h2{padding:8px 0 4px;font-size:15px}.u3-lsec h2 .n{margin-left:auto;font-size:12.5px;font-weight:700;color:' + C('text2') + '}',
@@ -19226,9 +19468,18 @@ function skeletonCard(n) { var h = ''; for (var i = 0; i < (n || 1); i++) h += '
 function triumphLine(t) {
   if (!t || t.paid === null || t.paid === undefined || !isFinite(Number(t.paid))) return '';
   var f = function (n) { return String(Math.round(Number(n) * 100) / 100) + '%'; };
-  return 'Triumph pays ' + f(t.paid) + (t.offer !== null && t.offer !== undefined && isFinite(Number(t.offer)) ? ' \u00b7 offer ' + f(t.offer) : '');
+  return 'Triumph pays ' + f(t.paid) + (t.full ? ' (range full: overstock rate)' : '') + (t.offer !== null && t.offer !== undefined && isFinite(Number(t.offer)) ? ' \u00b7 offer ' + f(t.offer) : '');
 }
 function lanePct(g) { return g.full ? 'full' : g.span || g.pct || ''; }
+
+/**
+ * The Overstock row of a category: what a card pays once its range is full, and the price ranges that is true for now. o: { line, when, ranges, full } (Ux2.overstockView).
+ * One line and the ranges line, compact; '' when there is none or staff numbers are hidden.
+ */
+function overstockRow(o, hidden) {
+  if (!o || hidden) return '';
+  return '<div class="u3-ov" data-u3="overstock"' + (o.full ? ' data-tone="warn"' : '') + '><div class="l"><b class="u3-num">' + esc(o.line) + '</b><span>' + esc(o.when) + '</span></div><div class="r" data-u3="overstock-ranges">' + esc(o.ranges) + '</div></div>';
+}
 
 /** The state of a range in words, with its tone (never colour alone): Open, Almost full, Full. */
 var STATE_TONE = { open: 'pos', nearly: 'warn', full: 'neg' };
@@ -19314,7 +19565,8 @@ function centsOfPct(cents, pct) { var ph = Math.round(Number(pct) * 100); return
  * What the loaded allocation says about a card worth `cents` in category `catKey`: the range that holds it, its state and the rate it pays now and once full.
  * { ok:true, label, min, max, rules, fill ('room'|'nearly'|'full'), full, nowPct, nowCents, fullPct, fullCents } or { ok:false, why }.
  */
-function calcQuote(alloc, catKey, cents) {
+function calcQuote(alloc, catKey, cents, o) {
+  alloc = LockMode.recordedAlloc(alloc); // full: the overstock rate; almost full: still the table rate (what a lookup records)
   var cats = alloc && Array.isArray(alloc.categories) ? alloc.categories : [];
   var cat = null;
   cats.forEach(function (c) { if (!cat && (c.key === catKey || c.category === catKey)) cat = c; });
@@ -19332,11 +19584,11 @@ function calcQuote(alloc, catKey, cents) {
   var fullNow = hit.full === true || hit.fill === 'full';
   var table = isNum(Number(hit.youGetPct)) ? Number(hit.youGetPct) : null;
   var over = isNum(Number(hit.overflowPct)) ? Number(hit.overflowPct) : null;
-  var now = fullNow ? (over !== null ? over : null) : table;
+  var now = table; // already what a lookup records: the lower of table and overstock when the range is full, the table rate when it is only almost full
   var rules = [];
   if (isNum(Number(grp.minGrade)) && Number(grp.minGrade) > 0) rules.push('Grade ' + grp.minGrade + '+');
   if (isNum(Number(grp.minConf)) && Number(grp.minConf) > 0) rules.push('Conf ' + grp.minConf + '+');
-  return { ok: true, label: cat.label, min: hit.min, max: hit.max, rules: rules.join(' \u00b7 '), fill: hit.fill || (fullNow ? 'full' : 'room'), full: fullNow,
+  return { ok: true, stale: !!(o && o.stale), label: cat.label, min: hit.min, max: hit.max, rules: rules.join(' \u00b7 '), fill: hit.fill || (fullNow ? 'full' : 'room'), full: fullNow,
     nowPct: now, nowCents: now === null ? null : centsOfPct(cents, now), fullPct: over, fullCents: over === null ? null : centsOfPct(cents, over) };
 }
 function calcResultHtml(q, cents) {
@@ -19345,9 +19597,10 @@ function calcResultHtml(q, cents) {
   var range = esc(usd(Math.round(q.min * 100))) + (q.max === null || q.max === undefined ? ' and up' : ' to ' + esc(usd(Math.round(q.max * 100))));
   var state = q.full ? 'Full' : q.fill === 'nearly' ? 'Almost full' : 'Open';
   var h = '<div class="u3-calcout" role="status"><div class="u3-note">' + esc(q.label) + ' ' + range + (q.rules ? ' \u00b7 ' + esc(q.rules) : '') + ' \u00b7 <b>' + state + '</b></div>';
-  if (q.nowPct !== null) h += '<div class="u3-calcnow"><b class="u3-num">' + esc(usd(q.nowCents)) + '</b> <span>at ' + esc(q.nowPct) + '%' + (q.full ? ' (the range is full)' : '') + '</span></div>';
+  if (q.nowPct !== null) h += '<div class="u3-calcnow"><b class="u3-num">' + esc(usd(q.nowCents)) + '</b> <span>at ' + esc(q.nowPct) + '%' + (q.full ? ' (full: the overstock rate)' : q.fill === 'nearly' ? ' (almost full: still the table rate)' : '') + '</span></div>';
   else h += '<div class="u3-note">This range is full and Triumph gave no rate for it.</div>';
   if (!q.full && q.fullPct !== null) h += '<div class="u3-note">Once the range is full: <b>' + esc(usd(q.fullCents)) + '</b> at ' + esc(q.fullPct) + '%</div>';
+  if (q.stale) h += '<div class="u3-note" data-u3="calc-stale" style="color:var(--u3-c-warn)">These numbers are old and may have changed. Refresh before you rely on them.</div>';
   return h + '</div>';
 }
 function calcCard(c) {
@@ -19382,10 +19635,11 @@ RENDER.open = function (m) {
   var fresh = m.fresh || null;
   if (m.err) h += '<div class="u3-warnrow" role="alert" data-u3="stale"' + (fresh && fresh.stale ? ' data-stale="1"' : '') + '>' + icon('alert', 16) + '<span>' + (fresh && fresh.state === 'error' ? esc(fresh.text) + '. ' + esc(m.err) : esc(m.err) + ' Showing the last numbers.') + '</span><button type="button" data-u3-act="refresh-alloc">Try again</button></div>';
   else h += freshLine(fresh);
-  if (!groups.length) return h + card(empty('Nothing is open right now', m.empty && !/^Nothing is open right now.?$/.test(m.empty) ? m.empty : 'Lanes open again with next week’s allocation. Scan a slab to see where it would fit.', '', { icon: 'open', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'none' }) + (arr(m.pots).length ? '<div class="u3-hd u3-spec" data-u3="specialty"><h2>' + icon('bolt', 18) + 'Specialty</h2></div>' + arr(m.pots).map(function (p) { return potCard(p, !!m.hidden); }).join('') : '') + '</div>';
+  if (!groups.length) return h + card(empty('Nothing is open right now', m.empty && !/^Nothing is open right now.?$/.test(m.empty) ? m.empty : 'Lanes open again with next week’s allocation. Scan a slab to see where it would fit.', '', { icon: 'open', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'none' }) + overstockRow(m.overstock, !!m.hidden) + (arr(m.pots).length ? '<div class="u3-hd u3-spec" data-u3="specialty"><h2>' + icon('bolt', 18) + 'Specialty</h2></div>' + arr(m.pots).map(function (p) { return potCard(p, !!m.hidden); }).join('') : '') + '</div>';
   var open = groups.filter(function (g) { return !g.full; });
   if (!open.length) h += card(empty('Every lane is full', 'Lanes open again with next week’s allocation. Cards you queue lock when the window opens.', '', { icon: 'lock' }), { id: 'allfull' });
   h += groups.map(function (g) { return openLane(g, !!m.hidden); }).join('');
+  h += overstockRow(m.overstock, !!m.hidden);
   var pots = arr(m.pots);
   if (pots.length) h += '<div class="u3-hd u3-spec" data-u3="specialty"><h2>' + icon('bolt', 18) + 'Specialty</h2></div>' + pots.map(function (p) { return potCard(p, !!m.hidden); }).join('');
   return h + '</div>';
@@ -20104,6 +20358,7 @@ window.Ux3 = {
   greetingText: greetingText,
   homeBar: homeBar,
   triumphLine: triumphLine,
+  overstockRow: overstockRow,
   openLane: openLane,
   potCard: potCard,
   parseDollars: parseDollars,
@@ -36694,6 +36949,8 @@ var CompsPane = (function () {
         // Triumph's own percent for this card: only an owner's lookup carries it (the function sends it to nobody else); shown on the owner's scan card, never used to price
         lockRatePct: lookup.lockRatePct !== null && lookup.lockRatePct !== undefined && lookup.lockRatePct !== '' && isFinite(Number(lookup.lockRatePct)) ? Number(lookup.lockRatePct) : null
       };
+      // the function sends the TABLE rate; Triumph pays the overstock rate when the card's range is full (the owner's allocation, when it is loaded, says so)
+      try { var trn = LockMode.triumphRateNow(lookup, lk.alloc); if (trn.pct !== null) { facts.lockRatePct = trn.pct; facts.lockRateFull = trn.full; } } catch (eTr) { /* the table rate stands */ }
       if (prev && prev.avgStatus === 'done') { // a re-scan shows the average it already had while it re-checks
         facts.avgStatus = 'done'; facts.avg3Cents = prev.avg3Cents; facts.sales = prev.sales || null; facts.clClvCents = prev.clClvCents == null ? null : prev.clClvCents;
       }
@@ -39093,7 +39350,7 @@ var CompsPane = (function () {
         if (lk.gen !== gen) return; // another login took the phone
         lk.allocBusy = false;
         if (r.ok && r.body && r.body.ok === true) {
-          lk.alloc = r.body; lk.allocAt = Date.now(); lk.allocRecvAt = Date.now();
+          lk.alloc = LockMode.recordedAlloc(r.body); lk.allocAt = Date.now(); lk.allocRecvAt = Date.now(); // held as a lookup or lock RECORDS it: a full range shows the overstock rate, an almost full one the table rate
           lk.ctx.paused = !!r.body.locksPaused;
           if (r.body.window) { lk.win = r.body.window; lk.ctx.open = r.body.window.open; lk.ctx.opensAt = r.body.window.opensAt; }
         } else { lk.allocErr = lkFailWords(r); }
@@ -39497,7 +39754,7 @@ var CompsPane = (function () {
         ? '<p class="sc-pl-for">' + esc((parts.card ? parts.card + (parts.number ? ' ' + parts.number : '') : 'Cert ' + item.cert) + (item.grade ? ', ' + String(item.grader || '').toUpperCase() + ' ' + item.grade : '')) + '</p>' : '';
       // Only the owner and the test logins are sent Triumph's own percentage (lockRatePct): their card shows it beside the offer.
       var lockRate = item.lockRatePct !== null && item.lockRatePct !== undefined && isFinite(Number(item.lockRatePct))
-        ? '<div class="sc-pl-sub sc-pl-rate">' + esc('Lock rate (what we get) ' + (Math.round(Number(item.lockRatePct) * 100) / 100) + '%') + '</div>' : '';
+        ? '<div class="sc-pl-sub sc-pl-rate">' + esc('Lock rate (what we get) ' + (Math.round(Number(LockMode.triumphRateNow(item, lk.alloc).pct) * 100) / 100) + '%' + (LockMode.triumphRateNow(item, lk.alloc).full ? ' (range full: overstock rate)' : '')) + '</div>' : '';
       var you = !showYou ? '' : '<div class="sc-pl-you"' + (st.dim ? ' data-dim' : '') + '><div class="sc-pl-key">' + esc(youKey) + '</div>' +
         '<div class="sc-pl-val">' + esc(st.big) + '</div>' + (st.sub ? '<div class="sc-pl-sub">' + esc('You get ' + st.sub) + '</div>' : '') + lockRate + '</div>';
       // (the room left is what it was before the lock: a locked card does not repeat it beside "Locked")
@@ -39804,6 +40061,7 @@ var CompsPane = (function () {
       if (done && (done.kind === 'locked' || done.kind === 'test')) return k;
       var w = LockMode.rangeWarning(f);
       if (!w) return k;
+      try { var fr0 = ux3Fresh(); if (fr0 && fr0.stale) w = { tone: w.tone, text: w.text + ' This was read from numbers that are over ' + LockMode.ALLOC_STALE_S + ' seconds old, so it may have changed.' }; } catch (eS) { /* the warning stands without it */ }
       k.warn = w;
       if (f.full) {
         k.buttons = (k.buttons || []).filter(function (b) { return b.act !== 'lock' && b.act !== 'confirm-yes'; });
@@ -39850,7 +40108,7 @@ var CompsPane = (function () {
       var li = null;
       try {
         var tpay = ux3IsOwner() && meta && meta.facts && typeof meta.facts.lockRatePct === 'number' && isFinite(meta.facts.lockRatePct) ? meta.facts.lockRatePct : null;
-        c.triumphLine = tpay === null ? '' : Ux3.triumphLine({ paid: tpay, offer: OfferCut.offerPct(tpay, ownerOfferCut()) });
+        c.triumphLine = tpay === null ? '' : Ux3.triumphLine({ paid: tpay, offer: OfferCut.offerPct(tpay, ownerOfferCut()), full: !!meta.facts.lockRateFull });
       } catch (eT) { c.triumphLine = ''; }
       if (f) {
         var cl = triumphValue(f);
@@ -40059,13 +40317,16 @@ var CompsPane = (function () {
         var oo = lk.alloc && lk.alloc.ownerView === true && lk.alloc.overstockOverrides && typeof lk.alloc.overstockOverrides === 'object' ? lk.alloc.overstockOverrides : null;
         if (oo) Object.keys(oo).forEach(function (k) {
           var o = oo[k] || {}, label = String(k).replace(/_/g, ' ').replace(/^./, function (ch) { return ch.toUpperCase(); });
-          m.notes.unshift('Backfill for ' + label + ' is set by us to ' + o.override + '% (Triumph shows ' + (o.triumph === null || o.triumph === undefined ? 'nothing' : o.triumph + '%') + ').' + (o.overquoteRisk ? ' Overquote risk: locks and the 3 AM run still record the lower number.' : ''));
+          m.notes.unshift('Backfill for ' + label + ' is set by us to match what the Triumph rep confirmed: ' + o.override + '%' + (o.triumph === null || o.triumph === undefined || Number(o.triumph) === Number(o.override) ? '' : ' (Triumph\'s page still shows ' + o.triumph + '%)') + '. Sourcers see it minus their cut.');
         });
       } catch (eO) { /* the note is optional */ }
       if (lk.alloc && lk.alloc.ownerView === true) m.notes.unshift('You are looking at this as the owner: the percents are what we are paid, and nothing here can be locked. Sourcers see ' + (Number(lk.alloc.sourcerCutPoints) > 0 ? lk.alloc.sourcerCutPoints + ' points' : 'a little') + ' less.');
       var v = ux3OpenGroups();
       m.cats = v.cats; m.label = v.label; m.groups = v.groups; m.pots = v.pots; m.empty = v.empty;
-      try { var cc = Ux3.parseDollars(ux3.calcV); m.calc = { open: !!ux3.calcOpen, value: ux3.calcV || '', cents: cc, catLabel: v.label, quote: ux3.calcOpen && lk.alloc ? Ux3.calcQuote(lk.alloc, v.cat, cc === null ? 0 : cc) : null }; ux3.calcCtx = { cat: v.cat }; } catch (eC) { m.calc = null; }
+      m.overstock = v.overstock || null; // the Overstock row under the lanes (the owner's carries paid and offer; the render drops it with Hide staff numbers)
+      var calcStale = false;
+      try { var fz = lk.alloc ? ux3Fresh() : null; calcStale = !!(fz && fz.stale); } catch (eZ) { calcStale = false; }
+      try { var cc = Ux3.parseDollars(ux3.calcV); m.calc = { open: !!ux3.calcOpen, value: ux3.calcV || '', cents: cc, catLabel: v.label, quote: ux3.calcOpen && lk.alloc ? Ux3.calcQuote(lk.alloc, v.cat, cc === null ? 0 : cc, { stale: calcStale }) : null }; ux3.calcCtx = { cat: v.cat }; } catch (eC) { m.calc = null; }
       m.pill = ux3Pill();
       // never shown older than about 45 s without saying so: Updated N s ago, Refreshing, Could not refresh (with how old), and amber once past 90 s
       try { var fr = lk.alloc ? ux3Fresh() : null; m.fresh = fr && fr.text ? fr : null; m.age = fr ? fr.text : ''; ux3.freshState = fr ? fr.state + (fr.stale ? '!' : '') : ''; } catch (e) { m.age = ''; m.fresh = null; }
@@ -40825,7 +41086,7 @@ var CompsPane = (function () {
       try {
         var out = ux3.parts.main && ux3.parts.main.querySelector ? ux3.parts.main.querySelector('[data-u3-calcres]') : null;
         var cents = Ux3.parseDollars(ux3.calcV);
-        if (out && lk.alloc) out.innerHTML = Ux3.calcResultHtml(Ux3.calcQuote(lk.alloc, ux3.calcCtx && ux3.calcCtx.cat, cents === null ? 0 : cents), cents);
+        if (out && lk.alloc) out.innerHTML = Ux3.calcResultHtml(Ux3.calcQuote(lk.alloc, ux3.calcCtx && ux3.calcCtx.cat, cents === null ? 0 : cents, { stale: !!ux3Fresh().stale }), cents);
       } catch (e) { /* the next draw shows it */ }
     }
     function ux3NamesSearch(id, input) {
@@ -41533,7 +41794,7 @@ var CompsPane = (function () {
     function ux2OpenModel() {
       var v = Ux2.openView(lk.alloc, { cat: ux2.cat, expanded: ux2.expanded, fullsOpen: ux2.fullsOpen });
       ux2.cat = v.cat;
-      var rates = lk.alloc && Array.isArray(lk.alloc.bands) ? LockMode.bandGroups(lk.alloc.bands, Date.now()) : [];
+      var rates = lk.alloc && Array.isArray(lk.alloc.bands) ? LockMode.bandGroups(lk.alloc.bands, Date.now(), lk.alloc.allocationKnown === true ? lk.alloc : null) : [];
       return { v: v, rates: rates };
     }
     function ux2LocksModel() {
