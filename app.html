@@ -19486,7 +19486,7 @@ function batchBody(m) {
   if (b.done) h += '<div class="u3-card" data-u3="added" role="status"><b style="font-size:14px">' + esc(b.done.text) + '</b>' + (b.done.skipped ? '<div class="u3-note">Left out: ' + esc(b.done.skipped) + '</div>' : '') + '</div>';
   // the one Add to Sheet is part of the peek; the list of the batch is under it (drag up)
   h += '<div class="u3-acts" data-u3-peekend="1">' + (b.done ? button('Start a new batch', 'bnew', { kind: 'secondary', grow: true }) : b.canSheet ? button('Add ' + (b.addable || 0) + (b.addable === 1 ? ' card' : ' cards') + ' to Sheet', 'bsheet', { icon: 'sheet', disabled: !b.addable }) : '<span class="u3-note" style="flex:1;text-align:center">' + (n ? 'Drag up to see the list' : 'Scan a slab to start') + '</span>') + '</div><div class="u3-brk" aria-hidden="true"></div>';
-  h += '<div class="u3-card" style="padding:2px 12px" data-u3="batchlist">' + (n ? arr(b.rows).map(function (r) { return batchRow(r, hidden); }).join('') : empty('Nothing in this batch yet', 'Scan a slab and it lands here with your offer.', '', { icon: 'box' })) + '</div>';
+  h += '<div class="u3-card" style="padding:2px 12px" data-u3="batchlist">' + (n ? arr(b.rows).map(function (r) { return batchRow(r, hidden); }).join('') : empty('Nothing in this batch yet', 'Scan a slab and it lands here with what it pays.', '', { icon: 'box' })) + '</div>';
   return h;
 }
 
@@ -19611,7 +19611,7 @@ RENDER.pile = function (m) {
   var hidden = !!m.hidden;
   var rawLines = m.raw ? arr(m.raw.slides).filter(function (s) { return s.kind === 'line'; }) : [];
   var h = header('Pile', { back: 'tab:scan', right: '<button type="button" class="u3-disc" data-u3-act="hide" aria-label="' + (hidden ? 'Numbers are hidden' : 'Hide the numbers') + '">' + icon(hidden ? 'eye-off' : 'eye') + '</button>', sub: 'This visit · ' + n + (n === 1 ? ' card' : ' cards') + (m.sentCount ? ' · ' + m.sentCount + ' on the Sheet' : n ? ' · nothing sent yet' : '') });
-  if (!n && !rawLines.length) return h + '<div class="u3-scroll">' + card(empty('Nothing in the pile yet', 'Scan a slab and it lands here with your offer.', '', { icon: 'box', button: { text: 'Scan a slab', act: 'tab:scan' } })) + '</div>';
+  if (!n && !rawLines.length) return h + '<div class="u3-scroll">' + card(empty('Nothing in the pile yet', 'Scan a slab and it lands here with what it pays.', '', { icon: 'box', button: { text: 'Scan a slab', act: 'tab:scan' } })) + '</div>';
   h += '<div class="u3-scroll">';
   if (n) {
     h += '<section class="u3-block" data-u3="pile-total"><div class="u3-eyebrow">' + esc(m.payLabel || 'You pay') + '</div><div class="u3-hero">' + heroNumber(m.payText || '$0.00', { size: 'md' }) +
@@ -19817,7 +19817,7 @@ function openStatusRow(m, groups) {
 RENDER.open = function (m) {
   m = m || {};
   var info = '<button type="button" class="u3-disc" data-u3-act="info" aria-label="What these numbers mean" aria-expanded="' + (m.info ? 'true' : 'false') + '">' + icon('info') + '</button>';
-  var h = header('Open', { sub: 'Lanes with room this week' + (m.age && !m.fresh ? ' · ' + m.age : ''), right: info + SETTINGS_DISC });
+  var h = header('Open', { sub: (m.ownerView ? 'What Triumph pays us, by lane' : 'Lanes with room this week') + (m.age && !m.fresh ? ' · ' + m.age : ''), right: info + SETTINGS_DISC });
   h += strips(m);
   h += '<div class="u3-scroll" data-u3="open">';
   if (m.unavailable) return h + lockOnly('Open ranges') + '</div>';
@@ -19915,7 +19915,7 @@ RENDER.home = function (m) {
     (p ? '<div><b>' + esc(p.count) + '</b> ' + (p.count === 1 ? 'card' : 'cards') + ' in the pile</div>' + (!hidden && p.pctText ? '<div><b>' + esc(p.pctText) + '</b> of market</div>' : '') : '<div>Nothing in the pile yet</div>') +
     linkBtn(p ? 'Open pile' : 'Scan a slab', p ? 'pile' : 'tab:scan', { noIcon: true }) + '</div></div></section>';
   if (m.unavailable) return h + lockOnly('Locks and open ranges') + '</div>';
-  h += '<div class="u3-tiles" data-u3="tiles">' + homeTile('Locks this week', 'lock', m.locks, 'tab:locks') + homeTile('Lanes with room', 'open', m.lanes, 'tab:open') + '</div>';
+  h += '<div class="u3-tiles" data-u3="tiles">' + homeTile(m.ownerHome ? 'On your Sheet' : 'Locks this week', m.ownerHome ? 'sheet' : 'lock', m.locks, m.ownerHome ? 'tab:sheet' : 'tab:locks') + homeTile('Lanes with room', 'open', m.lanes, 'tab:open') + '</div>';
   var o = m.open || { state: 'loading' };
   var oh = '<div class="u3-hd"><h2>' + icon('open', 18) + 'Open now' + (o.label ? ' &middot; ' + esc(o.label) : '') + '</h2>' + linkBtn('All lanes', 'tab:open') + '</div>';
   if (o.state === 'loading') oh += skeleton(3);
@@ -20133,7 +20133,7 @@ RENDER.sheet = function (m) {
   if (arr(m.lists).length > 1) h += '<div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + m.lists.map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') + '</div>';
   var rawRows = m.rawSheet ? arr(m.rawSheet.rows) : [];
   if (!cards.length && !rawRows.length) {
-    h += card(empty('Nothing on this sheet yet', 'Scan a slab or a raw card, then tap Add to Sheet and it shows up here with your offer.', '', { icon: 'sheet', button: { text: 'Scan a card', act: 'tab:scan' } }), { id: 'empty' });
+    h += card(empty('Nothing on this sheet yet', 'Scan a slab or a raw card, then tap Add to Sheet and it shows up here with what it pays.', '', { icon: 'sheet', button: { text: 'Scan a card', act: 'tab:scan' } }), { id: 'empty' });
   }
   if (cards.length) {
     h += sheetBlock(v, hidden, 'This visit' + (v.name ? ' · ' + v.name : ''));
@@ -20234,7 +20234,7 @@ RENDER['card-detail'] = function (m) {
   var hd = m.head;
   if (hd) {
     var text = hd.text || '';
-    h += '<section class="u3-block" data-u3="offer"><div class="u3-eyebrow">' + esc(hd.label || 'Offer') + '</div><div class="u3-hero">' + (moneyParts(text) ? heroNumber(text, { size: 'md' }) : '<div class="u3-peekrow" style="padding:6px 0 4px">' + (/^Not buying/.test(text) ? pill(text, 'neg', 'close') : pill(text, 'warn', 'info')) + '</div>') +
+    h += '<section class="u3-block" data-u3="offer"><div class="u3-eyebrow">' + esc(hd.label || 'Payout') + '</div><div class="u3-hero">' + (moneyParts(text) ? heroNumber(text, { size: 'md' }) : '<div class="u3-peekrow" style="padding:6px 0 4px">' + (/^Not buying/.test(text) ? pill(text, 'neg', 'close') : pill(text, 'warn', 'info')) + '</div>') +
       (!hidden && (hd.pct || hd.market) ? '<div class="u3-pctcol">' + (hd.pct ? '<div class="u3-pct u3-num" data-u3-pct="1" style="font-size:26px">' + esc(hd.pct) + '</div>' : '') + (hd.market ? '<div class="u3-of">of ' + esc(hd.market) + ' market value</div>' : '') + '</div>' : '') + '</div></section>';
   }
   if (!hidden && arr(m.facts).length) h += '<div class="u3-stats u3-facts" data-u3="facts" style="grid-template-columns:repeat(' + Math.min(3, m.facts.length) + ',1fr)">' + m.facts.slice(0, 3).map(function (f) { return '<div><div class="l">' + esc(f.label) + '</div><div class="v">' + esc(f.value || 'None') + '</div><div class="d">' + esc(f.sub || '') + '</div></div>'; }).join('') + '</div>';
@@ -20348,7 +20348,7 @@ RENDER.settings = function (m) {
   // Raw cards (singles) are their own group: Japanese SLABS are bought and price as usual, Japanese RAW cards are not (Josh 12/10)
   var rawRows = '';
   arr(m.rawScope).forEach(function (s) { rawRows += srwToggle('box', !!s.on, 'rawscope:' + s.id, s.name + ' raw', s.locked ? (s.on ? 'On: the raw cards we buy' : 'Not buying') : 'Photo matches look at these'); });
-  if (rawRows) h += setGroup('Raw cards we buy', rawRows + '<p class="u3-note" style="padding:4px 14px 12px">Raw means a card out of a slab. We buy English raw cards. We do not buy Japanese raw cards. Japanese slabs (PSA and CGC) are bought and price as usual.</p>', 'rawscope');
+  if (rawRows) h += setGroup('Raw cards we buy', rawRows + '<p class="u3-note" style="padding:4px 14px 12px">Raw means a card out of a slab. We buy English raw cards. We do not buy Japanese raw cards. Japanese PSA slabs are bought and price as usual.</p>', 'rawscope');
   if (m.ext) h += setGroup('External scanner', extScannerRows(m.ext), 'extscan');
   var pr = srwToggle('eye-off', !!m.hidden, 'hide', 'Hide staff numbers', 'Market value and percent leave the screen');
   if (m.adjust !== null && m.adjust !== undefined) pr += '<div class="u3-srw u3-adj" data-u3="adjust"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Adjust payouts</b><small>Half a point of market per tap</small></span><span class="u3-step"><button type="button" data-u3-act="adj:-0.5" aria-label="Lower every payout by half a point">' + icon('minus', 18) + '</button><b class="u3-num" data-u3="adjv">' + esc(m.adjustText || 'No change') + '</b><button type="button" data-u3-act="adj:0.5" aria-label="Raise every payout by half a point">' + icon('plus', 18) + '</button></span></div>';
@@ -40569,6 +40569,7 @@ var CompsPane = (function () {
       if (m.unavailable) return m;
       m.loading = lk.mode === 'check' || (lk.allocBusy && !lk.alloc);
       m.hasAlloc = !!lk.alloc; m.err = lk.allocErr || '';
+      m.ownerView = !!(lk.alloc && lk.alloc.ownerView === true); // the owner's read-only view: the percent is what Triumph pays us, before any cut
       if (lk.alloc && lk.alloc.ownLookupsCounted) m.notes.push(LockMode.ALLOC_NOTES.counted);
       // the owner reads the same lanes read-only, at Triumph's own percent: sourcers see their cut less (the function says how many points)
       // the owner set an overstock (backfill) rate of their own for a category: say so, and warn when it is above Triumph's number (locks still record the lower one)
@@ -40629,6 +40630,13 @@ var CompsPane = (function () {
       if (!d) m.locks = lk.dataBusy || lk.mode === 'check' ? { state: 'loading' } : { state: lk.dataErr ? 'error' : 'loading' };
       else if (cap) m.locks = { state: 'ok', big: String(Math.max(0, Math.round(Number(ux2.cap.outstanding)))), of: ' of ' + Math.round(Number(ux2.cap.limit)), pct: cap.pct, tone: cap.status === 'FULL' ? 'full' : cap.status === 'TIGHT' ? 'warn' : '' };
       else m.locks = { state: 'ok', big: String(scoped.length), of: '', note: scoped.length === 1 ? 'card locked this week' : 'cards locked this week' };
+      // The owner reads Triumph read-only and never locks in the app: a permanent "0 locked" tile is no use to him. His second tile is what is on his current Sheet.
+      try {
+        if (lk.alloc && lk.alloc.ownerView === true) {
+          var shm = ux3SheetModel(), nOn = shm && shm.visit && shm.visit.cards ? shm.visit.cards.length : 0;
+          m.ownerHome = true; m.locks = { state: 'ok', big: String(nOn), of: '', note: nOn === 1 ? 'card on your current sheet' : 'cards on your current sheet' };
+        }
+      } catch (e) { /* the locks tile stands */ }
       var recentRows = scoped.slice(0, 2).map(function (l) { var r = ux3LockRow(l, Date.now()); return { name: (r.name + (r.number ? ' ' + r.number : '')) + ' locked', sub: [r.set, r.grader && r.grade ? String(r.grader).toUpperCase() + ' ' + r.grade : '', r.when].filter(Boolean).join(' · '), you: r.you }; });
       m.recent = !d ? { state: lk.dataErr && !lk.dataBusy ? 'error' : 'loading', rows: [] } : { state: 'ok', rows: recentRows };
       if (!lk.alloc) {
