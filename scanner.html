@@ -6646,6 +6646,8 @@ const SPORT_WORDS = [
   [/dragon\s*ball/i, 'dragon_ball'],
   [/rift\s*bound/i, 'riftbound'],
   [/lorcana/i, 'lorcana'],
+  // Magic: The Gathering (2026-12-12): ONLY the full game name or MTG in a text. A bare "magic" never counts (Magic Johnson); a bare "magic" CATEGORY is handled in sportFromCategory.
+  [/\bmtg\b|magic[:\s]+the\s+gathering/i, 'magic'],
   [/pok[eé]mon/i, 'pokemon'],
   // PSA's terse titles often drop the word ("2019 TGPI/CLFA/IGLYBF.GX #094 TAG TEAM GX ALL STARS"). These card-type words
   // exist only in the Pokemon game, so reading them is not a guess; names (Pikachu, Umbreon) are never read.
@@ -6683,6 +6685,7 @@ function sportFromText(text) {
 function sportFromCategory(value) {
   const s = value == null ? '' : String(value).trim();
   if (!s) return null;
+  if (/^magic$/i.test(s)) return 'magic'; // a bare "magic" as Triumph's CATEGORY (never read off a title: Magic Johnson)
   return sportFromText(s) || 'other';
 }
 
@@ -6700,6 +6703,7 @@ function mapSport(raw, cardTitle) {
   // A category word we do not know is 'other', but a title that names Riftbound is a Riftbound slab whatever Triumph filed it under.
   if (fromCategory === 'other' && /rift\s*bound/i.test(String(cardTitle || ''))) return 'riftbound';
   if (fromCategory === 'other' && /lorcana/i.test(String(cardTitle || ''))) return 'lorcana';
+  if (fromCategory === 'other' && /\bmtg\b|magic[:\s]+the\s+gathering/i.test(String(cardTitle || ''))) return 'magic';
   return fromCategory || sportFromTitle(cardTitle);
 }
 
@@ -6816,7 +6820,7 @@ const isBasis = b => typeof b === 'string' && Object.prototype.hasOwnProperty.ca
 // ── the v2 vocabulary (mirrors rates-portal/validate.ts; keep the two in step) ─
 /** Every sport/game a row can ask for. '*' is "any sport". */
 const SPORT_KEYS = Object.freeze([
-  'pokemon', 'one_piece', 'dragon_ball', 'riftbound', 'lorcana',
+  'pokemon', 'one_piece', 'dragon_ball', 'riftbound', 'lorcana', 'magic',
   'nba', 'nfl', 'mlb', 'nhl', 'soccer', 'racing', 'fighting', 'golf',
   'sports', 'other', '*',
 ]);
@@ -6824,7 +6828,7 @@ const SPORT_KEYS = Object.freeze([
 const SPORT_LEAGUES = Object.freeze(['nba', 'nfl', 'mlb', 'nhl', 'soccer', 'racing', 'fighting', 'golf', 'sports']);
 /** Plain names, no emoji: the staff sheet's column and the /rates lines read these. */
 const SPORT_SHORT = Object.freeze({
-  pokemon: 'Pokemon', one_piece: 'One Piece', dragon_ball: 'Dragon Ball', riftbound: 'Riftbound', lorcana: 'Lorcana',
+  pokemon: 'Pokemon', one_piece: 'One Piece', dragon_ball: 'Dragon Ball', riftbound: 'Riftbound', lorcana: 'Lorcana', magic: 'Magic',
   nba: 'NBA', nfl: 'NFL', mlb: 'MLB', nhl: 'NHL', soccer: 'Soccer',
   racing: 'Racing', fighting: 'Fighting', golf: 'Golf',
   sports: 'Sports', other: 'Other', '*': 'Any sport',
