@@ -19375,7 +19375,8 @@ function needsBlock(n, conf) {
   var tone = n.state === 'lockable' || n.state === 'locked' || n.state === 'queued' ? 'pos' : 'neg';
   var h = '<div class="u3-needs" data-u3="needs" data-state="' + esc(n.state) + '">';
   if (v === null && n.confText) h += '<div class="u3-note">' + esc(n.confText) + '</div>';
-  if (line) h += '<div class="u3-note u3-needline">' + esc(line) + '</div>';
+  // the requirement line only when it is WHY the card cannot lock (12/13: on a lockable or locked card it was noise next to the status)
+  if (line && (n.confOk === false || n.gradeOk === false)) h += '<div class="u3-note u3-needline">' + esc(line) + '</div>';
   h += '<div class="u3-needstate">' + pill(n.stateText, tone, tone === 'pos' ? 'check' : 'alert') + '</div>';
   if (n.reason) h += '<div class="u3-reason">' + esc(n.reason) + '</div>';
   return h + '</div>';
@@ -19421,6 +19422,16 @@ function typingRow(m) {
     (t.pick ? '<div class="u3-acts"><span class="u3-note" style="flex:1">' + esc(t.pick.text || 'Which company graded it?') + '</span><button type="button" class="u3-btn" data-kind="secondary" data-sm="1" data-u3-act="grader" data-grader="psa">PSA</button><button type="button" class="u3-btn" data-kind="secondary" data-sm="1" data-u3-act="grader" data-grader="cgc">CGC</button></div>' : '');
 }
 
+/** Change price on one card (12/13): a quiet button, or the open form (dollars, or a percent of market like 80%), with a way back to the rate price. */
+function priceEditBlock(e, hidden) {
+  if (!e || hidden) return '';
+  if (!e.open) return ''; // closed: the button sits in the actions row (cardPeek)
+  return '<div class="u3-card" data-u3="pedit" style="padding:10px 12px"><form class="u3-form" data-u3-sform="pedit" data-key="' + esc(e.key) + '"><input class="u3-in" name="pay" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="45 or 80%" aria-label="New payout: dollars, like 45, or a percent of market, like 80%"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Save</button></form>' +
+    '<p class="u3-note" style="margin-top:6px">Type dollars (45) or a percent of market (80%)' + (e.marketText ? '. Market ' + esc(e.marketText) : '') + '.</p>' +
+    (e.err ? '<p class="u3-reason" role="alert" style="color:var(--u3-c-neg)">' + esc(e.err) + '</p>' : '') +
+    '<div class="u3-acts">' + (e.has ? button('Back to the rate price', 'pedit:reset', { kind: 'secondary', sm: true }) : '') + button('Cancel', 'pedit:cancel', { kind: 'ghost', sm: true }) + '</div></div>';
+}
+
 /** The sheet's peek block for a card: verdict, hero, name, lock, pile strip, actions. Marked so the page can measure the peek height. */
 function cardPeek(m) {
   var c = m.card, hidden = !!m.hidden;
@@ -19434,8 +19445,10 @@ function cardPeek(m) {
   if (c.triumphLine && !hidden) h += '<div class="u3-note" data-u3="triumphline">' + esc(c.triumphLine) + '</div>';
   h += '<div class="u3-id">' + thumbHtml(c.imageUrl, '', c.name) + '<div class="t"><b>' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</b><small>' + esc(c.set || '') + (c.set && m.stop === 'peek' ? ' &middot; ' : '') + (m.stop === 'peek' ? 'Drag up for sales' : '') + '</small></div><button type="button" data-u3-act="sheet" aria-label="' + (m.stop === 'full' ? 'Show less' : 'Show more') + '">' + icon('chevron-up', 22) + '</button></div>';
   if (c.lock) h += lockBlock(c.lock);
+  h += priceEditBlock(c.edit, hidden);
   h += typingRow(m) + pileStrip(m);
-  h += '<div class="u3-acts" data-u3-peekend="1">' + (v.tone === 'pos' && m.canSheet ? button('Add to Sheet', 'sheet1', { icon: 'plus', ok: !!m.added }) : button('Scan next', 'next', { icon: 'scan', kind: v.tone === 'pos' ? 'primary' : 'secondary', grow: true })) + '</div><div class="u3-brk" aria-hidden="true"></div>';
+  var pe = c.edit && !hidden && !c.edit.open ? button(c.edit.has ? 'Price (edited)' : 'Change price', 'pedit', { kind: 'secondary', sm: true }) : ''; // in the same row: no extra height on a small phone
+  h += '<div class="u3-acts" data-u3-peekend="1">' + (v.tone === 'pos' && m.canSheet ? button('Add to Sheet', 'sheet1', { icon: 'plus', ok: !!m.added }) : button('Scan next', 'next', { icon: 'scan', kind: v.tone === 'pos' ? 'primary' : 'secondary', grow: true })) + pe + '</div><div class="u3-brk" aria-hidden="true"></div>';
   return h;
 }
 
@@ -20140,7 +20153,8 @@ RENDER.sheet = function (m) {
   var v = visit;
   var cards = arr(v.cards);
   if (m.prov) h += provisionCard(m.prov); // a sourcer's easy Google Sheet (an owner has the Apps Script card instead)
-  if (arr(m.lists).length > 1) h += '<div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + m.lists.map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') + '</div>';
+  // the sheets on this phone and a New sheet button (12/13: there was no way to start one); shown from the first sheet on, so New sheet is always there
+  if (m.lists) h += '<div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + arr(m.lists).map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') + '<button type="button" class="u3-fchip" data-u3-act="newsheet" aria-label="Start a new sheet">+ New sheet</button></div>';
   var rawRows = m.rawSheet ? arr(m.rawSheet.rows) : [];
   if (!cards.length && !rawRows.length) {
     h += card(empty('Nothing on this sheet yet', 'Scan a slab or a raw card, then tap Add to Sheet and it shows up here with what it pays.', '', { icon: 'sheet', button: { text: 'Scan a card', act: 'tab:scan' } }), { id: 'empty' });
@@ -31964,6 +31978,8 @@ window.SheetSync = {
       if (!v3Ready()) return Promise.resolve({ ok: false, words: 'The Sheet is not on for this login.' });
       var none = Promise.resolve({ ok: false, words: 'Sync is not available on this page.' });
       if (act === 'select') { var okSel = book.select(a); render(); v3Ping(); return Promise.resolve({ ok: !!okSel }); }
+      // a new, empty sheet (Josh, 12/13: there was no way to start one from the new look); it becomes the open one, the old ones stay in the picker
+      if (act === 'newsheet') { var ns = book.create(a ? String(a) : window.SheetBook.defaultName(now())); render(); changed(); v3Ping(); return Promise.resolve({ ok: true, words: 'New sheet started: ' + ns.name + '. Cards you add go here.' }); }
       if (act === 'export') return v3Export(a);
       if (act === 'setcost') {
         var cents = window.SheetBook.parseDollars(b);
@@ -40290,7 +40306,7 @@ var CompsPane = (function () {
     // the page already holds (the card on screen, its offer and breakdown, the pile, the batch, the raw tray, the lock lookup) and routes every tap to the SAME page function
     // v2 and the old screens use (takeCard, removePileRow, lkAct, SheetPane.addBatch, SinglesPane.v3 ...). Nothing here prices anything. With the gate off the only thing
     // that runs is ux3Want(): no element is made, no class is set, no function is wrapped. UX v2 yields while v3 is on (ux2Want), its model functions stay in use.
-    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', cat: null, exp: {}, nq: {}, potNames: {}, freshState: '', info: false, parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, drag: null, dragged: 0, snaps: null, kb: false, maxH: 0, rs: 0, enter: false, styleEls: [], countRaf: 0, sview: 'visit', q: '', setF: null, yearF: null, slimit: 40, detail: null, searchBack: 'sheet', syncNote: null, syncWorking: false, armedStop: false, armedOut: false, exportNote: '', editNote: null, noticeTimer: 0, searchHooked: false, stopTimer: 0, outTimer: 0, onb: null, onbKeyed: false };
+    var ux3 = { root: null, on: false, tab: 'scan', stop: 'peek', cat: null, exp: {}, nq: {}, potNames: {}, freshState: '', info: false, parts: {}, cache: {}, html: {}, seenKey: null, wasChk: false, lastCents: null, toast: '', toastTimer: null, added: null, drag: null, dragged: 0, snaps: null, kb: false, maxH: 0, rs: 0, enter: false, styleEls: [], countRaf: 0, sview: 'visit', q: '', setF: null, yearF: null, slimit: 40, detail: null, searchBack: 'sheet', syncNote: null, syncWorking: false, armedStop: false, armedOut: false, exportNote: '', editNote: null, noticeTimer: 0, searchHooked: false, stopTimer: 0, outTimer: 0, onb: null, onbKeyed: false, peditKey: null, peditErr: '' };
     function ux3Hall() { try { return localStorage.getItem(Ux3.HALL_KEY) === '1'; } catch (e) { return false; } }
     function ux3Want() {
       if (!session) return false;
@@ -40508,6 +40524,21 @@ var CompsPane = (function () {
       return 'of ' + (cents != null && cents > 0 ? money(cents).replace(/\.00$/, '') + ' ' : '') + words;
     }
     /** v3's numbers on the card model ux2ScanModel built: the grade, the whole-number confidence, the verdict, the stats strip, the recent sales and trend, the lane, the lock. */
+    /** ONE lock status on the card (12/13, Josh: sourcers could not tell lockable, locked and taken apart; the green "Lockable" only looked at grade
+        and confidence, so it sat next to "already locked" or "range full"). It now also reads Triumph's answer and the range: You locked this, In your
+        3 AM list, Already locked on our team, Not lockable: range full, Lockable (or Can be queued for 3 AM while the window is shut), Not lockable + why. */
+    function ux3LockState(nd, li) {
+      var ph = null;
+      try { ph = LockMode.cardPhase(li, lk.ctx); } catch (e) { ph = null; }
+      if (li.mine === 'locked') { nd.state = 'locked'; nd.stateText = 'You locked this card'; nd.reason = ''; return; }
+      if (li.mine === 'queued') { nd.state = 'queued'; nd.stateText = 'In your 3 AM list'; nd.reason = ''; return; }
+      if (li.reasonCode === 'already_locked') { nd.state = 'not'; nd.stateText = 'Already locked on our team'; nd.reason = 'This card is already locked on our account. If you locked it, it is on your Locks tab. If it is not there, message us before you send it.'; return; }
+      if (nd.state !== 'lockable' || !ph) return;
+      if (ph.kind === 'full') { nd.state = 'not'; nd.stateText = 'Not lockable: range full'; nd.reason = ph.status || ''; return; }
+      if (ph.kind === 'paused') { nd.state = 'not'; nd.stateText = 'Locking is paused'; nd.reason = ''; return; }
+      if (ph.kind === 'queueable') { nd.stateText = 'Can be queued for 3 AM'; return; }
+      if (ph.kind === 'blocked' || ph.kind === 'error') { nd.state = 'not'; nd.stateText = 'Not lockable'; nd.reason = ph.status || ''; }
+    }
     function ux3CardExtra(m) {
       var c = m.card;
       if (!c) return;
@@ -40560,9 +40591,19 @@ var CompsPane = (function () {
         try {
           var nd = LockMode.lockNeeds(li, lk.alloc && lk.alloc.bands);
           if (nd) { if (confNumberOk(c.conf) === false && nd.have !== null) c.conf = nd.have; c.needs = nd; }
+          if (nd) ux3LockState(nd, li);
         } catch (e) { /* the card just has no requirement line */ }
       }
       c.lane = ux3Lane(li);
+      // Change price (Josh, 12/13: "no way to change the price / payout percentage per card"): the pile's own per-card override (PileRates.setOverride,
+      // the old screen's editor), typed as dollars or a percent of market. Pricing screens only (never a lock-only sourcer), never in hide mode.
+      try {
+        var pe = !lkOn() && currentKey ? pileEntry(currentKey) : null;
+        if (pe && !sellerMode) {
+          var ovr = pileAdjust.overrides[currentKey] || null, mkt = compedOf(pe);
+          c.edit = { key: currentKey, open: ux3.peditKey === currentKey, has: !!ovr, marketText: mkt != null ? money(mkt) : '', err: ux3.peditKey === currentKey ? (ux3.peditErr || '') : '' };
+        }
+      } catch (e) { /* no editor on this card */ }
       var bd = c.breakdown && Array.isArray(c.breakdown.rows) ? c.breakdown : null;
       c.breakdown = bd ? { rows: bd.rows.map(function (r) { return { label: r.k || '', value: r.v || '', note: r.sub || '' }; }).filter(function (r) { return r.label && r.value; }), notes: Array.isArray(bd.notes) ? bd.notes : [] } : null;
     }
@@ -41354,6 +41395,7 @@ var CompsPane = (function () {
     }
     function ux3ClickG3(act, a) {
       if (act.indexOf('sview:') === 0) { ux3.sview = act.slice(6) === 'coll' ? 'coll' : 'visit'; ux3.exportNote = ''; ux3Render(); return true; }
+      if (act === 'newsheet') { var ns = null; try { ns = SheetPane.v3('newsheet'); } catch (e) { ns = null; } Promise.resolve(ns).then(function (r) { ux3.editNote = r && r.words ? { text: r.words, bad: !r.ok } : null; ux3Render(); }); return true; }
       if (act.indexOf('list:') === 0) { try { SheetPane.v3('select', act.slice(5)); } catch (e) { /* stays on this sheet */ } ux3Render(); return true; }
       if (act === 'detail') { ux3.detail = { src: 'sheet', key: a.getAttribute('data-key'), back: 'sheet', range: '6M' }; ux3.editNote = null; ux3SetTab('card-detail'); return true; }
       if (act === 'sdetail') { ux3.detail = { src: 'search', id: a.getAttribute('data-id'), back: 'search', range: '6M' }; ux3.addNote = null; ux3SetTab('card-detail'); return true; }
@@ -41499,6 +41541,10 @@ var CompsPane = (function () {
       if (act === 'refresh-alloc') { lkAct('alloc-refresh'); ux3Render(); return; }
       if (act === 'refresh-locks') { lkAct('locks-refresh'); ux3Render(); return; }
       if (act === 'sheet1') { ux3AddToSheet(currentKey, true); return; }
+      // Change price on the card on screen (ux3PriceSave saves; the form is the card's own)
+      if (act === 'pedit') { ux3.peditKey = currentKey; ux3.peditErr = ''; ux3Render(); return; }
+      if (act === 'pedit:cancel') { ux3.peditKey = null; ux3.peditErr = ''; ux3Render(); return; }
+      if (act === 'pedit:reset') { if (currentKey) { pileAdjust = PileRates.setOverride(pileAdjust, currentKey, null); pileChanged(); } ux3.peditKey = null; ux3.peditErr = ''; ux3Render(); return; }
       if (act === 'psheet') { ux3AddToSheet(null, false); return; }
     }
     /** The plain pocket calculator (Calc): one panel on top of whatever screen is up, the sum kept while it is closed and across tabs. Keys come from its buttons or a keyboard. */
@@ -41570,6 +41616,7 @@ var CompsPane = (function () {
       }
       if (kind === 'gmail' || kind === 'gmailchange') { ux3ProvSubmit(kind, f('gmail')); return; }
       if (kind === 'link') { ux3SyncRun('link', f('synclink'), null, 'Linking...'); return; }
+      if (kind === 'pedit') { ux3PriceSave(form.getAttribute('data-key'), f('pay')); return; }
       if (kind === 'cost') {
         var ck = form.getAttribute('data-key'), cp = null;
         try { cp = SheetPane.v3('setcost', ck, f('cost')); } catch (e) { cp = null; }
@@ -41579,6 +41626,33 @@ var CompsPane = (function () {
           ux3Render();
         });
       }
+    }
+    /** The percent a hand-set price is of what the card's percent is measured on (its basis, else its market): a changed price never keeps the rate's old percent. */
+    function ux3EditedPct(shown, entry) {
+      var base = shown && typeof shown.basisCents === 'number' && shown.basisCents > 0 ? shown.basisCents : compedOf(entry);
+      return base && base > 0 ? Math.round(shown.payoutCents / base * 1000) / 10 : null;
+    }
+    /** Change price on one card: "45" or "$45.50" is the payout in dollars, "80%" is that percent of the card's market value. Blank or 0 is refused. */
+    function ux3PriceSave(key, typed) {
+      var e = key ? pileEntry(key) : null;
+      if (!e) { ux3.peditKey = null; ux3Render(); return; }
+      var s = String(typed || '').trim(), payCents = null;
+      var pm = /^(\d+(?:\.\d+)?)\s*%$/.exec(s);
+      if (pm) {
+        var mkt = compedOf(e), pct = Number(pm[1]);
+        if (mkt == null || !(mkt > 0)) { ux3.peditErr = 'This card has no market value yet, so type dollars, like 45.'; ux3Render(); return; }
+        if (!(pct > 0) || pct > 200) { ux3.peditErr = 'Type a percent above 0, like 80%.'; ux3Render(); return; }
+        payCents = Math.round(mkt * pct / 100);
+      } else {
+        var p = PileRates.parseMoneyInput(s);
+        if (!p.ok || p.cents == null) { ux3.peditErr = 'Type dollars, like 45 or 45.50, or a percent, like 80%.'; ux3Render(); return; }
+        payCents = p.cents;
+      }
+      if (!(payCents > 0)) { ux3.peditErr = 'Type an amount above 0.'; ux3Render(); return; }
+      pileAdjust = PileRates.setOverride(pileAdjust, key, PileRates.makeOverride(e, null, payCents, compedOf(e)));
+      ux3.peditKey = null; ux3.peditErr = '';
+      pileChanged();
+      ux3Render();
     }
     function ux3Submit(ev) {
       var sf = ux3Closest(ev, '[data-u3-sform]');
@@ -42196,7 +42270,7 @@ var CompsPane = (function () {
         gradeChip: Ux2.gradeChip(f.grader, f.gradeText || f.grade, f.cert, li && li.grade), cf: '',
         marketLabel: triumphValue(f) != null ? 'Card Ladder' : (typeof f.avg3Cents === 'number' && f.avg3Cents > 0 ? 'Average of three' : 'Market'),
         status: ux2Status(f, price, shown, fig), fitOpen: ux2.fitOpenCert === String(f.cert),
-        offer: has ? Ux2.offerView({ cents: shown.payoutCents, pct: shown.pct, basis: shown.basis, clCents: triumphValue(f), avg3Cents: f.avg3Cents }) : null,
+        offer: has ? Ux2.offerView({ cents: shown.payoutCents, pct: shown.edited ? ux3EditedPct(shown, entry) : shown.pct, basis: shown.basis, clCents: triumphValue(f), avg3Cents: f.avg3Cents }) : null,
         why: why, whyNote: note, market: ux2MarketText(f), taken: taken,
         avgPending: f.avgStatus === 'pending', wait: !has && (OfferRules.payLook(shown, f.avgStatus) === 'wait' || (ratesLoading() && !!price && !!price.noSheet)),
         breakdown: ux2Breakdown(f, price, shown, fig),
