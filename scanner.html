@@ -19002,7 +19002,7 @@ function baseCss() {
     '.u3-tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;font-weight:700;color:' + C('text3') + ';position:relative;min-height:44px}.u3-tab .u3-ic{width:24px;height:24px}.u3-tab[aria-current=page]{color:' + C('ice') + '}',
     '.u3-tab[data-scan] .ring{width:56px;height:56px;border-radius:50%;background:' + PRIMARY + ';display:grid;place-items:center;margin-top:-22px;box-shadow:0 10px 20px -8px rgba(0,0,0,.8),0 0 0 6px ' + C('surface') + ';transition:transform var(--u3-m-fast) ease-out}.u3-tab[data-scan] .ring .u3-ic{width:26px;height:26px;color:' + C('ice-ink') + ';stroke-width:2.5}.u3-tab[data-scan]{color:' + C('text2') + '}.u3-tab[data-scan]:active .ring{transform:scale(.94)}.u3-tab[data-scan]:active{opacity:1}',
     '.u3-badge{position:absolute;top:-2px;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:8px;background:' + C('pos') + ';color:' + C('ice-ink') + ';font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}',
-    '.u3-toast{position:absolute;left:16px;right:16px;bottom:calc(var(--u3-tabh) + 12px);z-index:8;background:' + C('surface3') + ';border:1px solid ' + C('line2') + ';border-radius:var(--u3-r-md);padding:10px 14px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:10px}.u3-toast button{margin-left:auto;color:' + C('ice') + ';font-weight:700;min-height:36px;padding:0 6px}',
+    '.u3-toast{position:absolute;left:16px;right:16px;bottom:calc(var(--u3-tabh) + 12px);z-index:8;background:' + C('surface3') + ';border:1px solid ' + C('line2') + ';border-radius:var(--u3-r-md);padding:10px 14px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:10px}.u3-toast button{margin-left:auto;color:' + C('ice') + ';font-weight:700;min-height:44px;min-width:56px;padding:0 12px;margin-top:-6px;margin-bottom:-6px;margin-right:-8px}',
     '.u3-root:not([data-tab="scan"]) .u3-cam,.u3-root:not([data-tab="scan"]) .u3-sheet{display:none}.u3-root[data-tab="scan"] .u3-main{display:none}.u3-root [hidden]{display:none!important}',
     '.u3-togrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:56px}.u3-togrow span{flex:1}.u3-togrow b{display:block;font-size:14.5px;font-weight:600}.u3-togrow small{display:block;font-size:12.5px;color:' + C('text2') + ';margin-top:1px}',
     '.u3-tog{width:46px;height:28px;border-radius:14px;background:' + C('surface3') + ';border:1px solid ' + C('line2') + ';position:relative;flex:none;display:block}.u3-tog u{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:' + C('text2') + ';transition:transform 160ms ease-out}',
@@ -19057,8 +19057,11 @@ function baseCss() {
     '.u3-fl{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:' + C('text2') + '}.u3-fl .u3-in{flex:none;width:100%;border-radius:var(--u3-r-md)}.u3-fields{display:flex;flex-direction:column;gap:10px}.u3-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.u3-grid2 .u3-btn{width:100%}',
     '.u3-sync{display:flex;flex-direction:column;gap:10px}.u3-sync .u3-note[data-bad],.u3-note[data-bad]{color:' + C('neg') + '}.u3-sync .u3-acts .u3-btn{min-width:0;padding:0 10px}.u3-syncline{min-height:44px;width:100%;text-align:left}.u3-syncline[data-sync=bad]{border-color:' + C('neg-line') + '}',
     '.u3-fchip{flex:none;min-height:44px;padding:0 14px;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:1px solid ' + C('line') + ';color:' + C('text2') + ';font-size:13px;font-weight:700;white-space:nowrap}.u3-fchip[aria-pressed=true]{background:' + C('text') + ';border-color:' + C('text') + ';color:' + C('bg') + '}',
-    '.u3-lists{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.u3-lists::-webkit-scrollbar,.u3-fs::-webkit-scrollbar{display:none}.u3-fr{display:flex;align-items:center;gap:8px}.u3-fr .lab{flex:none;width:32px;font-size:12px;font-weight:700;color:' + C('text2') + '}.u3-fs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;min-width:0}',
-    '.u3-sbar{gap:8px}.u3-gnote{display:flex;gap:6px;align-items:flex-start}.u3-gnote .u3-ic{width:14px;height:14px;margin-top:2px;flex:none}.u3-regions{display:flex;flex-direction:column;gap:8px}',
+    // The sheet chips fade out over their last --u3-fade px (there is more to scroll to). The row ends in that much clear space (the 6px gap plus the ::after), so a chip scrolled to the very end, the open one
+    // when it is the last, sits in front of the fade, never inside it (12/13 review: "Locked week of 12/11 · 0" and "Old · 1" looked cut off).
+    // A row whose chips all fit has nothing to scroll to: the page marks it data-fit (no fade, no end space, so no scroll). Without that, the end space alone would scroll a row that fits and clip the first chip.
+    '.u3-listsrow{display:flex;gap:6px;align-items:center}.u3-listsrow .u3-lists{flex:1 1 auto;min-width:0}.u3-listsrow .u3-newchip{flex:none}.u3-lists{--u3-fade:22px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;position:relative;-webkit-mask-image:linear-gradient(90deg,black calc(100% - var(--u3-fade)),transparent);mask-image:linear-gradient(90deg,black calc(100% - var(--u3-fade)),transparent)}.u3-lists::after{content:"";flex:none;width:calc(var(--u3-fade) - 6px)}.u3-lists[data-fit]{-webkit-mask-image:none;mask-image:none}.u3-lists[data-fit]::after{display:none}.u3-lists::-webkit-scrollbar,.u3-fs::-webkit-scrollbar{display:none}.u3-fr{display:flex;align-items:center;gap:8px}.u3-fr .lab{flex:none;width:32px;font-size:12px;font-weight:700;color:' + C('text2') + '}.u3-fs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;min-width:0}',
+    '.u3-ask{display:flex;flex-direction:column;gap:8px;border-color:' + C('neg-line') + '}.u3-ask h2{font-size:16px;line-height:1.25}.u3-ask .u3-note{margin:0}.u3-movenote{display:flex;align-items:center;gap:10px}.u3-movenote .u3-note{flex:1;margin:0;display:flex;gap:6px;align-items:flex-start}.u3-movenote .u3-note .u3-ic{width:16px;height:16px;margin-top:2px;flex:none}.u3-allclear{justify-content:center;margin-top:2px}.u3-sbar{gap:8px}.u3-gnote{display:flex;gap:6px;align-items:flex-start}.u3-gnote .u3-ic{width:14px;height:14px;margin-top:2px;flex:none}.u3-regions{display:flex;flex-direction:column;gap:8px}',
     '.u3-rthumb{background:' + C('surface3') + '}.u3-idc{display:flex;gap:12px;align-items:center}.u3-idc .u3-thumb{width:56px;height:78px;flex:none}.u3-idc .t{flex:1;min-width:0}.u3-idc .t b{display:block;font:700 17px/1.2 var(--u3-display);letter-spacing:-.02em}.u3-idc .t small{display:block;font-size:12.5px;color:' + C('text2') + ';margin-top:2px}.u3-idc .u3-meta{margin-top:6px}',
     '.u3-ranges{display:flex;gap:4px;margin:6px 0 8px;background:' + C('surface2') + ';border-radius:var(--u3-r-pill);padding:3px;border:var(--u3-bw) solid ' + C('line') + '}.u3-ranges button{flex:1;min-height:44px;border-radius:var(--u3-r-pill);font-size:12.5px;font-weight:700;color:' + C('text2') + '}.u3-ranges button[aria-pressed=true]{background:' + C('surface3') + ';color:' + C('text') + '}',
     '.u3-ver{grid-template-columns:minmax(0,1fr) auto auto}.u3-facts .v{font-size:18px}',
@@ -19996,7 +19999,9 @@ function strips(m) {
 // ── Sheet ──────────────────────────────────────────────────────────────────
 //   m = { unavailable, hidden, offline, notices, view: 'visit' | 'coll', visit: { id, name, cards, totals }, coll: { cards, totals }, lists: [{ id, name, count, open }],
 //         sync: { setUp, linked, sheetUrl, words, tone ('off'|'wait'|'busy'|'good'|'bad'), busy, pending, error, lastWords } | null (not the owner),
-//         syncNote: { text, bad } | null, syncWorking, armedStop, exportNote, canExport, costed, titles: { cert: name } }
+//         syncNote: { text, bad } | null, syncWorking, armedStop, exportNote, canExport, costed, titles: { cert: name },
+//         ask: { kind: 'clear' | 'delete' | 'all', name, count, sheets } | null (the confirm card for Clear sheet / Delete sheet / Clear every sheet: the page asks, the buttons are ask-yes and ask-no),
+//         moveNote: { text } | null (locked cards that moved off a sheet of the person's onto a Locked sheet; OK is movenote-ok) }
 //   card = { key, cert, grader, listId, listName, costCents, mvCents, at, last, lot, tx: [{ at, kind, cents }] }; totals = { count, costed, costCents, marketCents, bothCostCents, bothMarketCents, pct }
 
 function sheetBlock(v, hidden, label) {
@@ -20035,7 +20040,9 @@ function rawSheetBlock(raw, hidden) {
   var pct = isNum(raw.payCents) && isNum(raw.marketCents) ? pctOf(raw.payCents, raw.marketCents) : '';
   var h = '<section class="u3-block" data-u3="raw-total"><div class="u3-eyebrow">Raw cards</div><div class="u3-hero">' + heroNumber(isNum(raw.payCents) ? usd(raw.payCents) || '$0' : '$0', { size: 'md', label: 'Raw offers total ' + (isNum(raw.payCents) ? usd(raw.payCents) || '$0' : 'pending') }) +
     (!hidden && (pct || raw.marketCents) ? '<div class="u3-pctcol">' + (pct ? '<div class="u3-pct u3-num" data-u3-pct="1" style="font-size:26px">' + esc(pct) + '</div>' : '') + (raw.marketCents ? '<div class="u3-of">of ' + esc(usd(raw.marketCents)) + ' market value</div>' : '') + '</div>' : '') + '</div>' +
-    '<div class="u3-sline"><span><b>' + (raw.cards || 0) + '</b> ' + (raw.cards === 1 ? 'card' : 'cards') + '</span>' + (raw.picks ? '<span><b>' + raw.picks + '</b> to pick a version</span>' : '') + '</div></section>';
+    '<div class="u3-sline"><span><b>' + (raw.cards || 0) + '</b> ' + (raw.cards === 1 ? 'card' : 'cards') + '</span>' + (raw.picks ? '<span><b>' + raw.picks + '</b> to pick a version</span>' : '') + '</div>' +
+    // the raw list is one list for the whole phone, not a sheet's: it shows under every sheet, so say so (and that Clear sheet leaves it)
+    '<p class="u3-note" data-u3="rawwhere" style="margin:8px 0 0">One list for every sheet. Clear sheet leaves it; the X takes one card off.</p></section>';
   h += '<section class="u3-card" style="padding:2px 12px" data-u3="raw-list">' + arr(raw.rows).map(function (r) { return rawSheetRow(r, hidden); }).join('') + '</section>';
   return h;
 }
@@ -20139,28 +20146,73 @@ function provisionCard(p) {
   return '<section class="u3-card u3-prov" data-u3="prov" data-prov="' + esc(p.phase || 'ask') + '">' + h + '</section>';
 }
 
+/** "1 card", "2 cards". */
+function nCards(n) { return n + (n === 1 ? ' card' : ' cards'); }
+/** Is a Google Sheet kept for this login (the owner's linked sheet, or a sourcer's easy sheet)? Clearing never deletes a row there: they show as Removed. */
+function googleKept(m) {
+  var sy = m.sync, pv = m.prov;
+  return !!((sy && sy.setUp && sy.linked) || (pv && (pv.phase === 'ready' || pv.phase === 'change')));
+}
+/** The confirm card for Clear sheet, Delete sheet and Clear every sheet (m.ask = { kind: 'clear' | 'delete' | 'all', name, count, sheets }): says how many cards, what happens to the
+    Google Sheet, that Undo is on for 10 seconds, and asks once. The button names the cards, so the second tap is never a surprise. The no button says what stays: "Keep them" (the cards), or "Keep it"
+    for Delete sheet (the sheet, which may have no cards to keep). A count of one is said in the singular ("1 card comes off", "It comes off"). */
+function sheetAsk(m, rawCount) {
+  var a = m.ask, n = a.count || 0, nm = a.name || 'this sheet';
+  var title, what, yes, no = 'Keep them';
+  if (a.kind === 'delete') {
+    title = 'Delete ' + nm + '?';
+    what = n ? 'The sheet and its ' + nCards(n) + ' go.' : 'The empty sheet goes.';
+    yes = 'Delete sheet';
+    no = 'Keep it'; // the sheet is what is asked about (an empty one has no cards to keep)
+  } else if (a.kind === 'all') {
+    title = 'Clear every sheet?';
+    what = nCards(n) + (n === 1 ? ' comes' : ' come') + ' off ' + (a.sheets === 1 ? '1 sheet' : a.sheets + ' sheets') + '. The sheets stay, empty.'; // (one card "comes", more "come")
+    yes = 'Clear ' + nCards(n);
+  } else {
+    title = 'Clear ' + nCards(n) + ' from ' + nm + '?';
+    what = (n === 1 ? 'It comes' : 'They come') + ' off this sheet in the app. The sheet stays, empty.';
+    yes = 'Clear ' + nCards(n);
+  }
+  var h = '<h2>' + esc(title) + '</h2><p class="u3-note" data-u3="askwhat">' + esc(what) + ' You can undo for 10 seconds.</p>';
+  if (googleKept(m) && n) h += '<p class="u3-note" data-u3="askgoogle">' + icon('cloud', 14) + ' Your Google Sheet keeps every row. They show as Removed there.</p>';
+  if (rawCount && a.kind !== 'delete') h += '<p class="u3-note" data-u3="askraw">Your raw cards stay. They are not on a sheet.</p>';
+  h += '<div class="u3-acts">' + button(yes, 'ask-yes', { kind: 'danger', sm: true, grow: true }) + button(no, 'ask-no', { kind: 'secondary', sm: true, grow: true }) + '</div>';
+  return '<section class="u3-card u3-ask" data-u3="sheetask" data-ask="' + esc(a.kind) + '" role="group" aria-label="Confirm" aria-live="polite">' + h + '</section>';
+}
+/** The tools under the sheet chips: Clear sheet (every card off this sheet) and Delete sheet (the sheet itself). Each opens the confirm card above, never acts on one tap. */
+function sheetTools(m, nCardsHere) {
+  return '<div class="u3-acts" data-u3="sheettools">' + button('Clear sheet', 'clearsheet', { kind: 'secondary', sm: true, grow: true, disabled: !nCardsHere }) + button('Delete sheet', 'delsheet', { kind: 'ghost', sm: true }) + '</div>';
+}
 RENDER.sheet = function (m) {
   m = m || {};
   var hidden = !!m.hidden;
-  var h = header('Sheet', { sub: 'Everything you added from the app', right: '<button type="button" class="u3-disc" data-u3-act="tab:search" aria-label="Search cards by name">' + icon('search') + '</button>' + SETTINGS_DISC });
+  var h = header('Sheet', { sub: 'The cards you added or locked, one sheet at a time', right: '<button type="button" class="u3-disc" data-u3-act="tab:search" aria-label="Search cards by name">' + icon('search') + '</button>' + SETTINGS_DISC });
   h += strips(m);
   h += '<div class="u3-scroll" data-u3="sheet">';
   if (m.unavailable) return h + card(empty('The Sheet is not on for this login', 'Ask the owner to turn the Sheet on for this account.', 'the Sheet switch on the account', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'off' }) + '</div>';
-  var view = m.view === 'coll' ? 'coll' : 'visit';
   var visit = m.visit || { name: '', cards: [], totals: { count: 0 } }, coll = m.coll || { cards: [], totals: { count: 0 } };
-  var nv = arr(visit.cards).length, nc = arr(coll.cards).length;
   var open = m.view === 'coll'; // the sync card is open (the strip below the total opens and closes it)
   var v = visit;
   var cards = arr(v.cards);
-  if (m.prov) h += provisionCard(m.prov); // a sourcer's easy Google Sheet (an owner has the Apps Script card instead)
-  // the sheets on this phone and a New sheet button (12/13: there was no way to start one); shown from the first sheet on, so New sheet is always there
-  if (m.lists) h += '<div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + arr(m.lists).map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') + '<button type="button" class="u3-fchip" data-u3-act="newsheet" aria-label="Start a new sheet">+ New sheet</button></div>';
+  var total = arr(coll.cards).length; // every card on every sheet
   var rawRows = m.rawSheet ? arr(m.rawSheet.rows) : [];
+  if (m.prov) h += provisionCard(m.prov); // a sourcer's easy Google Sheet (an owner has the Apps Script card instead)
+  // locked cards that moved off a sheet the person made (the Locked sheets take every locked cert): said once, until they tap OK
+  if (m.moveNote && m.moveNote.text) h += '<section class="u3-card u3-movenote" data-u3="movenote" role="status"><p class="u3-note">' + icon('info', 16) + '<span>' + esc(m.moveNote.text) + '</span></p>' + button('OK', 'movenote-ok', { kind: 'ghost', sm: true }) + '</section>';
+  // the sheets on this phone: the chips scroll sideways (the open one is kept in view by the page), + New sheet stays put beside them, shown from the first sheet on
+  if (m.lists) {
+    h += '<div class="u3-listsrow"><div class="u3-chips u3-lists" role="group" aria-label="Sheets">' + arr(m.lists).map(function (l) { return '<button type="button" class="u3-fchip" data-u3-act="list:' + esc(l.id) + '" aria-pressed="' + (l.open ? 'true' : 'false') + '">' + esc(l.name) + ' &middot; ' + l.count + '</button>'; }).join('') +
+      '</div><button type="button" class="u3-fchip u3-newchip" data-u3-act="newsheet" aria-label="Start a new sheet">+ New sheet</button></div>';
+    // Clear (every card off this sheet) and Delete (the sheet itself): a confirm card says how many cards and that Undo is there (12/13, Penguin: "people can't clear it")
+    // (the question for Clear every sheet is asked at the bottom, where its button is, so it is never off screen)
+    h += m.ask && m.ask.kind !== 'all' ? sheetAsk(m, rawRows.length) : sheetTools(m, cards.length);
+  }
   if (!cards.length && !rawRows.length) {
-    h += card(empty('Nothing on this sheet yet', 'Scan a slab or a raw card, then tap Add to Sheet and it shows up here with what it pays.', '', { icon: 'sheet', button: { text: 'Scan a card', act: 'tab:scan' } }), { id: 'empty' });
+    var lockedHere = /^Locked/i.test(String(v.name || ''));
+    h += card(empty(lockedHere ? 'No locked cards on this sheet' : 'Nothing on this sheet yet', lockedHere ? 'Cards you lock go on the sheet for their lock week by themselves.' : 'Scan a slab or a raw card, then tap Add to Sheet and it shows up here with what it pays.', '', { icon: 'sheet', button: { text: 'Scan a card', act: 'tab:scan' } }), { id: 'empty' });
   }
   if (cards.length) {
-    h += sheetBlock(v, hidden, 'This visit' + (v.name ? ' · ' + v.name : ''));
+    h += sheetBlock(v, hidden, 'On this sheet' + (v.name ? ' · ' + v.name : '')); // (12/13: it said "This visit", but a sheet stays open for days)
     h += '<section class="u3-card" style="padding:2px 12px" data-u3="sheet-list">' + cards.map(function (c) { return sheetRow(c, hidden, false, m.titles, m.photos); }).join('') + '</section>';
   }
   if (rawRows.length) h += rawSheetBlock(m.rawSheet, hidden);
@@ -20174,6 +20226,9 @@ RENDER.sheet = function (m) {
   }
   h += exportCard(m);
   h += rawExportCard(m);
+  // the harder-to-hit one, last of all: only when another sheet holds cards too (with one sheet it is the same as Clear sheet)
+  if (m.lists && m.ask && m.ask.kind === 'all') h += sheetAsk(m, rawRows.length);
+  else if (m.lists && !m.ask && total > cards.length) h += '<div class="u3-acts u3-allclear" data-u3="allclear">' + button('Clear every sheet (' + nCards(total) + ')', 'clearall', { kind: 'ghost', sm: true }) + '</div>';
   return h + '</div>';
 };
 
@@ -20279,15 +20334,16 @@ RENDER['card-detail'] = function (m) {
   var editorH = '';
   if (m.editor) {
     editorH = card('<h2>' + icon('sheet', 16) + 'Price paid</h2><form class="u3-fields" data-u3-sform="cost" data-key="' + esc(m.editor.key) + '">' + fieldHtml('Price paid ($)', 'cost', { mode: 'decimal', ph: 'Like 1250.50' }) +
-      '<div class="u3-acts"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1" data-grow="1">Save price</button>' + button('Clear', 'cost-clear', { kind: 'secondary', sm: true, data: { key: m.editor.key } }) + '</div></form>' + '<div class="u3-acts" style="margin-top:8px">' + button(m.editor.armRm ? 'Tap again to remove' : 'Remove from this sheet', 'rmrow', { kind: 'ghost', sm: true, grow: true, data: { key: m.editor.key } }) + '</div>' +
+      // "Clear price" (it clears only what was paid: the old plain "Clear" read like Clear sheet); Remove takes the card off at once and offers Undo for 10 seconds, so it needs no second tap
+      '<div class="u3-acts"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1" data-grow="1">Save price</button>' + button('Clear price', 'cost-clear', { kind: 'secondary', sm: true, data: { key: m.editor.key } }) + '</div></form>' + '<div class="u3-acts" style="margin-top:8px">' + button('Remove from this sheet', 'rmrow', { kind: 'secondary', sm: true, grow: true, data: { key: m.editor.key } }) + '</div>' +
       (m.editNote && m.editNote.text ? '<p class="u3-note" role="status" data-u3="editnote"' + (m.editNote.bad ? ' data-bad="1"' : '') + '>' + esc(m.editNote.text) + '</p>' : '') + (m.editor.lot ? '<p class="u3-note">This card is part of a lot. Typing a price re-splits the rest of the lot.</p>' : ''), { id: 'editor' });
   }
+  h += editorH; // the price paid and Remove sit right under the facts, not at the very bottom under the sales (12/13: that was 1 or 2 drags down)
   if (m.kind !== 'raw' || m.salesState) h += salesRangeCard(m);
   h += historyCard(m) + populationCard(m);
   if (arr(m.tx).length) h += card('<h2>' + icon('clock', 16) + 'On the Sheet</h2>' + m.tx.map(function (t) {
     return '<div class="u3-sale" data-u3-tx="' + esc(t.kind) + '"><span class="d">' + esc(dayText(t.at)) + '</span><span class="d" style="color:var(--u3-c-text)">' + esc(t.kind === 'added' ? 'Added to ' + (m.listName || 'a sheet') : t.kind === 'paid' ? 'Price paid' : 'Price cleared') + '</span><span class="p u3-num">' + (t.kind === 'paid' ? esc(usd(t.cents)) : '') + '</span></div>';
   }).join(''), { id: 'tx' });
-  h += editorH;
   h += '<div class="u3-acts" style="margin-top:4px">' + button('Share', 'share', { kind: 'secondary', icon: 'share', grow: true }) + '</div>';
   return h + '</div>';
 };
@@ -29846,9 +29902,15 @@ window.SinglesPrice = {
 //   - "Not exported yet": a sheet with certs that was never exported, or that changed since it last was (a cert added, taken
 //     off, or put back with Undo: the file it made no longer matches the sheet).
 //   - There is always at least one sheet: deleting the last one starts a fresh, empty "Sheet <date>".
+//   - CLEAR and DELETE come with an UNDO (12/13, Penguin: "people can't clear it"): clearRows (every card off one sheet, the sheet stays),
+//     removeSheet (the sheet and its cards) and clearAll (every card off every sheet) each save ONCE and hand back a snapshot; the matching
+//     restoreRows / restoreSheet / restoreAll put it all back in the old order, leaving any cert that went on another sheet meanwhile where it
+//     is. The book keeps no snapshot itself and never saves one: the caller holds it for the few seconds Undo is on offer. A cleared card
+//     stays cleared: nothing here puts a card back by itself (the lockedSeen list is untouched, so a lock already sent to a Locked sheet is
+//     not sent again).
 //
 // Pure, like every scanner/ sibling (embedded whole into the page by rates-portal/build-portal.js as window.SheetBook): the
-// storage and the clock come in. Tested in scanner/sheetPage.test.js.
+// storage and the clock come in. Tested in scanner/sheetBook.test.js (Clear, Delete, Undo) and scanner/sheetPage.test.js.
 'use strict';
 
 var SHEETS_KEY = 'iopSheets';
@@ -30051,6 +30113,23 @@ function createSheetBook(opts) {
     return null;
   }
 
+  /** Undo of a Clear: puts `rows` (a snapshot, oldest first) back at the front of sheet `s`, ahead of anything added since, skipping a cert that
+      is on a sheet now. `wasDirty` is what the sheet's "changed since its last export" flag was before the Clear: with nothing else changed it
+      goes back to that, so Clear then Undo leaves the export state exactly as it was. -> { restored, skipped }. Does not save. */
+  function putBack(s, rows, wasDirty) {
+    var back = [], skipped = 0;
+    (rows || []).forEach(function (row) {
+      if (whereIs(row.key)) { skipped++; return; }
+      back.push(row);
+    });
+    if (back.length) {
+      var untouched = !s.rows.length && !skipped;
+      s.rows = back.concat(s.rows);
+      s.dirty = untouched ? wasDirty === true : true;
+    }
+    return { restored: back.length, skipped: skipped };
+  }
+
   return {
     KEY: SHEETS_KEY,
     save: save,
@@ -30129,6 +30208,88 @@ function createSheetBook(opts) {
       s.dirty = true;
       save();
       return { ok: true };
+    },
+    /** CLEAR: takes every card off one sheet in ONE save (the sheet stays, empty; its certs are free again). -> a snapshot for restoreRows,
+        { kind: 'clear', sheetId, name, rows, dirty, saved } (saved: false when the phone's storage refused it), or null when there is no such
+        sheet or nothing on it. */
+    clearRows: function (sheetId) {
+      var s = byId(sheetId);
+      if (!s || !s.rows.length) return null;
+      var snap = { kind: 'clear', sheetId: s.id, name: s.name, rows: s.rows.slice(), dirty: s.dirty === true, saved: true };
+      s.rows = [];
+      if (s.exportedAt != null) s.dirty = true; // the last file still holds them
+      snap.saved = save();
+      return snap;
+    },
+    /** Undo of clearRows. -> { ok, restored, skipped, gone }: gone when the sheet was deleted since, skipped = certs that went on another sheet meanwhile (they stay there). */
+    restoreRows: function (snap) {
+      var s = snap && snap.kind === 'clear' ? byId(snap.sheetId) : null;
+      if (!s) return { ok: false, gone: true, restored: 0, skipped: 0 };
+      var r = putBack(s, snap.rows, snap.dirty);
+      save();
+      return { ok: true, gone: false, restored: r.restored, skipped: r.skipped };
+    },
+    /** CLEAR ALL: every card off every sheet in ONE save (every sheet stays, empty). -> a snapshot for restoreAll, { kind: 'all', parts, saved }, or null when no sheet holds a card. */
+    clearAll: function () {
+      var parts = [];
+      state.sheets.forEach(function (s) {
+        if (!s.rows.length) return;
+        parts.push({ kind: 'clear', sheetId: s.id, name: s.name, rows: s.rows.slice(), dirty: s.dirty === true });
+        s.rows = [];
+        if (s.exportedAt != null) s.dirty = true;
+      });
+      if (!parts.length) return null;
+      var snap = { kind: 'all', parts: parts, saved: true };
+      snap.saved = save();
+      return snap;
+    },
+    /** Undo of clearAll. -> { ok, restored, skipped, gone } (gone = sheets deleted since; their cards stay off). */
+    restoreAll: function (snap) {
+      if (!snap || snap.kind !== 'all') return { ok: false, restored: 0, skipped: 0, gone: 0 };
+      var out = { ok: true, restored: 0, skipped: 0, gone: 0 };
+      snap.parts.forEach(function (p) {
+        var s = byId(p.sheetId);
+        if (!s) { out.gone++; return; }
+        var r = putBack(s, p.rows, p.dirty);
+        out.restored += r.restored; out.skipped += r.skipped;
+      });
+      save();
+      return out;
+    },
+    /** DELETE with Undo: like remove (the open one goes to the next sheet; the last one is replaced by a fresh empty one), but hands back a
+        snapshot for restoreSheet: { kind: 'delete', sheet, index, wasOpen, fresh (the id of the empty sheet that took the place of the last one, or null), saved }. null when there is no such sheet. */
+    removeSheet: function (id) {
+      var at = -1;
+      state.sheets.forEach(function (s, i) { if (s.id === id) at = i; });
+      if (at < 0) return null;
+      var sheet = state.sheets[at];
+      var snap = { kind: 'delete', sheet: sheet, index: at, wasOpen: state.open === id, fresh: null, saved: true };
+      state.sheets.splice(at, 1);
+      if (snap.wasOpen) state.open = state.sheets.length ? state.sheets[Math.min(at, state.sheets.length - 1)].id : null;
+      var had = state.sheets.length;
+      ensureOne();
+      if (!had && state.sheets.length) snap.fresh = state.sheets[0].id;
+      snap.saved = save();
+      return snap;
+    },
+    /** Undo of removeSheet: the sheet comes back where it was, with its cards (a cert that went on another sheet meanwhile stays there) and its name (a number
+        is added only when another sheet took the name). The empty sheet that replaced the last one goes again. -> { ok, restored, skipped, sheet } or { ok: false, there } when it is already back. */
+    restoreSheet: function (snap) {
+      if (!snap || snap.kind !== 'delete' || !snap.sheet) return { ok: false, restored: 0, skipped: 0 };
+      var s = snap.sheet;
+      if (byId(s.id)) return { ok: false, there: true, restored: 0, skipped: 0 };
+      if (snap.fresh) {
+        var f = byId(snap.fresh);
+        if (f && !f.rows.length) state.sheets.splice(state.sheets.indexOf(f), 1);
+      }
+      var skipped = 0;
+      s.rows = s.rows.filter(function (r) { if (whereIs(r.key)) { skipped++; return false; } return true; });
+      s.name = uniqueName(s.name, s.id);
+      state.sheets.splice(Math.max(0, Math.min(snap.index, state.sheets.length)), 0, s);
+      if (snap.wasOpen || !byId(state.open)) state.open = s.id;
+      if (skipped && s.exportedAt != null) s.dirty = true;
+      save();
+      return { ok: true, restored: s.rows.length, skipped: skipped, sheet: s };
     },
     /** A batch just added (`keys` = the certs' keys on that sheet) cost `totalCents` in all: gives them a lotId and splits the total
         over their market values at one shared percentage. -> { lotId, n (cards that got a cost), marketCents (their market in all), pct } | null */
@@ -30836,11 +30997,14 @@ function createSheetSync(o) {
   }
 
   // ── what the person does ────────────────────────────────────────────────────────────────────────
-  /** The sheets changed (called from SheetBook's save): plan and send a moment after the last change. */
-  function notify() {
+  /** The sheets changed (called from SheetBook's save): plan and send a moment after the last change. `holdMs` (optional) is a wait to keep at least:
+      a Clear or Delete that the screen still offers an Undo for asks for it, so the Google Sheet is never told "Removed" for cards that come straight back
+      (an Undo inside the wait leaves nothing to send). "Sync now" and a restart still send at once. */
+  function notify(holdMs) {
     if (!linked()) return;
     clearT(timer);
-    timer = setT(function () { timer = null; plan(); flush(); }, DEBOUNCE_MS);
+    var hold = Number(holdMs);
+    timer = setT(function () { timer = null; plan(); flush(); }, hold > DEBOUNCE_MS ? hold : DEBOUNCE_MS);
   }
   function syncNow() {
     clearT(timer); timer = null;
@@ -30960,6 +31124,7 @@ window.SheetSync = {
     'use strict';
     var REREAD_MS = 4000;      // the same slab still in front of the camera: read again within this, nothing happens
     var TOAST_MS = 5000;
+    var UNDO_MS = 15000;       // an Undo (after Clear, Delete or Remove in the new look) works this long; the screen's own toast offers it for 10 seconds of that
 
     var host = null;
     var el = {};
@@ -30972,6 +31137,8 @@ window.SheetSync = {
     var editKey = null; // the cert whose price paid is open in the editor
     var sync = null, offTimer = null; // the owner's Google Sheet sync (made once an owner uses the Sheet), and the "tap again to stop" window
     var toPending = null, toToastTimer = null; // "Add to sheet" from the Slabs pile: the certs the picker is open for, and its note's timer
+    var undoSlot = null, undoSeq = 0;          // the one thing Undo can take back right now (a Clear, a Delete, a Remove): { id, kind, snap, until }
+    var moves = [];                            // locked cards that moved off a sheet of the person's onto a Locked sheet: [{ from, to }], told once on the Sheet screen
 
     function now() { return Date.now(); }
     function escHtml(s) {
@@ -31010,10 +31177,20 @@ window.SheetSync = {
     }
     function ensureBook() {
       if (!book) {
-        book = window.SheetBook.createSheetBook({ storage: host.storage ? host.storage() : null, now: now, onSave: function () { if (sync) sync.notify(); } });
+        // while an Undo is on offer the Google Sheet is told nothing about the change (sync.notify(wait)): an Undo then leaves nothing to send
+        book = window.SheetBook.createSheetBook({ storage: host.storage ? host.storage() : null, now: now, onSave: function () { if (sync) sync.notify(undoLeft()); } });
         ensureSync();
       }
       return book;
+    }
+    /** Milliseconds an Undo is still on offer (0 when none). */
+    function undoLeft() { return undoSlot && now() < undoSlot.until ? undoSlot.until - now() : 0; }
+    /** Makes a Clear, Delete or Remove undoable: one slot (a newer change replaces an older one). -> its token for v3('undo', token). */
+    function armUndo(kind, snap) {
+      undoSeq++;
+      undoSlot = { id: 'u' + undoSeq, kind: kind, snap: snap, until: now() + UNDO_MS };
+      if (sync) { try { sync.notify(undoLeft()); } catch (e) { /* the sync is optional */ } }
+      return undoSlot.id;
     }
 
     // ── the Google Sheet sync (OWNER only; nothing here runs, and no call is made, until the owner links a sheet) ──────────────────
@@ -31634,7 +31811,7 @@ window.SheetSync = {
         var mv = c && typeof c === 'object' && typeof c.marketCents === 'number' && isFinite(c.marketCents) && c.marketCents > 0 ? Math.round(c.marketCents) : null;
         // costCents (the new look's Batch): what this one card is expected to cost (whole cents), written as its own price paid; null = none
         var cc = c && typeof c === 'object' && typeof c.costCents === 'number' && isFinite(c.costCents) && c.costCents >= 0 ? Math.round(c.costCents) : null;
-        var p = c && typeof c === 'object' ? { cert: String(c.cert == null ? '' : c.cert), grader: c.grader || null, marketCents: mv, costCents: cc } : { cert: String(c == null ? '' : c), grader: null, marketCents: null, costCents: null };
+        var p = c && typeof c === 'object' ? { cert: String(c.cert == null ? '' : c.cert), grader: c.grader || null, marketCents: mv, costCents: cc, lockedAt: c.lockedAt || null } : { cert: String(c == null ? '' : c), grader: null, marketCents: null, costCents: null, lockedAt: null };
         var key = p.cert.replace(/^0+(?=\d)/, '');
         if (!key || seen[key]) return;
         seen[key] = true;
@@ -31652,14 +31829,16 @@ window.SheetSync = {
       var s = target && target.id ? book.get(target.id) : null;
       if (!s && target && target.name != null) s = book.create(target.name);
       if (!s) return none;
-      var n = { ok: true, added: 0, dup: 0, zero: 0, bad: 0, sheet: s, paidCents: null, lot: null, marketCents: 0 };
+      var n = { ok: true, added: 0, dup: 0, zero: 0, bad: 0, sheet: s, paidCents: null, lot: null, marketCents: 0, dupNames: [] };
       // paid = { each: cents } (one slab's price paid) or { total: cents } (a lot: split by market value over the cards that went on)
       var each = paid && typeof paid.each === 'number' && certs.length ? paid.each : null;
       var total = paid && typeof paid.total === 'number' ? paid.total : null;
       var keys = [];
       certs.forEach(function (p) {
         var r = book.add(s.id, p, { mv: p.marketCents, cost: p.costCents != null ? p.costCents : each }); // the market is kept for every card (the export shows it; only a lot split uses it), on the phone only
-        if (r.ok) { n.added++; keys.push(r.row.key); n.marketCents += p.marketCents || 0; } else if (r.dup) n.dup++; else if (r.zero) n.zero++; else n.bad++;
+        if (r.ok) { n.added++; keys.push(r.row.key); n.marketCents += p.marketCents || 0; }
+        else if (r.dup) { n.dup++; if (r.dup.name && n.dupNames.indexOf(r.dup.name) < 0) n.dupNames.push(r.dup.name); } // dupNames: which sheet(s) already hold them, so the screen can say so
+        else if (r.zero) n.zero++; else n.bad++;
       });
       if (each != null && n.added) n.paidCents = each;
       if (each == null && total == null) { // per-card costs (a Batch): their sum is what the sheet now holds as paid for these cards
@@ -31760,26 +31939,54 @@ window.SheetSync = {
     /** Every cert a lock took (Josh, 12/5: "every time you lock a cert it should go to the Locked sheet"): puts each on the sheet named Locked, made on
         the first one and never made the open sheet. A cert already on another sheet moves over (a locked cert belongs to Locked). A cert is put there ONCE:
         taking it off Locked sticks, the next sync does not bring it back. Certs (strings, or { cert, grader, marketCents }); -> number put on. */
+    /** "Locked week of M/D": the lock week a card was locked in (the Friday 8 PM New York edge the Locks tab uses), M/D the Friday it starts. */
+    function lockedSheetName(at) {
+      var ms = typeof at === 'number' ? at : (at ? Date.parse(at) : NaN);
+      if (!(ms > 0)) ms = now();
+      try {
+        var ws = window.LockMode && typeof window.LockMode.weekStartMs === 'function' ? window.LockMode.weekStartMs(ms) : null;
+        if (ws == null || !(ws > 0)) return 'Locked';
+        return 'Locked week of ' + new Date(ws).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric' });
+      } catch (e) { return 'Locked'; }
+    }
     function addLocked(input) {
       if (!canAdd()) return 0;
       ensureBook();
       var certs = distinctCerts(input);
       var fresh = certs.filter(function (p) { return !book.lockedSeen(p.cert.replace(/^0+(?=\d)/, '')); });
       if (!fresh.length) return 0;
-      var sh = book.sheets().filter(function (s) { return s.name.toLowerCase() === 'locked'; })[0];
-      if (!sh) { var prev = book.state().open; sh = book.create('Locked'); if (prev && book.get(prev)) book.select(prev); }
+      // one Locked sheet PER LOCK WEEK (12/13, Kotzy: this week's locks landed on last week's list): "Locked week of 12/11", by when each card was locked
+      var sheetFor = function (p) {
+        var name = lockedSheetName(p.lockedAt);
+        var s = book.sheets().filter(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })[0];
+        if (!s) { var prev = book.state().open; s = book.create(name); if (prev && book.get(prev)) book.select(prev); }
+        return s;
+      };
       var added = 0;
       fresh.forEach(function (p) {
+        var sh = sheetFor(p);
         var key = p.cert.replace(/^0+(?=\d)/, '');
         var there = book.whereIs(key);
         if (there && there.sheet.id === sh.id) return;
         if (there) book.removeRow(there.sheet.id, key);
         var r = book.add(sh.id, p, { mv: p.marketCents });
-        if (r.ok) added++;
+        if (r.ok) { added++; if (there) moves.push({ from: there.sheet.name, to: sh.name }); } // a card the person had put on a sheet of their own: the Sheet screen tells them it moved
       });
+      if (moves.length > 500) moves = moves.slice(-500);
       book.markLocked(fresh.map(function (p) { return p.cert.replace(/^0+(?=\d)/, ''); }));
       if (added) { if (on) render(); renderPicker(); changed(); }
       return added;
+    }
+    /** What the Sheet screen says about cards that moved onto a Locked sheet (nothing when none did): said until the person taps OK, never saved. */
+    function moveWords() {
+      if (!moves.length) return '';
+      var to = {}, from = {};
+      moves.forEach(function (m) { to[m.to] = true; from[m.from] = true; });
+      var tos = Object.keys(to), froms = Object.keys(from);
+      var cards = moves.length === 1 ? '1 card you locked moved' : moves.length + ' cards you locked moved';
+      if (tos.length === 1 && froms.length === 1) return cards + ' from ' + froms[0] + ' to ' + tos[0] + '.';
+      if (tos.length === 1) return cards + ' to ' + tos[0] + '.';
+      return cards + ' to the Locked sheet for their week.';
     }
 
     // ── Collection: every card, what was paid, the market, and the transactions under it (newest first) ────────────────────
@@ -31933,7 +32140,8 @@ window.SheetSync = {
         open: { id: open.id, name: open.name, cards: visit, totals: v3Totals(visit) },
         coll: { cards: all, totals: v3Totals(all) },
         sync: st ? { setUp: !!st.setUp, linked: !!st.linked, sheetUrl: st.sheetUrl ? String(st.sheetUrl) : '', words: st.words, tone: st.tone, busy: !!st.busy, pending: st.pending, error: st.error || null, lastWords: st.lastWords || '' } : null,
-        canExport: visit.length > 0, costed: costed
+        canExport: visit.length > 0, costed: costed,
+        note: moves.length ? { text: moveWords() } : null // locked cards that moved off a sheet of the person's (until they tap OK)
       };
     }
     function v3Words(r, done) { return r && r.ok ? { ok: true, words: done(r) } : { ok: false, words: window.SheetSync.errorWords(r && r.code) }; }
@@ -31971,6 +32179,32 @@ window.SheetSync = {
         return clipboard(text).then(function (ok) { return ok ? { ok: true, words: "This phone can't save the file here. " + count + ' copied instead.' } : { ok: false, words: "Couldn't save or copy here." }; });
       });
     }
+    /** Takes back the last Clear, Delete or Remove if `id` (the token it gave) is still the one on offer and UNDO_MS has not passed. -> { ok, words }. */
+    function undoNow(id) {
+      var u = undoSlot;
+      if (!u || (id && id !== u.id) || now() > u.until) { if (u && now() > u.until) undoSlot = null; return { ok: false, words: 'It is too late to undo that.' }; }
+      undoSlot = null;
+      var s = u.snap, r, words;
+      if (u.kind === 'row') {
+        r = book.restore(s.sheetId, s.row, s.index);
+        if (r.ok) words = 'Put back ' + s.row.cert + ' on ' + s.sheetName + '.';
+        else if (r.dup) words = 'Could not put ' + s.row.cert + ' back: it is on ' + r.dup.name + ' now.';
+        else words = 'Could not put ' + s.row.cert + ' back: ' + s.sheetName + ' is gone.';
+      } else if (u.kind === 'clear') {
+        r = book.restoreRows(s);
+        words = r.gone ? s.name + ' is gone, so its cards could not be put back.' : 'Put back ' + plural(r.restored, 'card', 'cards') + ' on ' + s.name + '.' + (r.skipped ? ' ' + plural(r.skipped, 'card is', 'cards are') + ' on another sheet now and stay there.' : '');
+        r.ok = !r.gone;
+      } else if (u.kind === 'delete') {
+        r = book.restoreSheet(s);
+        words = r.ok ? s.sheet.name + ' is back' + (r.restored ? ' with ' + plural(r.restored, 'card', 'cards') : '') + '.' + (r.skipped ? ' ' + plural(r.skipped, 'card is', 'cards are') + ' on another sheet now and stay there.' : '') : 'It is already back.';
+      } else {
+        r = book.restoreAll(s);
+        words = 'Put back ' + plural(r.restored, 'card', 'cards') + ' on ' + plural(s.parts.length - r.gone, 'sheet', 'sheets') + '.' + (r.skipped ? ' ' + plural(r.skipped, 'card is', 'cards are') + ' on another sheet now and stay there.' : '');
+      }
+      lastRead = { key: '', at: 0 };
+      render(); changed();
+      return { ok: !!r.ok, words: words };
+    }
     function v3(act, a, b) {
       if (act === undefined) return v3Model();
       if (act === 'listen') { v3cb = typeof a === 'function' ? a : null; return true; }
@@ -31979,6 +32213,37 @@ window.SheetSync = {
       var none = Promise.resolve({ ok: false, words: 'Sync is not available on this page.' });
       if (act === 'select') { var okSel = book.select(a); render(); v3Ping(); return Promise.resolve({ ok: !!okSel }); }
       // a new, empty sheet (Josh, 12/13: there was no way to start one from the new look); it becomes the open one, the old ones stay in the picker
+      // Clear a sheet (every row off it, the sheet stays), Delete a sheet (gone; the next one opens) and Clear every sheet. The page asks first (a confirm card that says how many cards).
+      // Each of these hands back `undo` (a token for v3('undo', token), good for UNDO_MS) and says in `words` what it did. `a` is the sheet's id (the one the
+      // screen asked about; the open sheet when none is named). Nothing is sent to the Google Sheet for UNDO_MS (armUndo), then the rows are marked Removed there as ever: never deleted.
+      if (act === 'clearsheet') {
+        var cs = book.get(a ? String(a) : book.open().id);
+        if (!cs) return Promise.resolve({ ok: false, words: 'That sheet is not here any more.' });
+        var csn = book.clearRows(cs.id);
+        if (!csn) return Promise.resolve({ ok: false, words: 'There is nothing on ' + cs.name + ' to clear.' });
+        var cstok = armUndo('clear', csn);
+        render(); changed();
+        return Promise.resolve({ ok: true, undo: cstok, count: csn.rows.length, saved: csn.saved !== false, words: 'Cleared ' + plural(csn.rows.length, 'card', 'cards') + ' from ' + csn.name + '.' + (csn.saved === false ? ' This phone would not save it, so they may be back when the app restarts.' : '') });
+      }
+      if (act === 'delsheet') {
+        var ds = book.get(a ? String(a) : book.open().id);
+        if (!ds) return Promise.resolve({ ok: false, words: 'That sheet is not here any more.' });
+        var dsn = ds.name, dsc = ds.rows.length;
+        var dsnap = book.removeSheet(ds.id);
+        if (!dsnap) return Promise.resolve({ ok: false, words: 'That sheet is not here any more.' });
+        var dstok = armUndo('delete', dsnap);
+        render(); changed();
+        return Promise.resolve({ ok: true, undo: dstok, count: dsc, saved: dsnap.saved !== false, words: 'Deleted ' + dsn + (dsc ? ' and its ' + plural(dsc, 'card', 'cards') : '') + '.' + (dsnap.saved === false ? ' This phone would not save it, so it may be back when the app restarts.' : '') });
+      }
+      if (act === 'clearall') {
+        var asn = book.clearAll();
+        if (!asn) return Promise.resolve({ ok: false, words: 'There is nothing on any sheet to clear.' });
+        var ast = armUndo('all', asn), acount = asn.parts.reduce(function (t, p) { return t + p.rows.length; }, 0);
+        render(); changed();
+        return Promise.resolve({ ok: true, undo: ast, count: acount, saved: asn.saved !== false, words: 'Cleared ' + plural(acount, 'card', 'cards') + ' from ' + plural(asn.parts.length, 'sheet', 'sheets') + '.' + (asn.saved === false ? ' This phone would not save it, so they may be back when the app restarts.' : '') });
+      }
+      if (act === 'undo') return Promise.resolve(undoNow(a));
+      if (act === 'dismissnote') { moves = []; v3Ping(); return Promise.resolve({ ok: true }); }
       if (act === 'newsheet') { var ns = book.create(a ? String(a) : window.SheetBook.defaultName(now())); render(); changed(); v3Ping(); return Promise.resolve({ ok: true, words: 'New sheet started: ' + ns.name + '. Cards you add go here.' }); }
       if (act === 'export') return v3Export(a);
       if (act === 'setcost') {
@@ -31990,10 +32255,12 @@ window.SheetSync = {
         return Promise.resolve(did ? { ok: true, words: cents == null ? 'Price cleared.' : 'Price paid saved.' } : { ok: false, words: 'That card is not on this sheet.' });
       }
       if (act === 'rmrow') {
-        var open2 = book.open(), gone = open2 ? book.removeRow(open2.id, String(a)) : null;
-        if (!gone) return Promise.resolve({ ok: false, words: 'That card is not on this sheet.' });
-        render(); changed(); v3Ping();
-        return Promise.resolve({ ok: true, words: 'Removed ' + gone.row.cert + ' from ' + open2.name + '.' });
+        // one card off whichever sheet holds it (the card page can be open on a card of a sheet that is not the open one); undoable like a Clear
+        var there = book.whereIs(String(a)), gone = there ? book.removeRow(there.sheet.id, String(a)) : null;
+        if (!gone) return Promise.resolve({ ok: false, words: 'That card is not on a sheet.' });
+        var rmtok = armUndo('row', { sheetId: there.sheet.id, sheetName: there.sheet.name, row: gone.row, index: gone.index });
+        render(); changed();
+        return Promise.resolve({ ok: true, undo: rmtok, words: 'Removed ' + gone.row.cert + ' from ' + there.sheet.name + '.' });
       }
       if (!ownerHere()) return Promise.resolve({ ok: false, words: 'The Google Sheet link is the owner login only.' });
       if (!sync) return none;
@@ -35664,6 +35931,7 @@ var CompsPane = (function () {
       isOn: call('isOn', false), enter: call('enter', false), leave: call('leave'), scanned: call('scanned'),
       canAdd: call('canAdd', false), openAddPicker: call('openAddPicker', false), // "Add to sheet" on the Slabs pile
       addLocked: call('addLocked', 0), // a lock puts the cert on the Locked sheet
+      onSheet: call('onSheet', false), // is this cert on any sheet on this phone (the pile asks: a card taken off the Sheet is no longer "on the Sheet"; the pane had it, this guard did not pass it on)
       addBatch: call('addBatch', { ok: false, added: 0, dup: 0, zero: 0, bad: 0, sheet: null }), // the new look's Batch: every card on one sheet at once
       v3: call('v3', null), // UX v3: the Sheet as data (v3() -> model, v3(act, a, b) -> one tap's answer)
       present: function () { return !!(pane && typeof pane.enter === 'function' && document.getElementById('sc-sh')); },
@@ -39601,7 +39869,7 @@ var CompsPane = (function () {
           if (b.locked && b.locked.length) {
             var l = b.locked[0];
             item.mine = 'locked';
-            try { SheetPane.addLocked([{ cert: item.cert, grader: item.grader }]); } catch (e) { /* the lock is done; the Locked sheet catches up on the next My locks load */ }
+            try { SheetPane.addLocked([{ cert: item.cert, grader: item.grader, lockedAt: Date.now() }]); } catch (e) { /* the lock is done; the Locked sheet catches up on the next My locks load */ }
             lk.phase = 'done'; lk.done = { kind: 'locked', pct: l.yourPct, dollars: l.yourDollars, ledger: b.ledger !== false };
             feedback.play('ok');
             bridge.haptic('success');
@@ -39908,7 +40176,7 @@ var CompsPane = (function () {
           lk.data = { locks: r.body.locks || [], queued: r.body.queued || [], notLocked: r.body.notLocked || [], pending: r.body.pending || [] };
           lk.dataAt = Date.now();
           // a lock the 3 AM queue made, or one made on another phone, reaches the Locked sheet here
-          try { SheetPane.addLocked(lk.data.locks.map(function (l) { return { cert: l.cert, grader: l.grader }; })); } catch (e) { /* the sheet is optional */ }
+          try { SheetPane.addLocked(lk.data.locks.map(function (l) { return { cert: l.cert, grader: l.grader, lockedAt: l.lockedAt || null }; })); } catch (e) { /* the sheet is optional */ }
         } else { lk.dataErr = lkFailWords(r); }
         if (lk.on) renderLock();
         if (lk.dataReload) { lk.dataReload = false; lkLoadLocks(true); }
@@ -40471,9 +40739,20 @@ var CompsPane = (function () {
     function ux3Closest(ev, sel) { var t = ev && ev.target; return t && t.closest ? t.closest(sel) : null; }
 
     // ── the data each screen reads: the same functions v2 reads (ux2ScanModel, ux2PileModel, ux2BatchModel ...), then v3's own numbers on top ──
+    /** Is this pile card (by its pile key) on a sheet? ux2.sheeted remembers the cert that was added this visit, but the Sheet itself is asked too: a card taken off it (Remove, Clear, Delete, Undo) is no longer "on the Sheet" here,
+        so the pile counts it again and Add to Sheet works for it (12/13: the pile said "1 on the Sheet" while the Sheet held 0, and an Add did nothing). */
+    function ux2IsSheeted(key) {
+      var v = ux2.sheeted[key];
+      if (!v) return false;
+      if (v === true) return true; // (a flag set without a cert: it stands)
+      var on = true;
+      try { on = !!SheetPane.onSheet(v); } catch (e) { on = true; }
+      if (!on) { delete ux2.sheeted[key]; return false; }
+      return true;
+    }
     /** A pile card is on a sheet: added this visit (ux2.sheeted) or earlier (the Sheet's own book, which outlives a restart). */
     function ux3Sheeted(c) {
-      try { if (ux2.sheeted[pileMetaKey(c.grader, c.certKey)]) return true; } catch (e) { /* the book below */ }
+      try { if (ux2IsSheeted(pileMetaKey(c.grader, c.certKey))) return true; } catch (e) { /* the book below */ }
       try { return !!SheetPane.onSheet(c.cert != null ? c.cert : c.certKey); } catch (e) { return false; }
     }
     function ux3Badge() {
@@ -41049,12 +41328,28 @@ var CompsPane = (function () {
     }
     /** UX v3 Sheet: the raw list as the Sheet's raw rows (no argument), or its Copy list / CSV words ('text', kind). Through the pane, guarded like every other call: null when there is none. */
     function ux3RawSheet(act, kind) { try { var rp = window.SinglesPane; return rp && typeof rp.v3Sheet === 'function' ? rp.v3Sheet(act, kind) : null; } catch (e) { return null; } }
+    /** The confirm card before a Clear sheet, Delete sheet or Clear every sheet (ux3.ask = { kind: 'clear' | 'delete' | 'all', sid }): the name and the count are read from the Sheet at
+        every draw, so they are never stale; null (and the ask is dropped) when there is nothing left to ask about (the sheet went, or holds no cards). */
+    function ux3AskModel(raw) {
+      var a = ux3.ask, out = null;
+      if (!a || !raw) return null;
+      var sheets = raw.sheets || [];
+      if (a.kind === 'all') {
+        var nAll = raw.coll && raw.coll.cards ? raw.coll.cards.length : 0;
+        if (nAll) out = { kind: 'all', count: nAll, sheets: sheets.filter(function (s) { return s.count > 0; }).length };
+      } else {
+        var sh = sheets.filter(function (s) { return s.id === a.sid; })[0];
+        if (sh && (a.kind === 'delete' || sh.count > 0)) out = { kind: a.kind, sid: sh.id, name: sh.name, count: sh.count };
+      }
+      if (!out) ux3.ask = null;
+      return out;
+    }
     function ux3SheetModel() {
       var raw = null;
       try { raw = SheetPane.v3(); } catch (e) { raw = null; }
       var m = { unavailable: !raw, hidden: !!sellerMode, offline: ux3Offline(), view: ux3.sview, syncNote: ux3.syncNote, syncWorking: ux3.syncWorking, armedStop: ux3.armedStop, exportNote: ux3.exportNote };
       if (!raw) return m;
-      m.visit = raw.open; m.coll = raw.coll; m.lists = raw.sheets; m.sync = raw.owner ? raw.sync : null; m.canExport = raw.canExport; m.costed = raw.costed;
+      m.visit = raw.open; m.coll = raw.coll; m.lists = raw.sheets; m.ask = ux3AskModel(raw); m.moveNote = raw.note || null; m.sync = raw.owner ? raw.sync : null; m.canExport = raw.canExport; m.costed = raw.costed;
       m.titles = ux3Titles();
       m.rawNote = ux3.rawNote;
       try { var rsm = ux3RawSheet(); m.rawSheet = rsm && rsm.rows && rsm.rows.length ? rsm : null; } catch (e) { m.rawSheet = null; } // raw cards are rows of the Sheet too (the raw list, priced by the singles engine)
@@ -41109,7 +41404,7 @@ var CompsPane = (function () {
           m.salesState = so.state; m.sales = so.rows; m.clvCents = so.clv;
         } else { m.salesState = 'none'; m.salesText = 'No sales are loaded for this card on this phone.'; m.salesSrc = 'Card Ladder recent sales (scan the cert again to load them)'; }
         m.tx = c.tx;
-        m.editor = { key: c.key, lot: !!c.lot, armRm: ux3.rmArm === c.key };
+        m.editor = { key: c.key, lot: !!c.lot };
         m.editNote = ux3.editNote;
         m.shareText = Ux3.shareTextOf(m);
         return m;
@@ -41221,7 +41516,7 @@ var CompsPane = (function () {
       var out = Ux3.render(tab, m, { badge: ux3Badge(), active: tab === 'card-detail' && ux3.detail ? ux3.detail.back : tab });
       ux3.lastDetail = tab === 'card-detail' ? m : null;
       try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); var th = ux3Theme(); if (th !== 'ice') ux3.root.setAttribute('data-theme', th); else ux3.root.removeAttribute('data-theme'); } catch (e) { /* attributes are cosmetic */ }
-      var typed = null;
+      var typed = null, mainDrawn = false;
       try { var ti = ux3.parts.sheet && ux3.parts.sheet.querySelector ? ux3.parts.sheet.querySelector('.u3-in') : null; typed = ti ? { v: ti.value, f: document.activeElement === ti } : null; } catch (e) { typed = null; }
       if (out.scan) {
         ux3Set('cam', out.scan.cam);
@@ -41240,6 +41535,7 @@ var CompsPane = (function () {
           if (ux3Set('main', out.main)) {
             ux3RestoreFields(kept);
             try { if (ux3.parts.main) ux3.parts.main.scrollTop = keepTop; } catch (e) { /* the list starts at the top */ }
+            mainDrawn = true;
           }
         }
         ux3Set('bar', out.bar);
@@ -41248,10 +41544,31 @@ var CompsPane = (function () {
       ux3Set('tabs', out.tabs);
       try { if (ux3.parts.ext) ux3.parts.ext.hidden = !(tab === 'scan' && extOn()); } catch (e) { /* the css hides it too */ } // the small "Scanner ready" chip on the sheet's handle
       try { if (ux3.parts.main) ux3.parts.main.hidden = tab === 'scan'; if (ux3.parts.bar) ux3.parts.bar.hidden = !out.bar; } catch (e) { /* the css hides them too */ }
-      ux3Set('toast', ux3.toast ? '<span>' + Ux2.esc(ux3.toast) + '</span>' : '');
+      ux3Set('toast', ux3.toast ? '<span>' + Ux2.esc(ux3.toast) + '</span>' + (ux3.toastUndo ? '<button type="button" data-u3-act="undo" aria-label="Undo">Undo</button>' : '') : '');
       try { if (ux3.parts.toast) ux3.parts.toast.hidden = !ux3.toast; } catch (e) { /* hidden by css */ }
       ux3Align();
       ux3Count();
+      if (tab === 'sheet') { // after everything is shown (a screen that was hidden has no size before this): the open sheet's chip is in view, and a question just asked is on screen
+        if (mainDrawn) ux3ShowOpenChip();
+        if (ux3.askJust) { ux3.askJust = false; try { var qa = ux3.parts.main && ux3.parts.main.querySelector ? ux3.parts.main.querySelector('[data-u3="sheetask"]') : null; if (qa && qa.scrollIntoView) qa.scrollIntoView({ block: 'nearest' }); } catch (e) { /* it is where it is */ } }
+      }
+    }
+    /** The Sheet's chip row scrolls sideways and is rebuilt at every draw (it starts at the left each time): after a draw the open sheet's chip is brought into view, so the sheet you are on is never off the edge.
+        It is centred, then moved left just enough that its right end is in front of the row's soft edge (--u3-fade wide: a chip under it looks cut off, 12/13 review), but never so far that its left end leaves the row.
+        A row whose chips all fit has nothing to scroll to: it is marked data-fit (no fade, no end space) and left at the start, so the end space can never scroll a row that fits and clip the first chip. */
+    function ux3ShowOpenChip() {
+      try {
+        var box = ux3.parts.main && ux3.parts.main.querySelector ? ux3.parts.main.querySelector('.u3-lists') : null, on = box ? box.querySelector('[aria-pressed="true"]') : null;
+        if (!box) return;
+        var last = box.lastElementChild; // the end space is a ::after, so the last child is the last chip
+        if (box.clientWidth > 0 && last && last.offsetLeft + last.offsetWidth <= box.clientWidth) { box.setAttribute('data-fit', '1'); box.scrollLeft = 0; return; }
+        box.removeAttribute('data-fit');
+        if (!on) return;
+        var fade = 22;
+        try { var fv = parseFloat(window.getComputedStyle(box).getPropertyValue('--u3-fade')); if (fv > 0 && fv < 100) fade = fv; } catch (e) { /* the usual 22 */ }
+        var left = on.offsetLeft, centre = Math.round(left - (box.clientWidth - on.offsetWidth) / 2), clear = Math.ceil(left + on.offsetWidth + fade - box.clientWidth);
+        box.scrollLeft = Math.max(0, Math.min(left, Math.max(centre, clear)));
+      } catch (e) { /* the row stays where it is */ }
     }
     /** The sheet's height at each stop: the peek is measured (verdict to the action row), the half stop adds the stats and the sales card, the full stop is the whole sheet. */
     function ux3Fit(plan) {
@@ -41297,10 +41614,12 @@ var CompsPane = (function () {
         if (k < 1) requestAnimationFrame(step);
       })();
     }
-    function ux3Toast(text) {
+    /** A short word at the foot of the screen. `o.undo` (a token the Sheet gave for a Clear, Delete or Remove) adds an Undo button and keeps the toast for 10 seconds, so Undo can be hit. */
+    function ux3Toast(text, o) {
       ux3.toast = text;
+      ux3.toastUndo = o && o.undo ? String(o.undo) : '';
       if (ux3.toastTimer !== null) clearTimeout(ux3.toastTimer);
-      ux3.toastTimer = setTimeout(function () { ux3.toastTimer = null; ux3.toast = ''; ux3Render(); }, 2600);
+      ux3.toastTimer = setTimeout(function () { ux3.toastTimer = null; ux3.toast = ''; ux3.toastUndo = ''; ux3Render(); }, ux3.toastUndo ? 10000 : 2600);
       ux3Render();
     }
     /** The colour theme (Settings > Look > Theme), remembered for THIS login on this phone; Ice Floor when none was picked. */
@@ -41364,6 +41683,7 @@ var CompsPane = (function () {
       if (!tab) return;
       if (tab === 'search' && ux3.tab !== 'search') ux3.searchBack = ux3.tab === 'home' ? 'home' : 'sheet';
       if (tab !== 'settings') ux3.armedOut = false;
+      if (tab !== ux3.tab) ux3.ask = null; // a Clear or Delete that was asked about is dropped when the screen changes (nothing was done)
       ux3.tab = tab; ux3.enter = true;
       if (tab === 'scan') { try { if (portalPane) leavePortal(); } catch (e) { /* stays */ } ux3Resize(); }
       if ((tab === 'home' || tab === 'open' || tab === 'scan' || tab === 'locks') && lkView()) lkLoadAlloc(false); // older than 20 s: read again (the lane a card sits in must not be an old one)
@@ -41395,8 +41715,29 @@ var CompsPane = (function () {
     }
     function ux3ClickG3(act, a) {
       if (act.indexOf('sview:') === 0) { ux3.sview = act.slice(6) === 'coll' ? 'coll' : 'visit'; ux3.exportNote = ''; ux3Render(); return true; }
-      if (act === 'newsheet') { var ns = null; try { ns = SheetPane.v3('newsheet'); } catch (e) { ns = null; } Promise.resolve(ns).then(function (r) { ux3.editNote = r && r.words ? { text: r.words, bad: !r.ok } : null; ux3Render(); }); return true; }
-      if (act.indexOf('list:') === 0) { try { SheetPane.v3('select', act.slice(5)); } catch (e) { /* stays on this sheet */ } ux3Render(); return true; }
+      // Clear sheet / Delete sheet / Clear every sheet open a confirm card (ux3.ask) that says how many cards will go; its yes does it and the toast offers Undo for 10 seconds
+      if (act === 'clearsheet' || act === 'delsheet' || act === 'clearall') {
+        var open0 = null; try { open0 = SheetPane.v3(); } catch (e) { open0 = null; }
+        ux3.ask = { kind: act === 'delsheet' ? 'delete' : act === 'clearall' ? 'all' : 'clear', sid: open0 && open0.open ? open0.open.id : null };
+        ux3.askJust = true; ux3Render(); return true;
+      }
+      if (act === 'ask-no') { ux3.ask = null; ux3Render(); return true; }
+      if (act === 'ask-yes') {
+        var as = ux3.ask; ux3.ask = null;
+        if (!as) { ux3Render(); return true; }
+        var cs = null; try { cs = SheetPane.v3(as.kind === 'delete' ? 'delsheet' : as.kind === 'all' ? 'clearall' : 'clearsheet', as.sid || undefined); } catch (e) { cs = null; }
+        Promise.resolve(cs).then(function (r) { ux3Toast(r && r.words ? r.words : 'Could not do that. Try again.', r && r.ok && r.undo ? { undo: r.undo } : null); });
+        return true;
+      }
+      if (act === 'undo') { // the toast's Undo: what the Sheet just did comes back (the Sheet keeps it for 15 seconds, the toast offers it for 10)
+        var tok = ux3.toastUndo; ux3.toast = ''; ux3.toastUndo = '';
+        var up = null; try { up = SheetPane.v3('undo', tok); } catch (e) { up = null; }
+        Promise.resolve(up).then(function (r) { ux3Toast(r && r.words ? r.words : 'It is too late to undo that.'); });
+        return true;
+      }
+      if (act === 'movenote-ok') { try { SheetPane.v3('dismissnote'); } catch (e) { /* the note stays one more draw */ } ux3Render(); return true; }
+      if (act === 'newsheet') { ux3.ask = null; var ns = null; try { ns = SheetPane.v3('newsheet'); } catch (e) { ns = null; } Promise.resolve(ns).then(function (r) { if (r && r.words) ux3Toast(r.words); ux3Render(); }); return true; }
+      if (act.indexOf('list:') === 0) { ux3.ask = null; try { SheetPane.v3('select', act.slice(5)); } catch (e) { /* stays on this sheet */ } ux3Render(); return true; }
       if (act === 'detail') { ux3.detail = { src: 'sheet', key: a.getAttribute('data-key'), back: 'sheet', range: '6M' }; ux3.editNote = null; ux3SetTab('card-detail'); return true; }
       if (act === 'sdetail') { ux3.detail = { src: 'search', id: a.getAttribute('data-id'), back: 'search', range: '6M' }; ux3.addNote = null; ux3SetTab('card-detail'); return true; }
       if (act === 'rawadd') { // Add to Sheet on a Search card: the raw list's own add, at NM (the condition and quantity change on the Sheet)
@@ -41440,17 +41781,11 @@ var CompsPane = (function () {
         return true;
       }
       if (act === 'sync-open-settings') { ux3.sview = 'coll'; ux3SetTab('sheet'); return true; }
-      if (act === 'rmrow') {
+      if (act === 'rmrow') { // one card off its sheet at once (no second tap: the toast offers Undo for 10 seconds), then the Sheet screen is back
         var rk = a.getAttribute('data-key');
-        if (ux3.rmArm !== rk) { // first tap arms it (the same two taps as Sign out), a second one within 4 s takes the card off this sheet
-          ux3.rmArm = rk; if (ux3.rmTimer) clearTimeout(ux3.rmTimer);
-          ux3.rmTimer = setTimeout(function () { ux3.rmTimer = 0; ux3.rmArm = null; ux3Render(); }, 4000);
-          ux3Render(); return true;
-        }
-        ux3.rmArm = null; if (ux3.rmTimer) { clearTimeout(ux3.rmTimer); ux3.rmTimer = 0; }
         var rp = null;
         try { rp = SheetPane.v3('rmrow', rk); } catch (e) { rp = null; }
-        Promise.resolve(rp).then(function (r) { if (r && r.ok) { ux3.sview = 'visit'; ux3SetTab('sheet'); ux3Toast(r.words); } else { ux3.editNote = { text: (r && r.words) || 'Could not remove it.', bad: true }; ux3Render(); } });
+        Promise.resolve(rp).then(function (r) { if (r && r.ok) { ux3.sview = 'visit'; ux3SetTab('sheet'); ux3Toast(r.words, r.undo ? { undo: r.undo } : null); } else { ux3.editNote = { text: (r && r.words) || 'Could not remove it.', bad: true }; ux3Render(); } });
         return true;
       }
       if (act === 'cost-clear') {
@@ -41684,7 +42019,7 @@ var CompsPane = (function () {
       pile.list().forEach(function (c) {
         var key = pileMetaKey(c.grader, c.certKey);
         if (only && key !== only) return;
-        if (ux2.sheeted[key]) return;
+        if (ux2IsSheeted(key)) return;
         var fg = ux2BatchFigures(c);
         if (!fg.has) { left++; return; }
         var mk = typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null;
@@ -41695,9 +42030,9 @@ var CompsPane = (function () {
       var r = null;
       try { r = SheetPane.addBatch(items); } catch (e) { r = null; try { console.warn('ux3 sheet add failed', e && e.message); } catch (e2) { /* quiet */ } }
       if (!r || !r.ok) { ux3Toast('Could not add to the Sheet'); return; }
-      keys.forEach(function (k, i) { if (String(items[i].cert).charAt(0) !== '0') ux2.sheeted[k] = true; });
+      keys.forEach(function (k, i) { if (String(items[i].cert).charAt(0) !== '0') ux2.sheeted[k] = String(items[i].cert); });
       var parts = [];
-      if (r.dup) parts.push(r.dup + ' already on a sheet');
+      if (r.dup) parts.push(r.dup + ' already on ' + (r.dupNames && r.dupNames.length === 1 ? r.dupNames[0] : r.dupNames && r.dupNames.length > 1 ? r.dupNames.length + ' other sheets' : 'a sheet'));
       if (r.zero) parts.push(r.zero + ' start with 0');
       if (r.bad) parts.push(r.bad + ' not certs');
       if (left) parts.push(left + ' not taken, left off');
@@ -42537,7 +42872,7 @@ var CompsPane = (function () {
       if (!ux2.batch || !key || lkOn()) return;
       if (pend) ux2CancelRemove(key);
       var nm = ux2BatchName(key);
-      if (existed && !pend) { ux2Say({ kind: 'dup', text: (ux2.sheeted[key] ? 'Already on the Sheet' : 'Already in this batch') + ': ' + nm }); return; }
+      if (existed && !pend) { ux2Say({ kind: 'dup', text: (ux2IsSheeted(key) ? 'Already on the Sheet' : 'Already in this batch') + ': ' + nm }); return; }
       ux2Say({ kind: 'add', text: 'Added ' + nm, undo: true, key: key });
     }
     function ux2CancelRemove(key) { var p = ux2.rmPending[key]; if (p) { clearTimeout(p.timer); delete ux2.rmPending[key]; } }
@@ -42578,7 +42913,7 @@ var CompsPane = (function () {
       pile.list().forEach(function (c) { byKey[pileMetaKey(c.grader, c.certKey)] = c; });
       var rows = [], pay = 0, mk = 0, count = 0, addable = 0;
       pm.rows.forEach(function (r) {
-        if (ux2.sheeted[r.key] || ux2.rmPending[r.key]) return;
+        if (ux2IsSheeted(r.key) || ux2.rmPending[r.key]) return;
         var c = byKey[r.key] || null;
         var row = { key: r.key, cert: r.cert, grader: r.grader, name: r.name, number: r.number, set: r.set, grade: r.grade, imageUrl: r.imageUrl, payText: '', payKind: '', marketText: '', txns: [], pending: !c };
         if (!c) { row.payText = r.state && r.state.text ? r.state.text : 'Pricing'; row.payKind = 'chk'; rows.push(row); return; }
@@ -42609,7 +42944,7 @@ var CompsPane = (function () {
       var items = [], keys = [], left = 0;
       pile.list().forEach(function (c) {
         var key = pileMetaKey(c.grader, c.certKey);
-        if (ux2.sheeted[key] || ux2.rmPending[key]) return;
+        if (ux2IsSheeted(key) || ux2.rmPending[key]) return;
         var fg = ux2BatchFigures(c);
         if (!fg.has) { left++; return; } // not taken: nothing to write
         var mk = typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null;
@@ -42620,9 +42955,9 @@ var CompsPane = (function () {
       var r = null;
       try { r = SheetPane.addBatch(items); } catch (e) { r = null; try { console.warn('ux2 batch add failed', e && e.message); } catch (e2) { /* quiet */ } }
       if (!r || !r.ok) { ux2Say({ kind: 'fail', text: 'Could not add to the Sheet' }); return; }
-      keys.forEach(function (k, i) { if (String(items[i].cert).charAt(0) !== '0') ux2.sheeted[k] = true; });
+      keys.forEach(function (k, i) { if (String(items[i].cert).charAt(0) !== '0') ux2.sheeted[k] = String(items[i].cert); });
       var parts = [];
-      if (r.dup) parts.push(r.dup + ' already on a sheet');
+      if (r.dup) parts.push(r.dup + ' already on ' + (r.dupNames && r.dupNames.length === 1 ? r.dupNames[0] : r.dupNames && r.dupNames.length > 1 ? r.dupNames.length + ' other sheets' : 'a sheet'));
       if (r.zero) parts.push(r.zero + ' start with 0');
       if (r.bad) parts.push(r.bad + ' not certs');
       if (left) parts.push(left + ' not taken, left off');
