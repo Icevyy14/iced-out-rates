@@ -31125,6 +31125,254 @@ window.SheetSync = {
   createSheetSync: createSheetSync,
 };
 })();
+
+(function () {
+'use strict';
+// The Sheet's cards, copied into our own Supabase (Josh, 12/14) so the Discord bot's weekly $5,000 minimum can count what a
+// SOURCER (or the owner) puts on their in-app Sheet. Until now a sheet lived only on the phone (localStorage iopSheets). From now on
+// every card that goes on a sheet is also ONE row of public.app_sheet_cards (supabase/migrations/20261215000000_app_sheet_cards.sql),
+// written with the signed-in session's own token (RLS: a login only ever writes its own rows).
+//
+// HOW: the pane calls notify() after every save of the sheet book. This module compares the cards on the book NOW with the cards it has
+// already told Supabase about (`seen`) and queues the difference, so a scan, a typed cert, a Remove, a Clear sheet, a Delete sheet and
+// an UNDO of any of them are all the same thing to it (a card that appears, or one that goes away) and none needs its own hook:
+//   - a card that is on a sheet and not in `seen`   -> an UPSERT {user_id, cert, grader, market_cents, added_at, sheet_id, sheet_name,
+//                                                       removed_at: null} (on_conflict user_id,cert,sheet_id, merge-duplicates: an Undo
+//                                                       of a removal is the same call and clears removed_at again);
+//   - a card in `seen` that is no longer on a sheet -> a PATCH of removed_at (and updated_at) to now on that one row. Nothing is deleted.
+// The queue (iopSheetCards, localStorage) holds ONE op per card (the latest wins), so a failed call is retried later without doubling
+// anything, across a reload too. It is BEST EFFORT and silent: it never throws, never blocks the Sheet, shows the user nothing, and sends
+// NOTHING for a page with no real signed-in session (signed out, or demo mode: getAuth answers null).
+//
+// BACKFILL (12/14): the first time it sees a login on this phone (remembered per user in iopSheetCardsBf) every card already on the sheets
+// goes up once, flagged backfill true; a card put on in the last few seconds is a normal add. The server stamps added_at itself and caps
+// inserts per user per day (see the migration), so the page's own added_at is only a hint. Raw (singles) rows are not on the Sheet book and are out of scope.
+// What goes in `cert` is the zero-stripped key as text; `grader` is the reader's grader upper-cased (or null); `market_cents` is the
+// market value the card had when it was added (whole cents) or null; never a cost, an offer or a rate.
+//
+// Pure, like every scanner/ sibling (embedded whole into the page by rates-portal/build-portal.js as window.SheetCards): the storage, the
+// clock, the timers, the token and fetch come in. Tested in scanner/sheetCards.test.js and scanner/sheetPage.test.js.
+'use strict';
+
+var CARDS_KEY = 'iopSheetCards';
+var BF_KEY = 'iopSheetCardsBf';
+var GRADERS = ['psa', 'cgc', 'bgs', 'sgc', 'tag'];   // the table's own check list: anything else goes up as null
+var TABLE = 'app_sheet_cards';
+var BATCH = 100;
+var NEW_MS = 5000;           // a card put on this recently when a login is first seen is new, not old
+var DEBOUNCE_MS = 700;        // a run of adds (a lot, a fast scan) goes up as one call
+var TIMEOUT_MS = 15000;
+var BACKOFF_MS = [20000, 60000, 180000, 600000];
+
+function isObj(v) { return v && typeof v === 'object' && !Array.isArray(v); }
+function iso(ms) { return new Date(ms).toISOString(); }
+function cardId(sheetId, key) { return String(sheetId) + '|' + String(key); }
+
+/** The book's state -> { id: card } for every card on every sheet. card = { id, cert, grader, market_cents, at, sheet_id, sheet_name }. */
+function cardsOf(state) {
+  var out = {};
+  var sheets = state && Array.isArray(state.sheets) ? state.sheets : [];
+  sheets.forEach(function (s) {
+    if (!s || typeof s.id !== 'string' || !s.id || !Array.isArray(s.rows)) return;
+    s.rows.forEach(function (r) {
+      if (!r || typeof r.key !== 'string' || !/^[1-9]\d{0,19}$/.test(r.key)) return;
+      var id = cardId(s.id, r.key);
+      if (r.key.length < 5) return; // the table only takes 5 to 20 digits
+      out[id] = {
+        id: id, cert: r.key, grader: typeof r.grader === 'string' && GRADERS.indexOf(r.grader.toLowerCase()) >= 0 ? r.grader.toLowerCase() : null,
+        market_cents: typeof r.mv === 'number' && r.mv > 0 && r.mv <= 10000000 && Math.floor(r.mv) === r.mv ? r.mv : null,
+        at: typeof r.at === 'number' && r.at > 0 ? r.at : 0, sheet_id: s.id, sheet_name: String(s.name == null ? '' : s.name).slice(0, 80),
+      };
+    });
+  });
+  return out;
+}
+
+/** The row an add (or an Undo) writes. */
+function upsertBody(uid, card, nowMs, backfill) {
+  return {
+    user_id: uid, cert: card.cert, grader: card.grader, market_cents: card.market_cents,
+    added_at: iso(card.at > 0 ? card.at : nowMs), sheet_id: card.sheet_id, sheet_name: card.sheet_name, removed_at: null, backfill: backfill === true,
+  };
+}
+/** What a Remove, Clear or Delete writes to that one row. */
+function removalBody(nowMs) { return { removed_at: iso(nowMs), updated_at: iso(nowMs) }; }
+
+function parseState(raw) {
+  var st = { v: 1, uid: null, seen: {}, q: {}, seq: 0 };
+  var o = null;
+  try { o = JSON.parse(raw); } catch (e) { o = null; }
+  if (!isObj(o) || typeof o.uid !== 'string' || !o.uid) return st;
+  st.uid = o.uid;
+  if (isObj(o.seen)) Object.keys(o.seen).forEach(function (k) { if (typeof o.seen[k] === 'string') st.seen[k] = o.seen[k]; });
+  if (isObj(o.q)) {
+    Object.keys(o.q).forEach(function (k) {
+      var op = o.q[k];
+      if (isObj(op) && (op.t === 'up' || op.t === 'rm') && isObj(op.card)) st.q[k] = { t: op.t, card: op.card, at: Number(op.at) || 0, n: Number(op.n) || 0, bf: op.bf === true };
+    });
+  }
+  st.seq = Number(o.seq) || 0;
+  return st;
+}
+
+/**
+ * createSheetCards({ storage, getAuth () -> { url, anonKey, token, uid } | null, send (the page's fetch), now, setTimeout, clearTimeout, online () -> bool })
+ *   -> { notify (state), flush (), start (), online (), pending () }
+ */
+function createSheetCards(o) {
+  o = o || {};
+  var storage = o.storage || null;
+  var now = o.now || function () { return Date.now(); };
+  var send = o.send;
+  var setT = o.setTimeout || (typeof setTimeout !== 'undefined' ? setTimeout : null);
+  var clearT = o.clearTimeout || (typeof clearTimeout !== 'undefined' ? clearTimeout : null);
+  var st = null, busy = false, tries = 0, timer = null, soonTimer = null;
+
+  function auth() {
+    var a = null;
+    try { a = typeof o.getAuth === 'function' ? o.getAuth() : null; } catch (e) { a = null; }
+    if (!a || !a.url || !a.anonKey || !a.token || !a.uid || typeof send !== 'function') return null;
+    return a;
+  }
+  function load() {
+    if (st) return st;
+    var raw = null;
+    try { raw = storage ? storage.getItem(CARDS_KEY) : null; } catch (e) { raw = null; }
+    st = parseState(raw);
+    return st;
+  }
+  function save() { try { if (storage) storage.setItem(CARDS_KEY, JSON.stringify(st)); } catch (e) { /* kept in memory; the next save tries again */ } }
+  function isOnline() { try { return typeof o.online === 'function' ? !!o.online() : true; } catch (e) { return true; } }
+  function size() { return Object.keys(load().q).length; }
+
+  function queue(op, card, bf) { st.seq += 1; st.q[card.id] = { t: op, card: card, at: now(), n: st.seq, bf: bf === true }; }
+  function bfDone(uid) { try { var m = JSON.parse(storage.getItem(BF_KEY) || '{}'); return !!(m && m[uid]); } catch (e) { return false; } }
+  function bfMark(uid) { try { var m = {}; try { m = JSON.parse(storage.getItem(BF_KEY) || '{}') || {}; } catch (e) { m = {}; } m[uid] = 1; storage.setItem(BF_KEY, JSON.stringify(m)); } catch (e) { /* asked again next time: the server's per-row upsert makes that harmless */ } }
+
+  function soon() {
+    if (!setT) { flush(); return; }
+    if (soonTimer) return;
+    soonTimer = setT(function () { soonTimer = null; flush(); }, DEBOUNCE_MS);
+  }
+
+  function notify(state) {
+    try {
+      var a = auth();
+      if (!a) return;
+      load();
+      var cur = cardsOf(state);
+      if (st.uid !== a.uid) { // a login first seen on this phone: what is already on the sheets goes up once as a backfill (never again for this user)
+        st = { v: 1, uid: a.uid, seen: {}, q: {}, seq: 0 };
+        var t0 = now();
+        var first = !bfDone(a.uid);
+        Object.keys(cur).forEach(function (id) {
+          if (cur[id].at > 0 && t0 - cur[id].at < NEW_MS) return; // new: a normal add below
+          st.seen[id] = cur[id].sheet_name;
+          if (first) queue('up', cur[id], true);
+        });
+        bfMark(a.uid);
+      }
+      Object.keys(cur).forEach(function (id) {
+        if (st.seen[id] === undefined || st.seen[id] !== cur[id].sheet_name) { queue('up', cur[id]); st.seen[id] = cur[id].sheet_name; }
+      });
+      Object.keys(st.seen).forEach(function (id) {
+        if (cur[id]) return;
+        var at = id.lastIndexOf('|');
+        queue('rm', { id: id, cert: id.slice(at + 1), sheet_id: id.slice(0, at) });
+        delete st.seen[id];
+      });
+      save();
+      soon();
+    } catch (e) { /* best effort: the Sheet is never held up */ }
+  }
+
+  function post(a, rows) {
+    return send(a.url.replace(/\/+$/, '') + '/rest/v1/' + TABLE + '?on_conflict=user_id,cert,sheet_id', {
+      method: 'POST',
+      headers: { apikey: a.anonKey, authorization: 'Bearer ' + a.token, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(rows),
+    });
+  }
+  function patch(a, card, at) {
+    return send(a.url.replace(/\/+$/, '') + '/rest/v1/' + TABLE + '?user_id=eq.' + encodeURIComponent(a.uid) + '&cert=eq.' + encodeURIComponent(card.cert) +
+      '&sheet_id=eq.' + encodeURIComponent(card.sheet_id), {
+      method: 'PATCH',
+      headers: { apikey: a.anonKey, authorization: 'Bearer ' + a.token, 'content-type': 'application/json', prefer: 'return=minimal' },
+      body: JSON.stringify(removalBody(at)),
+    });
+  }
+  function withTimeout(p) {
+    if (!setT) return p;
+    return new Promise(function (resolve, reject) {
+      var id = setT(function () { reject(new Error('timeout')); }, TIMEOUT_MS);
+      p.then(function (v) { if (clearT) clearT(id); resolve(v); }, function (e) { if (clearT) clearT(id); reject(e); });
+    });
+  }
+
+  function retryLater() {
+    if (timer || !setT) return;
+    var ms = BACKOFF_MS[Math.min(tries, BACKOFF_MS.length - 1)];
+    tries += 1;
+    timer = setT(function () { timer = null; flush(); }, ms);
+  }
+
+  /** Sends what waits. One run at a time; a call that fails leaves its ops queued and tries again later. */
+  function flush() {
+    try {
+      if (busy) return Promise.resolve();
+      var a = auth();
+      if (!a || !isOnline()) return Promise.resolve();
+      load();
+      if (st.uid !== a.uid || !size()) return Promise.resolve();
+      busy = true;
+      var snapshot = Object.keys(st.q).map(function (id) { return st.q[id]; });
+      var ups = snapshot.filter(function (op) { return op.t === 'up'; });
+      var rms = snapshot.filter(function (op) { return op.t === 'rm'; });
+      var failed = false;
+      var done = function (ops) { ops.forEach(function (op) { var cur = st.q[op.card.id]; if (cur && cur.n === op.n) delete st.q[op.card.id]; }); save(); };
+      var chain = Promise.resolve();
+      var addChunk = function (chunk) {
+        chain = chain.then(function () {
+          if (failed) return null;
+          var rows = chunk.map(function (op) { return upsertBody(a.uid, op.card, op.at, op.bf); });
+          return withTimeout(Promise.resolve(post(a, rows))).then(function (r) { if (r && r.ok) done(chunk); else failed = true; }, function () { failed = true; });
+        });
+      };
+      for (var i = 0; i < ups.length; i += BATCH) addChunk(ups.slice(i, i + BATCH));
+      rms.forEach(function (op) {
+        chain = chain.then(function () {
+          if (failed) return null;
+          return withTimeout(Promise.resolve(patch(a, op.card, op.at))).then(function (r) { if (r && r.ok) done([op]); else failed = true; }, function () { failed = true; });
+        });
+      });
+      return chain.then(function () {
+        busy = false;
+        if (failed) retryLater(); else tries = 0;
+        if (!failed && size()) return flush(); // something was queued while this ran
+        return null;
+      }, function () { busy = false; retryLater(); });
+    } catch (e) { busy = false; return Promise.resolve(); }
+  }
+
+  /** A page that starts with changes still waiting (a reload, a connection that was down). */
+  function start() { try { if (size()) flush(); } catch (e) { /* quiet */ } }
+  function onlineAgain() { tries = 0; start(); }
+
+  return { notify: notify, flush: flush, start: start, online: onlineAgain, pending: size };
+}
+
+window.SheetCards = {
+  CARDS_KEY: CARDS_KEY,
+  BF_KEY: BF_KEY,
+  GRADERS: GRADERS,
+  TABLE: TABLE,
+  cardsOf: cardsOf,
+  upsertBody: upsertBody,
+  removalBody: removalBody,
+  parseState: parseState,
+  createSheetCards: createSheetCards,
+};
+})();
 /* SHEET-CORE:END */
 </script>
 
@@ -31149,7 +31397,7 @@ window.SheetSync = {
     var swipe = null, swipeEatUntil = 0, touchAt = null, renderLater = false;
     var nameMode = 'new';
     var editKey = null; // the cert whose price paid is open in the editor
-    var sync = null, offTimer = null; // the owner's Google Sheet sync (made once an owner uses the Sheet), and the "tap again to stop" window
+    var sync = null, cards = null, offTimer = null; // the owner's Google Sheet sync (made once an owner uses the Sheet), and the "tap again to stop" window
     var toPending = null, toToastTimer = null; // "Add to sheet" from the Slabs pile: the certs the picker is open for, and its note's timer
     var undoSlot = null, undoSeq = 0;          // the one thing Undo can take back right now (a Clear, a Delete, a Remove): { id, kind, snap, until }
     var moves = [];                            // locked cards that moved off a sheet of the person's onto a Locked sheet: [{ from, to }], told once on the Sheet screen
@@ -31192,11 +31440,29 @@ window.SheetSync = {
     function ensureBook() {
       if (!book) {
         // while an Undo is on offer the Google Sheet is told nothing about the change (sync.notify(wait)): an Undo then leaves nothing to send
-        book = window.SheetBook.createSheetBook({ storage: host.storage ? host.storage() : null, now: now, onSave: function () { if (sync) sync.notify(undoLeft()); } });
+        book = window.SheetBook.createSheetBook({ storage: host.storage ? host.storage() : null, now: now, onSave: function () { if (sync) sync.notify(undoLeft()); cardsNotify(); } });
         ensureSync();
+        ensureCards();
       }
       return book;
     }
+    // ── the Sheet's cards kept in our own Supabase (Josh 12/14: the weekly minimum counts them). Best effort and silent: scanner/sheetCards.js
+    // compares the book with what it already sent after every save (an add, a Remove, a Clear, a Delete and their Undo are all just that),
+    // and host.cards() answers null for a signed-out or demo page, in which case nothing is sent. It can never stop the Sheet.
+    function ensureCards() {
+      if (cards || !host || !book || typeof host.cards !== 'function' || typeof host.send !== 'function' || !window.SheetCards) return cards;
+      try {
+        cards = window.SheetCards.createSheetCards({
+          storage: host.storage ? host.storage() : null, getAuth: function () { return host.cards(); }, send: host.send, now: now,
+          setTimeout: function (f, ms) { return setTimeout(f, ms); }, clearTimeout: function (id) { clearTimeout(id); },
+          online: function () { try { return typeof host.online === 'function' ? !!host.online() : true; } catch (e) { return true; } },
+        });
+        cards.notify(book.state());
+        try { if (typeof window.addEventListener === 'function') window.addEventListener('online', function () { try { cards.online(); } catch (e) { /* quiet */ } }); } catch (e) { /* no event */ }
+      } catch (e) { cards = null; }
+      return cards;
+    }
+    function cardsNotify() { try { if (cards && book) cards.notify(book.state()); } catch (e) { /* the Sheet goes on */ } }
     /** Milliseconds an Undo is still on offer (0 when none). */
     function undoLeft() { return undoSlot && now() < undoSlot.until ? undoSlot.until - now() : 0; }
     /** Makes a Clear, Delete or Remove undoable: one slot (a newer change replaces an older one). -> its token for v3('undo', token). */
@@ -31229,6 +31495,13 @@ window.SheetSync = {
       var has = false;
       try { has = !!(host.storage && host.storage() && host.storage().getItem('iopSheetSync')); } catch (e) { has = false; }
       if (has) { ensureBook(); ensureSync(); }
+    }
+    /** A reload with cards still waiting to be sent (a failed call, no signal): they go out without the Sheet being opened. */
+    function bootCards() {
+      if (cards || !host || !allowed()) return;
+      var has = false;
+      try { has = !!(host.storage && host.storage() && host.storage().getItem('iopSheetCards')); } catch (e) { has = false; }
+      if (has) { ensureBook(); if (cards) cards.start(); }
     }
 
     function wire() {
@@ -31348,6 +31621,7 @@ window.SheetSync = {
     function refresh() {
       if (on && !allowed()) leave();
       bootSync();
+      bootCards();
     }
     function paneActivate() { active = true; if (on) render(); }
     // Leaving the Scanner (Settings, another tab) closes the Sheet: coming back always shows Slabs (Penguin, 11/25). Its certs are
@@ -42091,7 +42365,9 @@ var CompsPane = (function () {
       if (!box || !ux3.snaps) return;
       ux3.drag = { y: ev.clientY, id: ev.pointerId, moved: false, vis0: ux3VisNow(), vis: 0, s: [{ y: ev.clientY, t: Date.now() }], onGrab: onGrab };
       ux3.drag.vis = ux3.drag.vis0;
-      try { if (box.setPointerCapture) box.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the sheet */ }
+      // a finger is captured at once (the drag follows it); a MOUSE only once it really drags (ux3PMove): captured on the press, a desktop click landed on the sheet, not the button (12/13)
+      ux3.drag.mouse = ev.pointerType === 'mouse';
+      if (!ux3.drag.mouse) { try { if (box.setPointerCapture) box.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the sheet */ } }
     }
     function ux3PMove(ev) {
       var d = ux3.drag;
@@ -42099,6 +42375,7 @@ var CompsPane = (function () {
       var dy = ev.clientY - d.y;
       if (!d.moved && Math.abs(dy) < 6) return;
       d.moved = true;
+      if (d.mouse) { try { var bx = ux3.parts.sheetbox; if (bx && bx.setPointerCapture) bx.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the sheet */ } }
       ux3.dragged = Date.now();
       try { if (ev.cancelable) ev.preventDefault(); } catch (e) { /* passive */ }
       var list = ux3SnapList(), lo = list.length ? list[0].vis : 30, hi = list.length ? list[list.length - 1].vis : 300;
@@ -45811,6 +46088,17 @@ var CompsPane = (function () {
       // called with the owner's own Apps Script address once the owner has linked one (scanner/sheetSync.js); with no link nothing is sent.
       isOwner: function () { return barRole() === 'owner'; },
       send: function (url, req) { return window.fetch(url, req); },
+      // the Sheet's cards go to our app_sheet_cards table (scanner/sheetCards.js) with this login's own token; null (nothing is sent) when
+      // signed out, in demo mode, or without the page's Supabase address and key
+      cards: function () {
+        try {
+          if (!session || !session.access_token || !SB_URL || !SB_ANON) return null;
+          if (typeof IOPDemo !== 'undefined' && IOPDemo.state && IOPDemo.state.active) return null;
+          var who = tabWho();
+          if (!who || who.slice(0, 2) !== 'u:') return null;
+          return { url: SB_URL, anonKey: SB_ANON, token: session.access_token, uid: who.slice(2) };
+        } catch (e) { return null; }
+      },
       online: function () { return navigator.onLine !== false; },
       inApp: function () { return bridge.isAvailable(); },
       parse: function (raw, scan, format) { return Certs.parseOneCert(raw, { scan: !!scan, format: format || '', buyGraders: SHEET_GRADERS }); },
