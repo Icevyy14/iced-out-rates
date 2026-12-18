@@ -42187,7 +42187,7 @@ var CompsPane = (function () {
       return false;
     }
     function ux3Click(ev) {
-      if (ux3.dragged && Date.now() - ux3.dragged < 450) return; // the click that ends a drag is never a tap (ux3ClickGuard stops it first)
+      if (ux3IsDragClick(ev)) return;
       var onbEl = ux3Closest(ev, '[data-u3-onb]'); // the sourcer's first-run intro: Next / Back / Skip / Done
       if (onbEl) { ux3OnbAct(String(onbEl.getAttribute('data-u3-onb'))); return; }
       if (ux3Closest(ev, '.u3-grab')) { ux3Cycle(); return; } // a plain tap on the handle: the next stop up, from the top back to the peek
@@ -42209,7 +42209,7 @@ var CompsPane = (function () {
       if (act === 'extscan') { extSetOn(!extOn()); ux3Render(); return; } // Settings > External scanner: this phone only (localStorage), at once
       if (act === 'hide' || act === 'unhide') { try { setSellerMode(act === 'hide' ? !sellerMode : false); } catch (e) { /* stays */ } ux3Render(); return; } // a plain toggle: the eye button flips it, the Hidden label shows the numbers again with one tap
       if (act === 'sheet') { ux3Cycle(); return; }
-      if (act === 'pile') { ux3SetTab('pile'); return; }
+      if (act === 'pile') { ux3.pilePress = null; ux3SetTab('pile'); return; }
       if (act.indexOf('kind:') === 0) { try { SinglesPane.setKind(act.slice(5), { tap: true }); } catch (e) { /* the page reads the mode next frame */ } ux2.last = ''; ux3Render(); return; }
       if (act === 'flash') { var tb2 = document.getElementById('sc-sg-torch'); if (tb2 && tb2.click && !tb2.hidden) tb2.click(); else ux3Toast('This camera has no flashlight'); return; }
       if (act === 'zoom') { try { var zb = document.getElementById('sc-sg-zoom'); if (zb && zb.click) zb.click(); } catch (e) { /* stays */ } setTimeout(ux3Render, 160); return; }
@@ -42448,11 +42448,12 @@ var CompsPane = (function () {
     function ux3PDown(ev) {
       if (ev.pointerType === 'mouse' && ev.button !== 0) return;
       if (ux3.drag) return;
+      var pileTap = ev.pointerType === 'touch' && !!ux3Closest(ev, '.u3-strip[data-u3-act="pile"]');
+      ux3.pilePress = pileTap ? { id: ev.pointerId, lastDrag: ux3.dragged } : null;
       var onGrab = !!ux3Closest(ev, '.u3-grab');
       if (!onGrab && (ux3.stop === 'full' || ux3Closest(ev, 'input,textarea,select'))) return; // at the full stop the body scrolls; the handle always drags
       var box = ux3.parts.sheetbox;
       if (!box || !ux3.snaps) return;
-      var pileTap = ev.pointerType === 'touch' && !!ux3Closest(ev, '.u3-strip[data-u3-act="pile"]');
       var captureOnMove = ev.pointerType === 'mouse';
       ux3.drag = { y: ev.clientY, id: ev.pointerId, moved: false, vis0: ux3VisNow(), vis: 0, s: [{ y: ev.clientY, t: Date.now() }], onGrab: onGrab,
         threshold: pileTap ? 12 : 6, captureOnMove: captureOnMove };
@@ -42492,6 +42493,7 @@ var CompsPane = (function () {
       if (!d) return;
       if (ev && ev.pointerId !== undefined && d.id !== ev.pointerId) return;
       ux3.drag = null;
+      if (ev && ev.type === 'pointercancel') ux3.pilePress = null;
       var box = ux3.parts.sheetbox;
       try { if (box && box.releasePointerCapture && ev && ev.pointerId !== undefined) box.releasePointerCapture(ev.pointerId); } catch (e) { /* already released */ }
       if (!d.moved) { try { if (box && box.style) { box.style.transition = ''; box.style.transform = ''; } } catch (e) { /* gone */ } return; } // a tap: the click does the work
@@ -42515,9 +42517,15 @@ var CompsPane = (function () {
       try { if (box && box.style) { box.style.transition = ''; box.style.transform = ''; } } catch (e) { /* gone */ }
       ux3SetStop(best ? best.name : ux3.stop);
     }
-    /** A click that comes right after a drag is the lift of the finger, never a tap on whatever it ended over. */
+    /** Ignore a drag's trailing click. Allow only a new matching Pile touch while the old drag is still recent. */
+    function ux3IsDragClick(ev) {
+      if (!ux3.dragged || Date.now() - ux3.dragged >= 450) return false;
+      var press = ux3.pilePress;
+      return !(press && press.lastDrag === ux3.dragged && ev.pointerType === 'touch' && press.id === ev.pointerId &&
+        ux3Closest(ev, '.u3-strip[data-u3-act="pile"]'));
+    }
     function ux3ClickGuard(ev) {
-      if (ux3.dragged && Date.now() - ux3.dragged < 450) { try { ev.stopPropagation(); ev.preventDefault(); } catch (e) { /* nothing to stop */ } }
+      if (ux3IsDragClick(ev)) { try { ev.stopPropagation(); ev.preventDefault(); } catch (e) { /* nothing to stop */ } }
     }
     function ux3NoMenu(ev) { var t = ev && ev.target; if (t && t.closest && t.closest('input,textarea')) return; try { ev.preventDefault(); } catch (e) { /* nothing to stop */ } }
     function ux3NoSelect(ev) { ux3NoMenu(ev); }
