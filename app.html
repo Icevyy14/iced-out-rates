@@ -43804,7 +43804,7 @@ var CompsPane = (function () {
     // changes nothing else), and asks for a tap's slab (scanTap) or photo (takePhoto). A cert the app reads comes back through
     // window.penguinScan -> handleScanned, the same path as always; a photo goes to the Singles pane's matchPhoto unchanged. Apps below 6
     // (1.10 to 1.13) and a phone's browser never get here: the page's own camera, exactly as before. The Sheet keeps its own camera.
-    var surf = { shown: false, last: null, seq: 0, on: false, starting: false, live: false, reason: '', torch: false, torchOn: false, purpose: '', startTimer: null, poll: null, rafWaiting: false, listening: false };
+    var surf = { shown: false, last: null, seq: 0, on: false, starting: false, awaitingLayout: false, live: false, reason: '', torch: false, torchOn: false, purpose: '', startTimer: null, poll: null, rafWaiting: false, listening: false };
     var surfPhotos = NativeSurface.createRequests({ none: function (id) { return { id: id, took: 'none', jpeg: null, width: 0, height: 0, reason: 'timeout' }; } });
     var surfTaps = NativeSurface.createRequests({ timeoutMs: 3000 }); // the app's own tap rule waits up to 2 s for a code
     var SURFACE_START_MS = 10000; // an app that says nothing at all about a start this long: the frame says the camera didn't start
@@ -43825,11 +43825,18 @@ var CompsPane = (function () {
       try { vv = window.visualViewport || null; } catch (e) { vv = null; }
       var watched = true;
       try { watched = !camPaused(); } catch (e) { watched = true; }
-      return NativeSurface.rectMessage(sgCam.getBoundingClientRect(), g, vv, { watched: watched, radius: 0 });
+      var rect = sgCam.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0) && ux3 && ux3.on && ux3.tab === 'scan' && ux3.parts.cam) {
+        // The old camera element can still be hidden during a tab transition.
+        rect = ux3.parts.cam.getBoundingClientRect();
+      }
+      return NativeSurface.rectMessage(rect, g, vv, { watched: watched, radius: 0 });
     }
     /** Sends `msg` when it differs enough from the last one sent; seq grows by one per message actually sent. */
-    function surfaceSend(msg) {
-      if (!NativeSurface.changedEnough(surf.last, msg)) return false;
+    function surfaceSend(msg, force) {
+      // Android ignores a shown layout with no size. Do not cache it as delivered.
+      if (msg.shown && !(msg.rect.w > 0 && msg.rect.h > 0)) return false;
+      if (!force && !NativeSurface.changedEnough(surf.last, msg)) return false;
       msg.seq = surf.seq + 1;
       if (!bridge.setScanSurface(msg)) return false;
       surf.seq = msg.seq;
@@ -43839,7 +43846,8 @@ var CompsPane = (function () {
     function surfaceSync() {
       surf.rafWaiting = false;
       if (!surf.shown) return;
-      if (!nativeSurfaceHere()) { surfaceHide(); return; }
+      if (!nativeSurfaceHere() || ux3AwayFromScan()) { surfaceHide(); return; }
+      if (surf.awaitingLayout && surf.starting) { surfaceStartWhenPlaced(); return; }
       surfaceSend(surfaceMessage());
       surfacePurpose(false); // the login's raw-card access can arrive after Scan opened (Slab until then): only a change is sent
     }
@@ -43878,6 +43886,7 @@ var CompsPane = (function () {
     function surfaceHide() {
       if (!surf) return; // called before this part of the page has run (a panel at launch): there is no surface yet
       var wasShown = surf.last && surf.last.shown;
+      surf.awaitingLayout = false;
       surf.shown = false;
       if (surf.poll) { clearInterval(surf.poll); surf.poll = null; }
       if (surf.startTimer) { clearTimeout(surf.startTimer); surf.startTimer = null; }
@@ -43901,6 +43910,16 @@ var CompsPane = (function () {
       if (!force && key === surf.purpose) return;
       if (bridge.setScanPurpose(k, byItself)) surf.purpose = key;
     }
+    function surfaceStartWhenPlaced() {
+      // The native view may have been discarded without changing the screen
+      // size. Place it again before every start. A zero-size layout waits for
+      // the existing resize/animation-frame sync, bounded by the startup timer.
+      if (!surf.shown || !surf.starting || !surf.awaitingLayout || ux3AwayFromScan()) return;
+      if (!surfaceSend(surfaceMessage(), true)) return;
+      surf.awaitingLayout = false;
+      surfacePurpose(false);
+      bridge.setScanCamera(true);
+    }
     /** The camera on (the frame's camera button, or the camera starting by itself on Scan). */
     function surfaceCameraOn() {
       if (!surfaceShow()) return false;
@@ -43909,12 +43928,14 @@ var CompsPane = (function () {
       surf.starting = true;
       surf.reason = '';
       tellCamera({ starting: true });
-      bridge.setScanCamera(true);
+      surf.awaitingLayout = true;
+      surfaceStartWhenPlaced();
       if (denied) bridge.openAppSettings(); // turned off in the phone's Settings: the button takes him there (the camera starts on return)
       if (surf.startTimer) clearTimeout(surf.startTimer);
       surf.startTimer = setTimeout(function () {
         surf.startTimer = null;
         if (!surf.starting) return;
+        surf.awaitingLayout = false;
         surf.starting = false;
         tellCamera({ on: false, msg: AutoScan.cameraHelp('failed', platform), why: 'failed' });
       }, SURFACE_START_MS);
@@ -43923,6 +43944,7 @@ var CompsPane = (function () {
     /** The camera off: the frame's opaque "Camera off" cover goes on FIRST, then the app stops its camera (never a see-through flash). */
     function surfaceCameraOff() {
       if (!surf || !surf.shown && !surf.on && !surf.starting) return;
+      surf.awaitingLayout = false;
       setNativeCamClass(false);
       if (surf.startTimer) { clearTimeout(surf.startTimer); surf.startTimer = null; }
       var had = surf.on || surf.starting;
@@ -45787,7 +45809,9 @@ var CompsPane = (function () {
       if (!openedHome && plan.settled && ids.indexOf('home') >= 0) {
         openedHome = true;
         if (!window.IOP_TEST_START_SCAN && !portalPane && !tabTapping && !sheetOn() && (oneScreen() ? !kindTapped : !singlesOn())) { // (tests of Scan itself start there)
-          if (!restorePlace(ids, plan.who) && !ux2Want()) enterPortal('home'); // the new look has no Home: it opens on Scan
+          // The new navigation owns its Home and Scan tabs. Mounting classic Home
+          // here can hide the camera after a reentrant native-camera redraw.
+          if (!ux3Want() && !restorePlace(ids, plan.who) && !ux2Want()) enterPortal('home');
         }
       }
       syncOneScreen(); // one screen: Scan's screen and its camera follow what is on show (it draws the switch too)
