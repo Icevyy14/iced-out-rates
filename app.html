@@ -22017,9 +22017,9 @@ function cardFields(card) {
     kind: card.kind || null,
     rarity: card.rarity || null,
   };
-  // A Japanese card keeps its language on the pile (and through a reload): it is priced at the sheet's Japanese %, never
-  // off an English band. An English card has no `lang` (exactly the line it always was).
-  if (card.lang === 'ja') fields.lang = 'ja';
+  // Preserve explicit language through a pile reload so pricing can reject unsupported or conflicting values.
+  if (card.lang != null) fields.lang = String(card.lang);
+  if (card.language != null) fields.language = String(card.language);
   return fields;
 }
 
@@ -22218,7 +22218,8 @@ function priceLines(lines, settings, price, money) {
       printing: line.printing, condition: line.condition, quantity,
       marketCents: line.marketCents, lowCents: line.lowCents, salesAvgCents: null,
     };
-    if (line.lang === 'ja') card.lang = 'ja'; // singles/comp.js finishRow's lang: the card's own language decides its price
+    if (line.lang != null) card.lang = line.lang;
+    if (line.language != null) card.language = line.language;
     const priced = price.priceCard(card, settings);
     const row = {
       key: line.key, quantity, outcome: null, why: null, marketCents: line.marketCents, lowCents: line.lowCents,
@@ -23852,7 +23853,8 @@ function pickLine(pick, price) {
     printing: orElse(pick.printing, ''), condition: pick.condition, quantity: pick.quantity,
     marketCents: price.market, lowCents: price.low, priceSource: price.source, priceAsOf: price.asOf, addedAt: 0,
   };
-  if (c.lang === 'ja') line.lang = 'ja'; // priced at the sheet's Japanese %, never off an English band
+  if (c.lang != null) line.lang = c.lang;
+  if (c.language != null) line.language = c.language;
   return line;
 }
 
@@ -24418,7 +24420,8 @@ function createSinglesFlow(deps) {
       year: card.year, era: card.era, kind: card.kind, rarity: card.rarity, printing: printing, condition: condition || 'NM', quantity: 1,
       marketCents: p.market, lowCents: p.low, salesAvgCents: null,
     };
-    if (card.lang === 'ja') c.lang = 'ja';
+    if (card.lang != null) c.lang = card.lang;
+    if (card.language != null) c.language = card.language;
     var r = SinglesPrice.priceCard(c, settings);
     return !r.rejected && !r.staffPrice;
   }
@@ -25659,6 +25662,14 @@ function cardLang(card) {
   return card && card.lang === 'ja' ? 'ja' : 'en';
 }
 
+/** The pricing boundary checks both explicit metadata fields. Older English records omit them. */
+function priceLanguage(card) {
+  const declared = [card?.lang, card?.language].map((value) => String(value ?? '').trim().toLowerCase()).filter(Boolean);
+  if (declared.every((value) => ['en', 'eng', 'english'].includes(value))) return 'en';
+  if (declared.every((value) => ['ja', 'jp', 'jpn', 'japanese'].includes(value))) return 'ja';
+  return null;
+}
+
 /** Whether a sheet buys cards in `lang` ('en'/'ja'). A sheet with no buyLanguages buys English only. */
 function buysLanguage(settings, lang) {
   const bought = (settings && BUY_LANGUAGES.includes(settings.buyLanguages)) ? settings.buyLanguages : DEFAULT_BUY_LANGUAGES;
@@ -25962,7 +25973,11 @@ function priceCard(card, settings, opts = {}) {
   // A language we do not buy is turned down before anything else is looked at (it wins over "no
   // market price"): a Japanese card is never priced off an English band, and the reverse.
   const magic = isMagic(card);
-  const lang = magic ? 'en' : cardLang(card);
+  const lang = priceLanguage(card);
+  if (lang === null || (magic && lang !== 'en')) {
+    const why = magic ? 'Magic singles must be English' : 'Card language is not bought or could not be confirmed';
+    return { rejected: true, reason: 'language', why, flags: [] };
+  }
   const langRejected = magic ? null : languageRejection(lang, settings);
   if (langRejected) return langRejected;
   const japanesePct = lang === 'ja' ? readJapanesePct(settings && settings.japanesePct) : null;
@@ -26251,6 +26266,7 @@ function validateSettings(raw) {
   return {
     schema: SCHEMA,
     rates: orderedRates(rates),
+    ...(src.appPointsUnderSheet === 0 ? { appPointsUnderSheet: 0 } : {}),
     buyConditions: { NM: 100, LP: condPct(bc.LP), MP: condPct(bc.MP), HP: condPct(bc.HP), DMG: condPct(bc.DMG) },
     minMarketCents: Number.isFinite(Number(src.minMarketCents)) ? Number(src.minMarketCents) : DEFAULT_MIN_MARKET_CENTS,
     maxCardsPerComp: Number.isFinite(Number(src.maxCardsPerComp)) ? Number(src.maxCardsPerComp) : DEFAULT_MAX_CARDS_PER_COMP,
@@ -26285,7 +26301,9 @@ function validateSettings(raw) {
 const APP_POINTS_UNDER_SHEET = 3;
 function underSheet(settings, points) {
   if (!settings || typeof settings !== 'object') return settings;
-  const p = typeof points === 'number' && isFinite(points) && points >= 0 ? points : APP_POINTS_UNDER_SHEET;
+  // A net consignor sheet has already had the business margin taken once.
+  const fallback = settings.appPointsUnderSheet === 0 ? 0 : APP_POINTS_UNDER_SHEET;
+  const p = typeof points === 'number' && isFinite(points) && points >= 0 ? points : fallback;
   const cut = (v) => (typeof v === 'number' && isFinite(v) ? Math.max(0, Math.round((v - p) * 100) / 100) : v);
   const out = Object.assign({}, settings);
   if (Array.isArray(settings.rates)) out.rates = settings.rates.map((r) => (r && typeof r === 'object' ? Object.assign({}, r, { pct: cut(r.pct) }) : r));
