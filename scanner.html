@@ -4456,6 +4456,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   #tab-scanner .sc-sh-to-sub{margin:0 0 10px;color:var(--sc-muted);font-size:var(--sc-fs-row);font-weight:700;line-height:1.4;}
   #tab-scanner .sc-sh-to-paid{display:flex;flex-direction:column;gap:6px;margin:0 0 12px;}
   #tab-scanner .sc-sh-to-paid[hidden]{display:none;}
+  #tab-scanner #sc-sh-to-list[hidden]{display:none;}
   #tab-scanner .sc-sh-to-preview{min-height:1.4em;margin:0;font-size:var(--sc-fs-row);font-weight:800;line-height:1.4;color:var(--sc-ink);}
   #tab-scanner .sc-sh-to-preview.sc-sh-bad{color:var(--sc-err-ink);}
   #tab-scanner .sc-sh-edit-note{margin:0;font-size:var(--sc-fs-row);font-weight:600;line-height:1.45;color:var(--sc-muted);}
@@ -19650,7 +19651,7 @@ function renderScan(m) {
 
 // ── Pile ────────────────────────────────────────────────────────────────
 //   m = { count, rows: [{ key, name, number, set, grade, grader, cert, imageUrl, payText, payKind ('' | 'no' | 'chk'), marketText, pctText, pending }],
-//         payText, marketText, underText, pctText, sentCount, canSheet, addable, hidden, raw: { slides, payText, cards } }
+//         payText, marketText, underText, pctText, sentCount, canSheet, canStartSheet, addable, hidden, raw: { slides, payText, cards } }
 
 function pileRow(r, hidden) {
   var bad = r.payKind === 'no', wait = r.payKind === 'chk';
@@ -19674,7 +19675,8 @@ RENDER.pile = function (m) {
     h += '<section class="u3-block" data-u3="pile-total"><div class="u3-eyebrow">' + esc(m.payLabel || 'You pay') + '</div><div class="u3-hero">' + heroNumber(m.payText || '$0.00', { size: 'md' }) +
       (!hidden && m.pctText ? '<div class="u3-pctcol"><div class="u3-pct u3-num" style="font-size:26px">' + esc(m.pctText) + '</div>' + (m.marketText ? '<div class="u3-of">of ' + esc(m.marketText) + ' market</div>' : '') + '</div>' : '') + '</div>' +
       '<div class="u3-stats" style="margin-top:10px;grid-template-columns:auto 1fr;gap:16px"><div style="background:none;border:0;padding:0"><div class="v">' + n + '</div><div class="l">' + (n === 1 ? 'card' : 'cards') + '</div></div>' +
-      '<div style="background:none;border:0;padding:0"></div></div></section>';
+      '<div style="background:none;border:0;padding:0"></div></div>' +
+      (m.canSheet && m.canStartSheet ? '<div class="u3-acts">' + button('New sheet from this pile', 'pnewsheet', { kind: 'secondary', icon: 'plus', grow: true }) + '</div>' : '') + '</section>';
     h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-list">' + rows.map(function (r) { return pileRow(r, hidden); }).join('') + '</section>';
     if (m.checkNote) h += '<p class="u3-note" style="display:flex;gap:8px;align-items:flex-start;color:var(--u3-c-warn)">' + icon('alert', 18) + '<span>' + esc(m.checkNote) + '</span></p>';
   }
@@ -31469,7 +31471,7 @@ window.SheetCards = {
         'sc-sh-delete-yes', 'sc-sh-delete-no', 'sc-sh-export', 'sc-sh-export-done', 'sc-sh-export-sub',
         'sc-sh-export-btns', 'sc-sh-export-note', 'sc-sh-export-copycost', 'sc-sh-cost',
         'sc-sh-edit', 'sc-sh-edit-form', 'sc-sh-edit-sub', 'sc-sh-edit-input', 'sc-sh-edit-note', 'sc-sh-edit-clear', 'sc-sh-edit-cancel',
-        'sc-sh-to', 'sc-sh-to-cancel', 'sc-sh-to-sub', 'sc-sh-to-list', 'sc-sh-to-form', 'sc-sh-to-name', 'sc-sh-to-toast', 'sc-sh-to-toast-text',
+        'sc-sh-to', 'sc-sh-to-title', 'sc-sh-to-cancel', 'sc-sh-to-sub', 'sc-sh-to-list', 'sc-sh-to-form', 'sc-sh-to-name', 'sc-sh-to-toast', 'sc-sh-to-toast-text',
         'sc-sh-to-paid-wrap', 'sc-sh-to-paid-label', 'sc-sh-to-paid', 'sc-sh-to-preview',
         'sc-sh-syncline', 'sc-sh-coll', 'sc-sh-coll-open', 'sc-sh-coll-done', 'sc-sh-coll-sub', 'sc-sh-coll-sync', 'sc-sh-coll-words', 'sc-sh-coll-now',
         'sc-sh-coll-sheet', 'sc-sh-coll-link', 'sc-sh-coll-cards', 'sc-sh-coll-empty',
@@ -32231,14 +32233,17 @@ window.SheetCards = {
         (pv.n < pv.all ? ' (' + plural(pv.all - pv.n, 'card has', 'cards have') + ' no market value, no cost)' : '');
     }
     /** Opens the picker for these certs. Nothing is written until a list is chosen. */
-    function openAddPicker(input, onConfirm) {
+    function openAddPicker(input, onConfirm, newOnly) {
       if (!canAdd()) return false;
       var certs = distinctCerts(input);
       if (!certs.length) return false;
       ensureBook();
       toPending = certs;
       toOnConfirm = onConfirm || null;
-      el['to-sub'].textContent = plural(certs.length, 'cert', 'certs') + ' from this pile. Pick a list, or start a new one.';
+      el['to-title'].textContent = newOnly ? 'New sheet from this pile' : 'Add to sheet';
+      el['to-sub'].textContent = plural(certs.length, 'cert', 'certs') + ' from this pile.' +
+        (newOnly ? '' : ' Pick a list, or start a new one.');
+      el['to-list'].hidden = !!newOnly;
       if (el['to-paid']) {
         if (el['to-paid-wrap']) el['to-paid-wrap'].hidden = !!toOnConfirm;
         el['to-paid'].value = '';
@@ -41365,10 +41370,11 @@ var CompsPane = (function () {
     }
     function ux3PileModel() {
       var pm = ux2PileModel();
-      var pay = 0, mk = 0, addable = 0, sent = 0, per = {};
+      var pay = 0, mk = 0, addable = 0, sent = 0, per = {}, canStartSheet = false;
       pile.list().forEach(function (c) {
         var key = pileMetaKey(c.grader, c.certKey);
-        if (ux3Sheeted(c)) sent++;
+        var onSheet = ux3Sheeted(c);
+        if (onSheet) sent++;
         var fg = ux2BatchFigures(c);
         if (fg.has) {
           pay += fg.shown.payoutCents;
@@ -41376,7 +41382,10 @@ var CompsPane = (function () {
             mk += fg.fig.marketCents;
             per[key] = { market: money(fg.fig.marketCents).replace(/\.00$/, ''), pct: Ux2.pctText(Math.round(fg.shown.payoutCents / fg.fig.marketCents * 1000) / 10) }; // each row's own percent of its own market
           }
-          if (!ux3Sheeted(c)) addable++;
+          if (!onSheet) {
+            addable++;
+            if (!ux2.rmPending[key]) canStartSheet = true;
+          }
         }
       });
       var raw = null;
@@ -41384,7 +41393,7 @@ var CompsPane = (function () {
       return {
         count: pm.count, payText: pm.total || money(pay), payLabel: ux2PayLabel() === 'We pay' ? 'You pay' : 'Your offer', hidden: !!sellerMode,
         marketText: mk > 0 ? money(mk).replace(/\.00$/, '') : '', pctText: mk > 0 && pay > 0 ? Ux2.pctText(Math.round(pay / mk * 1000) / 10) : '', underText: mk > pay && pay > 0 ? money(mk - pay).replace(/\.00$/, '') : '',
-        sentCount: sent, addable: addable, canSheet: !!SheetPane.canAdd(), raw: raw && raw.slides.length ? raw : null,
+        sentCount: sent, addable: addable, canStartSheet: canStartSheet, canSheet: !!SheetPane.canAdd(), raw: raw && raw.slides.length ? raw : null,
         rows: pm.rows.map(function (r) {
           var st = r.state;
           return {
@@ -42312,7 +42321,7 @@ var CompsPane = (function () {
       if (act === 'retry') { try { retryPending(a.getAttribute('data-key')); } catch (e) { /* stays */ } ux3Render(); return; }
       if (act === 'grader') { try { var gb = dom.graderPick.querySelector('[data-grader="' + a.getAttribute('data-grader') + '"]'); if (gb) gb.click(); } catch (e) { /* stays */ } ux3Render(); return; }
       if (act.indexOf('bmode:') === 0) { ux2SetBatch(act.slice(6) === 'batch'); return; }
-      if (act === 'bsheet') { if (ux2.batch) ux3AddToSheet(null, false, true); return; }
+      if (act === 'bsheet') { if (ux2.batch) ux3AddToSheet(null, 'batch'); return; }
       if (act === 'bnew') { ux2.sheetDone = null; ux3Render(); return; }
       if (act === 'bundo') { ux2BatchUndo(); return; }
       if (act === 'brm') { ux2BatchRemove(a.getAttribute('data-key')); return; }
@@ -42332,12 +42341,13 @@ var CompsPane = (function () {
       if (act === 'unq') { lkAct('unqueue', a.getAttribute('data-cert')); return; }
       if (act === 'refresh-alloc') { lkAct('alloc-refresh'); ux3Render(); return; }
       if (act === 'refresh-locks') { lkAct('locks-refresh'); ux3Render(); return; }
-      if (act === 'sheet1') { ux3AddToSheet(currentKey, true); return; }
+      if (act === 'sheet1') { ux3AddToSheet(currentKey, 'single'); return; }
       // Change price on the card on screen (ux3PriceSave saves; the form is the card's own)
       if (act === 'pedit') { ux3.peditKey = currentKey; ux3.peditErr = ''; ux3Render(); return; }
       if (act === 'pedit:cancel') { ux3.peditKey = null; ux3.peditErr = ''; ux3Render(); return; }
       if (act === 'pedit:reset') { if (currentKey) { pileAdjust = PileRates.setOverride(pileAdjust, currentKey, null); pileChanged(); } ux3.peditKey = null; ux3.peditErr = ''; ux3Render(); return; }
-      if (act === 'psheet') { ux3AddToSheet(null, false); return; }
+      if (act === 'psheet') { ux3AddToSheet(null); return; }
+      if (act === 'pnewsheet') { ux3AddToSheet(null, 'new'); return; }
     }
     /** The plain pocket calculator (Calc): one panel on top of whatever screen is up, the sum kept while it is closed and across tabs. Keys come from its buttons or a keyboard. */
     function ux3CalcEl() { try { return ux3.root.querySelector('[data-u3-calcp]'); } catch (e) { return null; } }
@@ -42471,12 +42481,14 @@ var CompsPane = (function () {
       ux3Render();
     }
     /** One Add to Sheet for a card (`only` = its pile key) or the whole pile (null): each with the price paid (what we pay) and its market, through the Sheet's own book. */
-    function ux3AddToSheet(only, single, batch) {
+    function ux3AddToSheet(only, mode) {
+      var single = mode === 'single', batch = mode === 'batch', newOnly = mode === 'new';
       var items = [], keys = [], left = 0;
       pile.list().forEach(function (c) {
         var key = pileMetaKey(c.grader, c.certKey);
         if (only && key !== only) return;
-        if (ux2IsSheeted(key) || (batch && ux2.rmPending[key])) return;
+        if ((batch || newOnly) && ux2.rmPending[key]) return;
+        if (newOnly ? ux3Sheeted(c) : ux2IsSheeted(key)) return;
         var fg = ux2BatchFigures(c);
         if (!fg.has) { left++; return; }
         var mk = typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null;
@@ -42502,7 +42514,7 @@ var CompsPane = (function () {
       }
       try {
         if (single) added(SheetPane.addBatch(items));
-        else if (!SheetPane.openAddPicker(items, added)) added(null);
+        else if (!SheetPane.openAddPicker(items, added, newOnly)) added(null);
       } catch (e) {
         added(null);
       }
