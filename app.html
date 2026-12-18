@@ -19508,7 +19508,10 @@ function idlePeek(m) {
     modeSeg(m) + scanModeChip(m) + typingRow(m) + pileStrip(m) +
     '<div class="u3-acts" data-u3-peekend="1">' + button(m.manualOpen ? 'Close typing' : 'Type a cert', 'manual', { kind: 'secondary', icon: 'keyboard', grow: true }) +
     '<button type="button" class="u3-disc" data-u3-act="hide" aria-label="' + (m.hidden ? 'Numbers are hidden' : 'Hide the numbers') + '">' + icon(m.hidden ? 'eye-off' : 'eye') + '</button>' +
-    button('Settings', 'tab:settings', { kind: 'secondary', icon: 'gear', sm: true }) + '</div>';
+    button('Settings', 'tab:settings', { kind: 'secondary', icon: 'gear', sm: true }) + '</div>' +
+    // Keep a short, useful expanded stop. At the peek this row is below the fold and cannot receive focus.
+    '<div class="u3-acts" style="padding-top:10px' + (m.stop === 'full' ? '' : ';visibility:hidden') + '">' +
+    button('Show camera', 'tab:scan', { kind: 'secondary', icon: 'camera', grow: true }) + '</div>';
 }
 
 // ── Batch (the running list: one Add to Sheet for all of it) ──
@@ -20831,11 +20834,13 @@ function createKeyScan(o) {
   }
   function done(r, term) {
     var fast = isBurst(r.chars.length, r.gaps, o);
-    var take = fast && !r.taint && (term !== 'idle' || r.chars.length >= (o.noSuffixMin || NO_SUFFIX_MIN));
-    if (!take) markBroke(r);
+    var take = fast && !r.taint && !r.damaged && (term !== 'idle' || r.chars.length >= (o.noSuffixMin || NO_SUFFIX_MIN));
+    if (!take && !o.keepFragments) markBroke(r);
     var t = trace(r, term, take);
     if (take && typeof o.onRead === 'function') { try { o.onRead({ text: r.chars, term: term, n: t.n, avg: t.avg, max: t.max }); } catch (e) { /* the listener's problem */ } }
-    return take;
+    // A discarded scanner burst must not click a focused button or tab away.
+    // Ordinary keyboard input, including a lone Enter or Tab, stays untouched.
+    return take || !!(o.keepFragments && r.scannerLike && term !== 'idle');
   }
   function end(term) { var r = run; run = null; stopTimer(); if (r) { markBroke(r); trace(r, term, false); } }
   function onIdle() { timer = null; var r = run; run = null; if (r) done(r, 'idle'); }
@@ -20849,11 +20854,25 @@ function createKeyScan(o) {
       if (k.kind === 'char') {
         if (run) {
           var gap = t - run.last;
-          if (gap > (o.maxGapMs || MAX_GAP_MS) || gap < 0) end('');
+          if (gap > (o.maxGapMs || MAX_GAP_MS) || gap < 0) {
+            // The start or end of a broken barcode can itself be a valid cert.
+            // Keep both pieces together until the terminator and reject the whole read.
+            if (o.keepFragments && gap <= idleMs) run.damaged = true;
+            else end('');
+          }
         }
         if (!run) { run = { chars: '', gaps: [], first: t, last: t, taint: brokeAt >= 0 && t - brokeAt <= TAIL_MS }; brokeAt = -1; }
-        else run.gaps.push(t - run.last);
-        run.chars += k.ch; run.last = t;
+        if (o.keepFragments) {
+          run.quick = run.chars.length && t - run.last <= o.avgGapMs ? run.quick + 1 : 1;
+          if (run.quick >= MIN_CHARS) run.scannerLike = true;
+        }
+        if (o.keepFragments && run.chars.length >= o.maxChars) {
+          run.damaged = true; // cap stored input while waiting for a terminator
+        } else {
+          if (run.chars.length) run.gaps.push(t - run.last);
+          run.chars += k.ch;
+        }
+        run.last = t;
         if (run.chars.length > (o.maxChars || MAX_CHARS)) { end(''); return false; }
         stopTimer();
         timer = setT(onIdle, idleMs);
@@ -20869,7 +20888,7 @@ function createKeyScan(o) {
       return false;
     },
     /** Drop a run in progress without tracing it (the page went away, or Pause was pressed). */
-    reset: function () { run = null; stopTimer(); },
+    reset: function () { run = null; brokeAt = -1; stopTimer(); },
     pending: function () { return run ? run.chars : ''; }
   };
 }
@@ -21030,6 +21049,11 @@ function createExtScan(o) {
   var p = {};
   Object.keys(o || {}).forEach(function (k) { p[k] = o[k]; });
   p.minChars = EXT_MIN_CHARS; p.avgGapMs = EXT_AVG_GAP_MS; p.maxGapMs = EXT_MAX_GAP_MS; p.noSuffixMin = EXT_MIN_CHARS; p.maxChars = EXT_MAX_CHARS;
+  // The general keyboard tester can flush after 150 ms. On the always-on listener
+  // a prefix would send a real lookup. Allow 1.2 s for stalled keys on suffix-less
+  // devices. Scanners with Enter or Tab still finish immediately.
+  p.keepFragments = true;
+  p.idleMs = 1200;
   return createKeyScan(p);
 }
 
@@ -41844,11 +41868,17 @@ var CompsPane = (function () {
           // measure in the sheet's own layout (offsetTop chain), so a transform or a drag in progress never skews it
           var top = function (el) { var y = 0, n = el; while (n && n !== box) { y += n.offsetTop || 0; n = n.offsetParent; } return y; };
           var pe = body.querySelector('[data-u3-peekend]'), he = body.querySelector('[data-u3-halfend]'), sl = body.querySelector('[data-u3="sales"]');
+          if (stop !== 'full' && body.scrollTop) body.scrollTop = 0; // leave any scroll through the details at the expanded stop
           var bodyTop = top(body);
           var peek = pe ? top(pe) + (pe.offsetHeight || 0) + 16 : vis;
           var halfEl = sl || he;
           var half = halfEl ? top(halfEl) + (halfEl.offsetHeight || 0) + 12 : peek + 140;
-          var content = bodyTop + (body.scrollHeight || bh) + 4; // all of it: a sheet with little in it does not open to an empty screen
+          // scrollHeight is at least the height of this flex-fill container, even
+          // on an empty Ready to scan screen. Measure the last visible child so
+          // expanding a short sheet never parks an empty panel over the camera.
+          var tail = body.lastElementChild;
+          while (tail && !tail.offsetHeight) tail = tail.previousElementSibling;
+          var content = tail ? top(tail) + tail.offsetHeight + 16 : bodyTop + (body.scrollHeight || bh) + 4;
           var full = Math.min(bh, Math.max(content, peek));
           peek = Math.min(peek, full); half = Math.min(Math.max(half, peek), full, peek + (full - peek) * 0.55); // the half stop never sits within a thumb of the top
           ux3.snaps = { min: gh, peek: Math.round(peek), half: Math.round(half), full: Math.round(full) };
@@ -41942,17 +41972,31 @@ var CompsPane = (function () {
     window.addEventListener('online', function () { try { if (ux3.on && lkView()) { lkLoadAlloc(true); lkLoadLocks(true); } } catch (e) { /* the next screen change reads them */ } });
     // (Android's web view skips an entry made with no tap since, so it is also re-made on a tap, as Scan's is.)
     document.addEventListener('pointerdown', function () { try { if (ux3.on) ux3SyncBack(); } catch (e) { /* Back follows on the next change */ } }, true);
+    function ux3AwayFromScan() { return !!(ux3 && ux3.on && ux3.tab !== 'scan'); }
     function ux3SetTab(tab) {
       if (!tab) return;
+      var wasScan = ux3.tab === 'scan';
       if (tab === 'search' && ux3.tab !== 'search') ux3.searchBack = ux3.tab === 'home' ? 'home' : 'sheet';
       if (tab !== 'settings') ux3.armedOut = false;
       if (tab !== ux3.tab) ux3.ask = null; // a Clear or Delete that was asked about is dropped when the screen changes (nothing was done)
       ux3.tab = tab; ux3.enter = true;
-      if (tab === 'scan') { try { if (portalPane) leavePortal(); } catch (e) { /* stays */ } ux3Resize(); }
+      if (wasScan && tab !== 'scan') {
+        // These tabs share the old scanner page. Hiding it with CSS leaves
+        // CameraX or a browser video stream running behind the other screens.
+        if (cam || cameraStarting || surfBusy() || (camOwner && camOwner.video())) closeCamera();
+        surfaceHide();
+      }
+      if (tab === 'scan') {
+        // Scan also works as a shortcut back to the viewfinder from expanded details.
+        ux3.stop = 'peek';
+        try { if (portalPane) leavePortal(); } catch (e) { /* stays */ }
+        ux3Resize();
+      }
       if ((tab === 'home' || tab === 'open' || tab === 'scan' || tab === 'locks') && lkView()) lkLoadAlloc(false); // older than 20 s: read again (the lane a card sits in must not be an old one)
       if ((tab === 'home' || tab === 'locks') && lkView()) lkLoadLocks(false);
       if (lkAllocV3()) lkAllocStart(); // the 30 s timer runs while any new-look screen is on and visible
       ux3Render();
+      if (!wasScan && tab === 'scan') autoCamera(); // respects the user's off choice, session and external reader
       ux3SyncBack();
     }
 
@@ -43819,7 +43863,7 @@ var CompsPane = (function () {
     }
     /** Entering Scan (the one screen, an app at 6): the surface is put under the box, with the camera off until setScanCamera. */
     function surfaceShow() {
-      if (!surf || !nativeSurfaceHere()) return false;
+      if (ux3AwayFromScan() || !surf || !nativeSurfaceHere()) return false;
       surfaceListen();
       if (!surf.shown) {
         surf.shown = true;
@@ -44078,6 +44122,7 @@ var CompsPane = (function () {
     var camVisObserver = null;
     /** Nothing is taken while a sheet is open over the camera (Settings, Rates, Edit card) or the camera view is scrolled off screen. */
     function camPaused() {
+      if (ux3AwayFromScan()) return true;
       if (!camOnScreen || !!(document.querySelector && document.querySelector('dialog[open]'))) return true;
       if (ux2 && ux2.kb && ux2.kb.on) return true; // the Scanner screen (an external barcode scanner): the camera is off and takes nothing
       // one screen: nothing is taken while the slab list is pulled up, or on its way up or down (sc-one-fly: a finger is over the camera,
@@ -44463,6 +44508,7 @@ var CompsPane = (function () {
     var scannerActive = false; // this tab is the one on screen
     var cameraStarting = false;
     function turnCameraOn() {
+      if (ux3AwayFromScan()) return; // a delayed permission check may finish after leaving Scan
       if (singlesOn() && !oneScreen()) return; // the old flow: Singles has its own camera, never two at once
       // App 1.14 (bridge 6) on Scan: the app's own camera behind the page; the page's camera is never opened here.
       if (nativeSurfaceHere()) {
@@ -44511,6 +44557,7 @@ var CompsPane = (function () {
     }
     /** -> true when the camera box is taken care of (the camera is starting or on, or a check that sets the box right is under way). */
     function autoCameraNow(early) {
+      if (ux3AwayFromScan()) return false;
       if (SinglesPane.claimsCamera()) return false; // Singles has its own camera (while it is on): never two at once
       if (ux2 && ux2.kb && ux2.kb.on) return false; // the Scanner screen (an external barcode scanner) holds the camera off until Camera is tapped
       if (portalOn()) return false; // portal shell: a portal pane (Home, Search, Collections, Account) is on: no camera at all
@@ -44557,6 +44604,7 @@ var CompsPane = (function () {
     }
 
     function startCamera() {
+      if (ux3AwayFromScan()) return Promise.resolve();
       var plan = AutoScan.startPlan({ hasMediaDevices: cameraSupported(), secure: window.isSecureContext });
       if (plan !== 'try') {
         dom.vfOffText.textContent = plan === 'unsupported' ? CAM_NONE : AutoScan.cameraHelp(plan, platform);
