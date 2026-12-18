@@ -13120,6 +13120,10 @@ function scannerSheetOf(sheet) {
  */
 function offerFor(card, choice, ctx) {
   var c = normalizeChoice(choice);
+  var rates = ctx.settings && ctx.settings.rates;
+  if (card.weeklyBuyingClosed || (Array.isArray(rates) && rates.length === 0)) {
+    return { rejected: true, why: 'No weekly buying rates are available.', rule: c.rule, weeklyBuyingClosed: true };
+  }
   var f = factsOf(card);
   var lower = c.mode === 'lower';
 
@@ -15607,7 +15611,7 @@ function cardFigures(entry, override, money, compedCents) {
   var o = normalizeOverride(override);
   var comped = compedCents !== undefined ? validCents(compedCents) : validCents(e.marketValueCents);
   var mEdit = o ? o.marketCents : null;
-  var payEdit = o ? o.payCents : null;
+  var payEdit = o && !(p && p.weeklyBuyingClosed) ? o.payCents : null;
   var priced = p && typeof p.payoutCents === 'number' ? p.payoutCents : null;
   var pay = priced;
   var fromMarket = false;
@@ -37469,12 +37473,13 @@ var CompsPane = (function () {
     }
 
     /** The rate sheets a card is priced from are in, for `rule` (the one picked on this phone, or 'all': the tab's own
-        load, which wants both). Flat prices on a typed percent: no sheet. Consignor prices on the public sheet. Normal
+        load, which wants both). Flat prices on a typed percent once the Scanner sheet has confirmed buying is open.
+        Consignor prices on the public sheet. Normal
         prices on the private Scanner sheet, which takes its answer to be KNOWN (`scannerKnown`: the sheet is in, or
         the server said there is none) and, while none is saved, on the public sheet too (Normal = the consignor
         rates then). A sheet that answered with nothing counts as in: the card is priced with what there is. */
     function sheetsInFor(rule) {
-      if (rule === 'flat') return true;
+      if (rule === 'flat') return scannerKnown;
       if (rule === 'consignor') return publicAnswered;
       if (rule === 'all') return scannerKnown && publicAnswered;
       return scannerKnown && (scannerSettings != null || publicAnswered);
@@ -38011,6 +38016,7 @@ var CompsPane = (function () {
       var prev = pileFactsFor(cert, g);
       var facts = {
         cert: cert, grader: g, title: title, titles: [title, lookup.cardTitle, lookup.cardName].filter(Boolean), clvCents: clvCents, triumphLastSaleCents: triumphLastSaleCents,
+        weeklyBuyingClosed: lookup.weeklyBuyingClosed === true,
         grade: gradeNum(lookup.grade), gradeText: lookup.grade ? String(lookup.grade) : null,
         confidence: lookup.confidence != null ? lookup.confidence : null,
         imageUrl: CardView.photoSrc(lookup.imageUrl) || null,
