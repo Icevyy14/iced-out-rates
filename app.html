@@ -15,6 +15,14 @@
 <meta name="supabase-anon-key" content="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBwZmhncnVycXV2bHlhYnR5bWJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU1MjYyNjcsImV4cCI6MjA5MTEwMjI2N30.ZcEPKRHI3kb3aA6iXmf1Mo42Dyqj9fx1I9ZMT2xk0fg">
 <title>Iced Out Penguin Pricing</title>
 <meta name="theme-color" content="#040308">
+<style>
+dialog#sc-card-photo{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;margin:0;padding:0;border:0;background:#101820;color:#fff}
+#sc-card-photo::backdrop{background:#101820}
+#sc-card-photo button{display:grid;place-items:center;width:100%;height:100%;box-sizing:border-box;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));border:0;background:none;color:inherit;cursor:zoom-out}
+#sc-card-photo img{width:100%;height:100%;min-height:0;object-fit:contain;pointer-events:none}
+#sc-card-photo span{position:absolute;inset:auto 16px max(16px,env(safe-area-inset-bottom));padding:8px;background:#101820e8;text-align:center}
+.sc-thumb img,.u3-thumb img,.u3-cm .pic img{cursor:zoom-in;-webkit-touch-callout:none;user-select:none}
+</style>
 <!-- The Scanner's colour theme, applied here in the head so the first paint is already in the chosen colours
      (scanner/theme.js: the list, the saved choice, window.IOPTheme). build-portal.js keeps this block on the two
      Scanner pages only (the browser one and the app one) and drops it from the others. With nothing saved it paints
@@ -16457,11 +16465,12 @@ function allocView(a, st) {
 // ── My locks ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The locks a view covers: 'week' (since the Friday 8 PM edge) or 'all' (whatever the function sent). Newest first as given. */
-function locksInScope(locks, nowMs, scope) {
+function locksInScope(locks, nowMs, scope, stamp) {
   var list = Array.isArray(locks) ? locks : [];
   if (scope !== 'week') return list.slice();
   var from = weekStartMs(nowMs);
-  return list.filter(function (l) { var t = msOf(l.lockedAt); return isNum(t) && t >= from; });
+  var field = stamp || 'lockedAt';
+  return list.filter(function (l) { var t = msOf(l[field]); return isNum(t) && t >= from; });
 }
 
 function oldestFirst(locks) {
@@ -18946,6 +18955,7 @@ function baseCss() {
     '.u3-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;background:' + C('surface3') + '}.u3-thumb .art em{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;padding:2px 3px;font:600 8px/1.15 var(--u3-body);font-style:normal;color:' + C('text2') + ';word-break:break-word}',
     '.u3-thumb .lab{position:absolute;left:3px;right:3px;top:3px;height:12px;background:' + C('white') + ';border-radius:2px}.u3-thumb .lab i{position:absolute;left:2px;top:2px;height:3px;width:14px;background:' + C('label-red') + ';border-radius:1px}',
     '.u3-thumb[data-grader=cgc] .lab i{background:' + C('label-blue') + '}.u3-thumb .art{position:absolute;left:5px;right:5px;top:18px;bottom:5px;border-radius:2px;background:' + C('surface3') + '}',
+    '.u3-photo-btn{padding:0;border:0;background:none;flex:none;border-radius:var(--u3-r-sm)}.u3-lr .u3-photo-btn{align-self:start}.u3-lr[data-photo]{grid-template-columns:auto minmax(0,1fr) auto}',
     '.u3-rm{width:44px;height:44px;display:grid;place-items:center;color:' + C('text2') + '}.u3-rm span{width:32px;height:32px;border-radius:50%;border:var(--u3-bw) solid ' + C('line2') + ';display:grid;place-items:center}.u3-rm .u3-ic{width:16px;height:16px}',
     // buttons
     '.u3-btn{height:50px;border-radius:var(--u3-r-pill);display:inline-flex;align-items:center;justify-content:center;gap:8px;font:700 16.5px var(--u3-display);padding:0 20px;white-space:nowrap;transition:transform var(--u3-m-fast) ease-out}',
@@ -18978,8 +18988,8 @@ function baseCss() {
     '.u3-grab{height:30px;display:grid;place-items:center;flex:none;width:100%;touch-action:none;cursor:grab}.u3-grab i{display:block;width:44px;height:5px;border-radius:3px;background:' + C('line2') + '}.u3-root[data-stop=min] .u3-sbody{visibility:hidden}',
     '.u3-sbody{flex:1;min-height:0;overflow:hidden;padding:0 16px 16px;display:flex;flex-direction:column;gap:8px}.u3-root[data-stop=full] .u3-sbody{overflow:auto;overscroll-behavior:contain}.u3-sbody>*{flex:none}',
     '.u3-peekrow{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow:hidden}',
-    '.u3-id{display:flex;align-items:flex-start;gap:10px}.u3-id>.u3-thumb{width:36px;height:50px;flex:none}.u3-id .t{flex:1;min-width:0}.u3-id .t b{display:block;font-weight:600;font-size:15.5px;line-height:1.2;letter-spacing:-.01em}.u3-id .t small{display:block;font-size:12.5px;color:' + C('text2') + ';font-weight:500;margin-top:2px}',
-    '.u3-id>button{color:' + C('text3') + ';width:44px;height:44px;display:grid;place-items:center;margin:-10px -8px 0 0;transition:transform var(--u3-m-base) var(--u3-m-out)}.u3-root[data-stop=full] .u3-id>button .u3-ic{transform:rotate(180deg)}',
+    '.u3-id{display:flex;align-items:flex-start;gap:10px}.u3-id>.u3-thumb,.u3-id>.u3-photo-btn .u3-thumb{width:36px;height:50px;flex:none}.u3-id .t{flex:1;min-width:0}.u3-id .t b{display:block;font-weight:600;font-size:15.5px;line-height:1.2;letter-spacing:-.01em}.u3-id .t small{display:block;font-size:12.5px;color:' + C('text2') + ';font-weight:500;margin-top:2px}',
+    '.u3-id>button[data-u3-act]{color:' + C('text3') + ';width:44px;height:44px;display:grid;place-items:center;margin:-10px -8px 0 0;transition:transform var(--u3-m-base) var(--u3-m-out)}.u3-root[data-stop=full] .u3-id>button[data-u3-act] .u3-ic{transform:rotate(180deg)}',
     '.u3-strip{display:flex;align-items:center;gap:8px;font-size:12.5px;color:' + C('text2') + ';font-weight:600;min-height:44px;width:100%;text-align:left}.u3-strip b{color:' + C('text') + '}.u3-strip .u3-ic{width:16px;height:16px;color:' + C('text3') + '}.u3-strip .u3-ic:first-child{color:' + C('ice') + '}.u3-strip .u3-ic:last-child{margin-left:auto}',
     '.u3-acts{display:flex;gap:8px;align-items:center}.u3-acts .u3-btn[data-kind=primary],.u3-acts .u3-btn[data-grow]{flex:1}.u3-acts .u3-btn{min-width:0}@media (max-width:380px){.u3-acts .u3-btn{padding:0 12px}}',
     '.u3-reason{font-size:13px;color:' + C('text2') + ';margin-top:-2px}',
@@ -19392,7 +19402,7 @@ function needsBlock(n, conf) {
 function lockBlock(k) {
   if (!k) return '';
   var tone = k.tone === 'ok' ? 'ok' : k.tone === 'bad' ? 'bad' : k.tone === 'warn' ? 'warn' : '';
-  var h = '<div class="u3-lock" data-u3="lock"><div class="s"' + (tone ? ' data-tone="' + tone + '"' : '') + ' role="status">' + esc(k.status || '') + '</div>' + (k.note ? '<p>' + esc(k.note) + '</p>' : '');
+  var h = '<div class="u3-lock" data-u3="lock"><div class="u3-eyebrow">Portal lock</div><div class="s"' + (tone ? ' data-tone="' + tone + '"' : '') + ' role="status">' + esc(k.status || '') + '</div>' + (k.note ? '<p>' + esc(k.note) + '</p>' : '');
   if (k.warn && k.warn.text) h += '<p class="u3-lkwarn" data-u3="rangewarn" data-tone="' + esc(k.warn.tone || 'warn') + '" role="status">' + icon('alert', 16) + '<span>' + esc(k.warn.text) + '</span></p>'; // the card's range is full or nearly full: said BEFORE it is queued
   if (k.confirmText) h += '<p>' + esc(k.confirmText) + '</p>';
   if (k.buttons && k.buttons.length) h += '<div class="u3-acts">' + k.buttons.map(function (b, i) { return '<button type="button" class="u3-btn" data-kind="' + (b.primary ? 'primary' : 'secondary') + '" data-sm="1" data-grow="1"' + (b.disabled ? ' disabled' : '') + ' data-u3-lk="' + esc(b.act) + '"' + (k.cert ? ' data-cert="' + esc(k.cert) + '"' : '') + '>' + esc(b.label) + '</button>'; }).join('') + '</div>';
@@ -19450,7 +19460,8 @@ function cardPeek(m) {
   if (c.offer && v.tone !== 'neg') h += offerBlock(c, hidden);
   else if (c.wait || c.avgPending) h += '<div class="u3-hero"><div class="u3-shim" style="width:200px;height:56px"></div></div>';
   if (c.triumphLine && !hidden) h += '<div class="u3-note" data-u3="triumphline">' + esc(c.triumphLine) + '</div>';
-  h += '<div class="u3-id">' + thumbHtml(c.imageUrl, '', c.name) + '<div class="t"><b>' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</b><small>' + esc(c.set || '') + (c.set && m.stop === 'peek' ? ' &middot; ' : '') + (m.stop === 'peek' ? 'Drag up for sales' : '') + '</small></div><button type="button" data-u3-act="sheet" aria-label="' + (m.stop === 'full' ? 'Show less' : 'Show more') + '">' + icon('chevron-up', 22) + '</button></div>';
+  var picture = thumbHtml(c.imageUrl, '', c.name);
+  h += '<div class="u3-id">' + (c.imageUrl ? photoButton(picture) : picture) + '<div class="t"><b>' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</b><small>' + esc(c.set || '') + (c.set && m.stop === 'peek' ? ' &middot; ' : '') + (m.stop === 'peek' ? 'Drag up for sales' : '') + '</small></div><button type="button" data-u3-act="sheet" aria-label="' + (m.stop === 'full' ? 'Show less' : 'Show more') + '">' + icon('chevron-up', 22) + '</button></div>';
   if (c.lock) h += lockBlock(c.lock);
   h += priceEditBlock(c.edit, hidden);
   h += typingRow(m) + pileStrip(m);
@@ -19876,7 +19887,8 @@ function lockRow3(r, hidden, kind) {
   var st = kind === 'queued' ? chip('Queued', { tone: 'ice' }) : kind === 'pending' ? chip('Not confirmed', { tone: 'warn' }) : kind === 'missed' ? chip('Not locked', { tone: 'neg' }) : chip('Locked', { tone: 'pos' });
   var nm = esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + (r.set ? ' <span class="set">&middot; ' + esc(r.set) + '</span>' : '');
   var right = kind === 'missed' ? '' : '<div class="u3-val"><div class="v u3-num">' + esc(r.you || '') + '</div>' + (!hidden && r.rate ? '<div class="p">' + esc(r.rate) + (r.market ? ' of ' + esc(r.market) : '') + '</div>' : '') + '</div>';
-  return '<div class="u3-lr" data-u3-lock="' + esc(r.cert) + '" data-status="' + (kind || 'locked') + '"><div class="l"><div class="u3-name">' + nm + '</div><div class="u3-meta">' + gradeChip(r.grader, r.grade, '') + st + (r.when ? '<span>' + esc(r.when) + '</span>' : '') + '</div>' +
+  var photo = r.imageUrl ? photoButton(thumbHtml(r.imageUrl, r.grader)) : '';
+  return '<div class="u3-lr" data-u3-lock="' + esc(r.cert) + '" data-status="' + (kind || 'locked') + '"' + (photo ? ' data-photo="1"' : '') + '>' + photo + '<div class="l"><div class="u3-name">' + nm + '</div><div class="u3-meta">' + gradeChip(r.grader, r.grade, '') + st + (r.when ? '<span>' + esc(r.when) + '</span>' : '') + '</div>' +
     (r.certText ? '<div class="u3-cert" data-u3="cert">' + esc(r.certText) + '</div>' : '') +
     (kind === 'queued' && r.note ? '<div class="u3-note">' + esc(r.note) + '</div>' : '') +
     (kind === 'missed' && r.reason ? '<div class="u3-note" data-u3="why">' + esc(r.reason) + '</div>' : '') +
@@ -20280,6 +20292,7 @@ function shareTextOf(m) {
   return bits.join(' · ');
 }
 function rawThumb(url) { return '<div class="u3-thumb u3-rthumb">' + (url ? '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>'; }
+function photoButton(markup) { return '<button type="button" class="u3-photo-btn" data-card-photo aria-label="Enlarge card photo">' + markup + '</button>'; }
 function salesRangeCard(m) {
   var key = RANGES.some(function (x) { return x[0] === m.range; }) ? m.range : '6M';
   var head = '<h2>' + icon('sales', 16) + 'Recent sales</h2>';
@@ -20312,7 +20325,8 @@ RENDER['card-detail'] = function (m) {
   h += '<div class="u3-scroll" data-u3="card-detail" data-src="' + esc(m.src || '') + '">';
   if (!m.title && !m.cert) return h + card(empty('That card is not here any more', 'It may have been taken off the sheet.', '', { icon: 'info', button: { text: 'Back', act: 'detail-back', kind: 'secondary' } }), { id: 'gone' }) + '</div>';
   var gradeNum = m.grade ? String(m.grade) : '';
-  h += '<section class="u3-card u3-idc" data-u3="identity">' + (m.kind === 'raw' ? rawThumb(m.imageUrl) : thumbHtml(m.imageUrl, m.grader, m.title)) + '<div class="t"><b>' + esc(m.title || (m.grader ? String(m.grader).toUpperCase() + ' ' : '') + 'cert ' + m.cert) + (m.number ? ' ' + esc(m.number) : '') + '</b>' +
+  var picture = m.kind === 'raw' ? rawThumb(m.imageUrl) : thumbHtml(m.imageUrl, m.grader, m.title);
+  h += '<section class="u3-card u3-idc" data-u3="identity">' + (m.imageUrl ? photoButton(picture) : picture) + '<div class="t"><b>' + esc(m.title || (m.grader ? String(m.grader).toUpperCase() + ' ' : '') + 'cert ' + m.cert) + (m.number ? ' ' + esc(m.number) : '') + '</b>' +
     (m.set ? '<small>' + esc(m.set) + '</small>' : '') + '<div class="u3-meta">' + (gradeNum ? gradeChip(m.grader, gradeNum, '') : m.grader ? chip(String(m.grader).toUpperCase(), { kind: 'quiet' }) : '') + (m.kind === 'raw' ? chip('Raw', { kind: 'quiet' }) : '') + (m.cert ? '<span class="u3-cert" style="margin:0">cert ' + esc(m.cert) + '</span>' : '') + '</div></div></section>';
   var hd = m.head;
   if (hd) {
@@ -28076,6 +28090,7 @@ window.SinglesPrice = {
       syncPending();
       jumpTo = 'w:' + id;
       render();
+      if (reuse == null && host && host.photoCaptured) host.photoCaptured();
       return id;
     }
     /** The match is back: its loading card leaves (the answer takes its place). -> whether the panel was showing it. */
@@ -31388,7 +31403,7 @@ window.SheetCards = {
     var nameMode = 'new';
     var editKey = null; // the cert whose price paid is open in the editor
     var sync = null, cards = null, offTimer = null; // the owner's Google Sheet sync (made once an owner uses the Sheet), and the "tap again to stop" window
-    var toPending = null, toToastTimer = null; // "Add to sheet" from the Slabs pile: the certs the picker is open for, and its note's timer
+    var toPending = null, toToastTimer = null, toOnConfirm = null; // "Add to sheet" from the Slabs pile: the certs the picker is open for, and its note's timer
     var undoSlot = null, undoSeq = 0;          // the one thing Undo can take back right now (a Clear, a Delete, a Remove): { id, kind, snap, until }
     var moves = [];                            // locked cards that moved off a sheet of the person's onto a Locked sheet: [{ from, to }], told once on the Sheet screen
 
@@ -31524,6 +31539,7 @@ window.SheetCards = {
       });
       on_(el['to-cancel'], 'click', function () { closeDialog(el.to); toPending = null; });
       on_(el.to, 'click', function (ev) { if (ev && ev.target === el.to) { closeDialog(el.to); toPending = null; } });
+      on_(el.to, 'close', function () { if (!el.to.open) { toPending = null; toOnConfirm = null; } });
       on_(el['to-paid'], 'input', previewPaid);
       on_(el['edit-form'], 'submit', function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); saveEdit(false); });
       on_(el['edit-clear'], 'click', function () { saveEdit(true); });
@@ -32178,14 +32194,16 @@ window.SheetCards = {
         (pv.n < pv.all ? ' (' + plural(pv.all - pv.n, 'card has', 'cards have') + ' no market value, no cost)' : '');
     }
     /** Opens the picker for these certs. Nothing is written until a list is chosen. */
-    function openAddPicker(input) {
+    function openAddPicker(input, onConfirm) {
       if (!canAdd()) return false;
       var certs = distinctCerts(input);
       if (!certs.length) return false;
       ensureBook();
       toPending = certs;
+      toOnConfirm = onConfirm || null;
       el['to-sub'].textContent = plural(certs.length, 'cert', 'certs') + ' from this pile. Pick a list, or start a new one.';
       if (el['to-paid']) {
+        if (el['to-paid-wrap']) el['to-paid-wrap'].hidden = !!toOnConfirm;
         el['to-paid'].value = '';
         el['to-paid-label'].textContent = paidMode() === 'one' ? 'Price paid ($)' : 'Total paid for these cards ($)';
         el['to-paid'].setAttribute('aria-label', el['to-paid-label'].textContent);
@@ -32201,14 +32219,17 @@ window.SheetCards = {
       var certs = toPending;
       if (!certs) return;
       var paid = null;
-      if (el['to-paid']) {
+      if (!toOnConfirm && el['to-paid']) {
         var c = window.SheetBook.parseDollars(el['to-paid'].value);
         if (c !== c) { previewPaid(); try { el['to-paid'].focus(); } catch (e) { /* no focus */ } return; } // not a price: nothing is added yet
         if (c != null) paid = paidMode() === 'one' ? { each: c } : { total: c };
       }
+      var onConfirm = toOnConfirm;
       var r = addCerts(certs, target, paid);
       toPending = null;
+      toOnConfirm = null;
       closeDialog(el.to);
+      if (onConfirm) { onConfirm(r); if (r.added) good(false); else bad(); return; }
       if (!r.ok) { addNote('Could not add to a sheet'); return; }
       addNote(addWords(r));
       if (r.added) good(false); else bad();
@@ -37427,6 +37448,85 @@ var CompsPane = (function () {
     function photoImg(src) {
       return '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" draggable="false" referrerpolicy="no-referrer">';
     }
+    // Use the same downloaded image that the thumbnail displays. Opening the
+    // photo takes precedence over opening or selecting the surrounding row.
+    var cardPhoto = null, cardPhotoPress = null, cardPhotoIgnoreRelease = false;
+    function previewImage(target) {
+      if (!window.HTMLDialogElement || !window.HTMLDialogElement.prototype.showModal || !target || !target.closest) return null;
+      var button = target.closest('[data-card-photo]');
+      var image = button ? button.querySelector('img') : target.closest('.sc-thumb img, .u3-thumb img, .u3-cm .pic img');
+      return image && image.naturalWidth > 0 ? image : null;
+    }
+    function showCardPhoto(image, fromPress) {
+      if (!image.isConnected) return;
+      if (!cardPhoto) {
+        cardPhoto = document.createElement('dialog');
+        cardPhoto.id = 'sc-card-photo';
+        cardPhoto.setAttribute('aria-label', 'Card photo');
+        cardPhoto.innerHTML = '<button type="button" aria-label="Close card photo"><img alt="Card photo" referrerpolicy="no-referrer"><span hidden>Photo unavailable. Tap to close.</span></button>';
+        var button = cardPhoto.querySelector('button');
+        var large = cardPhoto.querySelector('img');
+        var error = cardPhoto.querySelector('span');
+        var fallback = '';
+        button.addEventListener('pointerdown', function () { cardPhotoIgnoreRelease = false; });
+        button.addEventListener('click', function (ev) {
+          if (!cardPhotoIgnoreRelease || ev.detail === 0) cardPhoto.close();
+        });
+        large.addEventListener('error', function () {
+          if (!cardPhoto.open) return;
+          if (fallback && large.src !== fallback) { large.src = fallback; return; }
+          large.hidden = true;
+          error.hidden = false;
+        });
+        cardPhoto.addEventListener('close', function () {
+          large.removeAttribute('src');
+          applyCamWatch();
+        });
+        cardPhoto.openImage = function (src) {
+          fallback = src;
+          large.hidden = false;
+          error.hidden = true;
+          cardPhoto.showModal();
+          large.src = /^https:\/\/tcgplayer-cdn\.tcgplayer\.com\//.test(src)
+            ? src.replace(/_200w\.jpg$/, '_in_1000x1000.jpg') : src;
+        };
+        document.body.appendChild(cardPhoto);
+      }
+      if (cardPhoto.open) return;
+      cardPhotoIgnoreRelease = !!fromPress;
+      cardPhoto.openImage(image.currentSrc || image.src);
+      applyCamWatch();
+    }
+    function cancelCardPhotoPress() {
+      if (cardPhotoPress) clearTimeout(cardPhotoPress.timer);
+      cardPhotoPress = null;
+    }
+    document.addEventListener('click', function (ev) {
+      var image = previewImage(ev.target);
+      if (!image) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      showCardPhoto(image);
+    }, true);
+    document.addEventListener('pointerdown', function (ev) {
+      cancelCardPhotoPress();
+      if (ev.pointerType !== 'touch' || !ev.isPrimary) return;
+      var image = previewImage(ev.target);
+      if (!image) return;
+      cardPhotoPress = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, timer: setTimeout(function () {
+        cardPhotoPress = null;
+        showCardPhoto(image, true);
+      }, 500) };
+    }, true);
+    document.addEventListener('pointermove', function (ev) {
+      var press = cardPhotoPress;
+      if (press && ev.pointerId === press.id && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > 10) cancelCardPhotoPress();
+    }, true);
+    document.addEventListener('pointerup', cancelCardPhotoPress, true);
+    document.addEventListener('pointercancel', cancelCardPhotoPress, true);
+    document.addEventListener('contextmenu', function (ev) {
+      if (previewImage(ev.target)) ev.preventDefault();
+    }, true);
     /** A photo box for a row built as HTML. */
     function thumbHtml(url) {
       var s = photoUsable(url);
@@ -40386,9 +40486,10 @@ var CompsPane = (function () {
       } else if (!d.queued.length && !(d.pending && d.pending.length)) {
         h += '<div class="sc-card sc-lk-empty"><p class="sc-sub">Nothing here yet. Scan a slab on the Scan tab and lock it, and it shows up here.</p></div>';
       }
-      if (d.notLocked.length) {
-        h += '<section class="sc-card sc-lk-sec"><div class="sc-lk-sec-h"><h3 class="sc-h">Not locked</h3><span class="sc-lk-sec-n">' + d.notLocked.length + '</span></div><ul class="sc-lk-list">';
-        d.notLocked.forEach(function (m) { h += lkRowHtml(m, now, 'missed'); });
+      var missed = LockMode.locksInScope(d.notLocked, now, lk.scope, 'at');
+      if (missed.length) {
+        h += '<section class="sc-card sc-lk-sec"><div class="sc-lk-sec-h"><h3 class="sc-h">Not locked</h3><span class="sc-lk-sec-n">' + missed.length + '</span></div><ul class="sc-lk-list">';
+        missed.forEach(function (m) { h += lkRowHtml(m, now, 'missed'); });
         h += '</ul></section>';
       }
       lkUi.locks.innerHTML = h;
@@ -41009,6 +41110,7 @@ var CompsPane = (function () {
           if (nd) ux3LockState(nd, li);
         } catch (e) { /* the card just has no requirement line */ }
       }
+      c.imageUrl = photoUsable(f && f.imageUrl) || photoUsable(li && li.imageUrl);
       c.lane = ux3Lane(li);
       // Change price (Josh, 12/13: "no way to change the price / payout percentage per card"): the pile's own per-card override (PileRates.setOverride,
       // the old screen's editor), typed as dollars or a percent of market. Pricing screens only (never a lock-only sourcer), never in hide mode.
@@ -41043,9 +41145,9 @@ var CompsPane = (function () {
       try { var ze = document.getElementById('sc-sg-zoom'); m.zoom = ze && !ze.hidden ? String(ze.textContent || '').trim() : ''; } catch (e) { m.zoom = ''; }
       if (m.kind === 'raw' || m.rawPanel) { m.raw = SinglesPane.v3(); if (m.raw) m.raw.hidden = !!sellerMode || !!m.raw.hidden; m.noPile = true; }
       try {
-        if (m.rawAllowed && oneScreen()) {
+        if (oneCamHere()) {
           var co = document.getElementById('sc-sg-cam-off');
-          if (co && !co.hidden && !nativeSurfaceHere()) { var ct = document.getElementById('sc-sg-cam-text'); m.camera = { off: true, text: ct ? String(ct.textContent || '') : '' }; }
+          if (co && !co.hidden) { var ct = document.getElementById('sc-sg-cam-text'); m.camera = { off: true, text: ct ? String(ct.textContent || '') : '' }; }
         }
       } catch (e) { m.camera = null; }
       // In the Android/iPhone app the camera is the app's own, so the pane's off card is not drawn. With it off while Auto or Slab need it (Raw starts with its camera off, and a flip never turns it
@@ -41204,7 +41306,7 @@ var CompsPane = (function () {
     }
     function ux3LockRow(l, now) {
       var r = LockMode.lockRow(l, now), parts = CardView.shortCard(l.card || '');
-      return { name: parts.card || r.name, number: parts.number || '', set: parts.set || '', grader: l.grader, grade: gradeNum(l.grade), certText: l.cert !== null && l.cert !== undefined && l.cert !== '' ? [l.grader ? String(l.grader).toUpperCase() : '', l.cert].filter(Boolean).join(' ') : '', cert: String(l.cert), when: r.when, you: r.youGet, rate: r.rate, market: String(r.market || '').replace(/\.00$/, ''), note: r.note, reason: l.reason || '' };
+      return { name: parts.card || r.name, number: parts.number || '', set: parts.set || '', grader: l.grader, grade: gradeNum(l.grade), certText: l.cert !== null && l.cert !== undefined && l.cert !== '' ? [l.grader ? String(l.grader).toUpperCase() : '', l.cert].filter(Boolean).join(' ') : '', cert: String(l.cert), when: r.when, you: r.youGet, rate: r.rate, market: String(r.market || '').replace(/\.00$/, ''), note: r.note, reason: l.reason || '', imageUrl: photoUsable(l.imageUrl) || photoUsable(lkPhotoOf(l.cert)) };
     }
     function ux3LocksModel() {
       var m = { unavailable: !lkView() && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline() }; // the page's notices (Copied, Saved) come up as v3's toast: see ux3Mount
@@ -41219,7 +41321,7 @@ var CompsPane = (function () {
       m.rows = scoped.map(function (l) { return ux3LockRow(l, now); });
       m.queued = (d.queued || []).map(function (l) { return ux3LockRow(l, now); });
       m.pending = (d.pending || []).map(function (l) { return ux3LockRow(l, now); });
-      m.missed = (d.notLocked || []).map(function (l) { return ux3LockRow(l, now); });
+      m.missed = LockMode.locksInScope(d.notLocked, now, 'week', 'at').map(function (l) { return ux3LockRow(l, now); });
       m.count = scoped.length;
       m.youText = scoped.length && sum.youGet > 0 ? money(Math.round(sum.youGet * 100)).replace(/\.00$/, '') : '';
       m.avgPct = sum.market > 0 && sum.youGet > 0 ? Ux2.pctText(Math.round(sum.youGet / sum.market * 100)) : '';
@@ -41762,6 +41864,9 @@ var CompsPane = (function () {
     function ux3ThemeKey() { var u = ''; try { u = String((session && session.email) || '').toLowerCase(); } catch (e) { u = ''; } return Ux3.THEME_KEY + ':' + u; }
     function ux3Theme() { try { return Ux3.themeOf(localStorage.getItem(ux3ThemeKey())); } catch (e) { return 'ice'; } }
     function ux3SetTheme(id) { try { localStorage.setItem(ux3ThemeKey(), Ux3.themeOf(id)); } catch (e) { /* this load only */ } ux3.cache = {}; if (ux3.on) ux3Render(); }
+    function confirmCollapsedScan(text) {
+      if (ux3.on && ux3.tab === 'scan' && ux3.stop === 'min') ux3Toast(text);
+    }
     function ux3SetHall(on) { try { localStorage.setItem(Ux3.HALL_KEY, on ? '1' : '0'); } catch (e) { /* this load only */ } ux3.cache = {}; if (ux3.on) ux3Render(); }
     function ux3SetStop(stop) { ux3.stop = stop; ux3Render(); }
     function ux3Cycle() {
@@ -41991,7 +42096,7 @@ var CompsPane = (function () {
       if (act === 'retry') { try { retryPending(a.getAttribute('data-key')); } catch (e) { /* stays */ } ux3Render(); return; }
       if (act === 'grader') { try { var gb = dom.graderPick.querySelector('[data-grader="' + a.getAttribute('data-grader') + '"]'); if (gb) gb.click(); } catch (e) { /* stays */ } ux3Render(); return; }
       if (act.indexOf('bmode:') === 0) { ux2SetBatch(act.slice(6) === 'batch'); return; }
-      if (act === 'bsheet') { ux2BatchAdd(); return; }
+      if (act === 'bsheet') { if (ux2.batch) ux3AddToSheet(null, false, true); return; }
       if (act === 'bnew') { ux2.sheetDone = null; ux3Render(); return; }
       if (act === 'bundo') { ux2BatchUndo(); return; }
       if (act === 'brm') { ux2BatchRemove(a.getAttribute('data-key')); return; }
@@ -42150,12 +42255,12 @@ var CompsPane = (function () {
       ux3Render();
     }
     /** One Add to Sheet for a card (`only` = its pile key) or the whole pile (null): each with the price paid (what we pay) and its market, through the Sheet's own book. */
-    function ux3AddToSheet(only, single) {
+    function ux3AddToSheet(only, single, batch) {
       var items = [], keys = [], left = 0;
       pile.list().forEach(function (c) {
         var key = pileMetaKey(c.grader, c.certKey);
         if (only && key !== only) return;
-        if (ux2IsSheeted(key)) return;
+        if (ux2IsSheeted(key) || (batch && ux2.rmPending[key])) return;
         var fg = ux2BatchFigures(c);
         if (!fg.has) { left++; return; }
         var mk = typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null;
@@ -42163,19 +42268,27 @@ var CompsPane = (function () {
         keys.push(key);
       });
       if (!items.length) { ux3Toast('Nothing to add yet'); return; }
-      var r = null;
-      try { r = SheetPane.addBatch(items); } catch (e) { r = null; try { console.warn('ux3 sheet add failed', e && e.message); } catch (e2) { /* quiet */ } }
-      if (!r || !r.ok) { ux3Toast('Could not add to the Sheet'); return; }
-      keys.forEach(function (k, i) { if (String(items[i].cert).charAt(0) !== '0') ux2.sheeted[k] = String(items[i].cert); });
-      var parts = [];
-      if (r.dup) parts.push(r.dup + ' already on ' + (r.dupNames && r.dupNames.length === 1 ? r.dupNames[0] : r.dupNames && r.dupNames.length > 1 ? r.dupNames.length + ' other sheets' : 'a sheet'));
-      if (r.zero) parts.push(r.zero + ' start with 0');
-      if (r.bad) parts.push(r.bad + ' not certs');
-      if (left) parts.push(left + ' not taken, left off');
-      ux3Toast((r.added ? 'Added ' + r.added + (r.added === 1 ? ' card' : ' cards') + ' to ' + r.sheet.name : 'Nothing was added') + (parts.length ? ' (' + parts.join(', ') + ')' : ''));
-      if (single && r.added) {
-        ux3.added = only;
-        setTimeout(function () { if (ux3.added === only) { ux3.added = null; ux2.dismissed = only; ux3.stop = 'peek'; ux3Render(); } }, 700); // the button shows mint with a check, then the card clears for the next scan
+      function added(r) {
+        if (!r || !r.ok) { ux3Toast('Could not add to the Sheet'); return; }
+        keys.forEach(function (k, i) { if (String(items[i].cert).charAt(0) !== '0') ux2.sheeted[k] = String(items[i].cert); });
+        var parts = [];
+        if (r.dup) parts.push(r.dup + ' already on ' + (r.dupNames && r.dupNames.length === 1 ? r.dupNames[0] : r.dupNames && r.dupNames.length > 1 ? r.dupNames.length + ' other sheets' : 'a sheet'));
+        if (r.zero) parts.push(r.zero + ' start with 0');
+        if (r.bad) parts.push(r.bad + ' not certs');
+        if (left) parts.push(left + ' not taken, left off');
+        var note = r.added ? 'Added ' + r.added + (r.added === 1 ? ' card' : ' cards') + ' to ' + r.sheet.name : 'Nothing was added';
+        if (batch) ux2.sheetDone = { text: note, paid: r.paidCents != null ? money(r.paidCents) : '', market: money(r.marketCents || 0), skipped: parts.join(', '), canView: ux2SheetEntry() };
+        ux3Toast(note + (parts.length ? ' (' + parts.join(', ') + ')' : ''));
+        if (single && r.added) {
+          ux3.added = only;
+          setTimeout(function () { if (ux3.added === only) { ux3.added = null; ux2.dismissed = only; ux3.stop = 'peek'; ux3Render(); } }, 700); // the button shows mint with a check, then the card clears for the next scan
+        }
+      }
+      try {
+        if (single) added(SheetPane.addBatch(items));
+        else if (!SheetPane.openAddPicker(items, added)) added(null);
+      } catch (e) {
+        added(null);
       }
     }
 
@@ -43541,6 +43654,7 @@ var CompsPane = (function () {
         same parse-and-price path either way. `format` is the barcode's type as the reader named it
         ("ITF", "itf", "code_128"...), or '' from an app build that doesn't send one. */
     function handleScanned(raw, viaApp, format) {
+      if (cardPhoto && cardPhoto.open) return;
       // Singles on (the old flow), or the one screen in Raw: "That's a slab: switch to Slab?", nothing priced. One screen in Auto or Slab:
       // the slab flow below, exactly as it always was (OneScan.routeCert).
       if (singlesOn() && (!oneScreen() || SinglesPane.kind() === 'raw')) { SinglesPane.slabScanned(raw); return; }
@@ -43564,7 +43678,9 @@ var CompsPane = (function () {
       if (viaApp) bridge.haptic('success');
       // App 1.14.2 (it sends 'penguinseen'): Classic's green tick over the camera on a take, and the "hold steady" hint goes
       if (viaApp && seenApp && oneScreen() && singlesOn() && nativeSurfaceHere()) { seenOff(); SinglesPane.slabTick(); }
-      say('Read ' + parsed.grader.toUpperCase() + ' ' + parsed.cert);
+      var readNote = 'Read ' + parsed.grader.toUpperCase() + ' ' + parsed.cert;
+      say(readNote);
+      confirmCollapsedScan(readNote);
       takeParsed(parsed);
     }
     NativeBridge.installScanReceiver(window, function (raw, format) { handleScanned(raw, true, format); });
@@ -43603,6 +43719,7 @@ var CompsPane = (function () {
     function tellCamera(state) {
       if (!oneScreen()) return;
       SinglesPane.cameraState(state);
+      if (ux3 && ux3.on && ('on' in state || 'starting' in state)) ux3Render();
       try { syncOneBack(); } catch (e) { /* Back follows on the next change */ }
     }
     /** A line for the person scanning: the old camera's status pill, and on the one screen its hint over the frame. */
@@ -45171,6 +45288,7 @@ var CompsPane = (function () {
         return { ok: false, why: dom.boxErr && !dom.boxErr.hidden ? dom.boxErr.textContent : '' };
       },
       /** The switch moved (or the pane changed what it does): the reading rate, the pause and the switch follow; nothing else moves. */
+      photoCaptured: function () { confirmCollapsedScan('Photo captured'); },
       kindChanged: function () { setOneUp(false); applyCamWatch(); renderScanSwitch(); surfacePurpose(false); if (!SinglesPane.readsBarcodes()) seenOff(); },
 
       /** UX v2: the raw tray changed (a card, a match, the tray pulled up or down): the new Scan screen follows. Nothing at all with the new look off. */
