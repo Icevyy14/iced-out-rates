@@ -40217,7 +40217,21 @@ var CompsPane = (function () {
     function lkSettle(item, r, onOk) {
       var b = r.body || {};
       if (!r.ok) { lk.phase = 'ready'; lk.note = lkFailWords(r); feedback.play('bad'); return; }
-      if (b.paused) { lk.ctx.paused = true; lk.phase = 'ready'; lk.note = ''; return; }
+      if (b.paused) {
+        lk.ctx.paused = true; lk.phase = 'ready'; lk.note = '';
+        // The weekly sheet can close after a scan but before a lock or queue.
+        // An ordinary pause keeps the quote. A withdrawn offer needs a new scan.
+        var refused = (b.notLocked || b.notQueued || [])[0];
+        if (refused && refused.reasonCode === 'not_buying' && !item.mine) {
+          item.takeable = false; item.reasonCode = refused.reasonCode;
+          item.reason = refused.reason || b.error || 'No weekly buying rates are available.';
+          item.youGetPct = null; item.youGetDollars = null; item.allocation = null;
+          item.lockRatePct = null; item.weeklyBuyingClosed = true;
+          var meta = plOn() && lk.plKey && pileMeta[lk.plKey];
+          if (meta && meta.facts) { meta.facts.weeklyBuyingClosed = true; plReprice(); }
+        }
+        return;
+      }
       if (b.windowClosed) { lk.ctx.open = false; if (b.opensAt) lk.ctx.opensAt = b.opensAt; lk.phase = 'ready'; lk.note = ''; return; }
       if (b.windowOpen) { lk.ctx.open = true; lk.phase = 'ready'; lk.note = 'Locking just opened. Lock it now.'; return; }
       if (b.priceChanged) {
