@@ -19204,7 +19204,8 @@ function pill(text, tone, iconName) {
 }
 function button(text, act, o) {
   o = o || {};
-  var attrs = ' data-u3-act="' + esc(act) + '"' + (o.data ? Object.keys(o.data).map(function (k) { return ' data-' + esc(k) + '="' + esc(o.data[k]) + '"'; }).join('') : '');
+  var attrs = ' data-u3-act="' + esc(act) + '"' + (o.describedBy ? ' aria-describedby="' + esc(o.describedBy) + '"' : '') +
+    (o.data ? Object.keys(o.data).map(function (k) { return ' data-' + esc(k) + '="' + esc(o.data[k]) + '"'; }).join('') : '');
   return '<button type="button" class="u3-btn" data-kind="' + esc(o.kind || 'primary') + '"' + (o.sm ? ' data-sm="1"' : '') + (o.grow ? ' data-grow="1"' : '') + (o.disabled ? ' disabled' : '') + (o.ok ? ' data-ok="1"' : '') + attrs + '>' +
     (o.busy ? '<span class="u3-spin" aria-hidden="true"></span>' : (o.icon ? icon(o.icon, 20) : '')) + esc(text) + '</button>';
 }
@@ -19651,7 +19652,7 @@ function renderScan(m) {
 
 // ── Pile ────────────────────────────────────────────────────────────────
 //   m = { count, rows: [{ key, name, number, set, grade, grader, cert, imageUrl, payText, payKind ('' | 'no' | 'chk'), marketText, pctText, pending }],
-//         payText, marketText, underText, pctText, sentCount, canSheet, canStartSheet, addable, hidden, raw: { slides, payText, cards } }
+//         payText, marketText, underText, pctText, sentCount, canSheet, addable, sheetCounts, hidden, raw: { slides, payText, cards } }
 
 function pileRow(r, hidden) {
   var bad = r.payKind === 'no', wait = r.payKind === 'chk';
@@ -19660,6 +19661,24 @@ function pileRow(r, hidden) {
     '<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, gradeNum, r.grade) + (r.set ? '<span>' + esc(r.set) + '</span>' : '') + '</div></div>' +
     '<div class="u3-val"><div class="v u3-num"' + (bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + esc(r.payText || (r.pending ? 'Pricing' : '')) + '</div>' + (!hidden && r.pctText && r.marketText && !bad && !wait ? '<div class="p">' + esc(r.pctText) + ' of ' + esc(r.marketText) + ' market</div>' : '') + '</div>' +
     '<button type="button" class="u3-rm" data-u3-act="rm" data-key="' + esc(r.key) + '" data-cert="' + esc(r.cert) + '" data-grader="' + esc(r.grader) + '" aria-label="Remove ' + esc(r.name) + ' from the pile"><span>' + icon('close', 16) + '</span></button></div>';
+}
+
+function pileSheetActions(m) {
+  var c = m.sheetCounts || {};
+  var counts = [
+    m.addable ? m.addable + ' ready for a sheet' : '',
+    c.unpriced ? c.unpriced + ' without a price' : '',
+    c.onSheet ? c.onSheet + ' already on ' + (c.onSheet === 1 ? 'a sheet' : 'sheets') : '',
+    c.removing ? c.removing + ' pending removal' : '',
+    c.badCert ? c.badCert + (c.badCert === 1 ? ' invalid cert' : ' invalid certs') : '',
+    c.repeat ? c.repeat + (c.repeat === 1 ? ' repeat cert' : ' repeat certs') : ''
+  ].filter(Boolean);
+  var words = counts.join(' · ') || 'No cards ready for a sheet';
+  if (!m.addable) words += '. Scan a card with an offer to start a new sheet.';
+  return '<p id="u3-pile-sheet-status" class="u3-note" role="status">' + esc(words) + '</p>' +
+    '<div class="u3-acts">' + button('New sheet from this pile', 'pnewsheet', {
+      kind: 'secondary', icon: 'plus', grow: true, disabled: !m.addable, describedBy: 'u3-pile-sheet-status'
+    }) + '</div>';
 }
 
 RENDER.pile = function (m) {
@@ -19672,11 +19691,15 @@ RENDER.pile = function (m) {
   if (!n && !rawLines.length) return h + '<div class="u3-scroll">' + card(empty('Nothing in the pile yet', 'Scan a slab and it lands here with what it pays.', '', { icon: 'box', button: { text: 'Scan a slab', act: 'tab:scan' } })) + '</div>';
   h += '<div class="u3-scroll">';
   if (n) {
-    h += '<section class="u3-block" data-u3="pile-total"><div class="u3-eyebrow">' + esc(m.payLabel || 'You pay') + '</div><div class="u3-hero">' + heroNumber(m.payText || '$0.00', { size: 'md' }) +
-      (!hidden && m.pctText ? '<div class="u3-pctcol"><div class="u3-pct u3-num" style="font-size:26px">' + esc(m.pctText) + '</div>' + (m.marketText ? '<div class="u3-of">of ' + esc(m.marketText) + ' market</div>' : '') + '</div>' : '') + '</div>' +
-      '<div class="u3-stats" style="margin-top:10px;grid-template-columns:auto 1fr;gap:16px"><div style="background:none;border:0;padding:0"><div class="v">' + n + '</div><div class="l">' + (n === 1 ? 'card' : 'cards') + '</div></div>' +
-      '<div style="background:none;border:0;padding:0"></div></div>' +
-      (m.canSheet && m.canStartSheet ? '<div class="u3-acts">' + button('New sheet from this pile', 'pnewsheet', { kind: 'secondary', icon: 'plus', grow: true }) + '</div>' : '') + '</section>';
+    h += '<section class="u3-block" data-u3="pile-total">';
+    if (m.payText) {
+      h += '<div class="u3-eyebrow">' + esc(m.payLabel || 'You pay') + '</div><div class="u3-hero">' + heroNumber(m.payText, { size: 'md' }) +
+        (!hidden && m.pctText ? '<div class="u3-pctcol"><div class="u3-pct u3-num" style="font-size:26px">' + esc(m.pctText) + '</div>' + (m.marketText ? '<div class="u3-of">of ' + esc(m.marketText) + ' market</div>' : '') + '</div>' : '') + '</div>';
+    } else if (!m.canSheet) {
+      h += '<p class="u3-note">No prices available</p>';
+    }
+    if (m.canSheet) h += pileSheetActions(m);
+    h += '</section>';
     h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-list">' + rows.map(function (r) { return pileRow(r, hidden); }).join('') + '</section>';
     if (m.checkNote) h += '<p class="u3-note" style="display:flex;gap:8px;align-items:flex-start;color:var(--u3-c-warn)">' + icon('alert', 18) + '<span>' + esc(m.checkNote) + '</span></p>';
   }
@@ -19691,7 +19714,7 @@ function pileBar(m) {
   m = m || {};
   var n = arr(m.rows).length;
   if (!n && !(m.raw && arr(m.raw.slides).length)) return '';
-  return button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan' }) + (m.canSheet && n ? button('Add ' + (m.addable || n) + ' to Sheet', 'psheet', { icon: 'sheet', disabled: !m.addable }) : '');
+  return button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan' }) + (m.canSheet && m.addable ? button('Add ' + m.addable + ' to Sheet', 'psheet', { icon: 'sheet' }) : '');
 }
 
 // ── Home, Open and Locks (group 2) ──────────────────────────────────────────
@@ -41368,32 +41391,40 @@ var CompsPane = (function () {
       }
       return m;
     }
+    /** The same checks serve both Pile actions and their counts. The Sheet book keys a cert without its grader. */
+    function ux3PileSheetStatus(c, key, figures, seen) {
+      if (ux3Sheeted(c)) return 'onSheet';
+      if (ux2.rmPending[key] || pileLeaving[key]) return 'removing';
+      if (!figures.has || !Number.isFinite(figures.shown.payoutCents) || figures.shown.payoutCents < 0) return 'unpriced';
+      if (!/^[1-9]\d{0,19}$/.test(c.cert)) return 'badCert';
+      if (seen[c.cert]) return 'repeat';
+      seen[c.cert] = true;
+      return 'addable';
+    }
     function ux3PileModel() {
       var pm = ux2PileModel();
-      var pay = 0, mk = 0, addable = 0, sent = 0, per = {}, canStartSheet = false;
+      var pay = 0, mk = 0, hasPrice = false, per = {}, seen = {};
+      var sheetCounts = { addable: 0, onSheet: 0, unpriced: 0, removing: 0, badCert: 0, repeat: 0 };
       pile.list().forEach(function (c) {
         var key = pileMetaKey(c.grader, c.certKey);
-        var onSheet = ux3Sheeted(c);
-        if (onSheet) sent++;
         var fg = ux2BatchFigures(c);
-        if (fg.has) {
+        sheetCounts[ux3PileSheetStatus(c, key, fg, seen)]++;
+        if (fg.has && Number.isFinite(fg.shown.payoutCents) && fg.shown.payoutCents >= 0) {
+          hasPrice = true;
           pay += fg.shown.payoutCents;
           if (typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0) {
             mk += fg.fig.marketCents;
             per[key] = { market: money(fg.fig.marketCents).replace(/\.00$/, ''), pct: Ux2.pctText(Math.round(fg.shown.payoutCents / fg.fig.marketCents * 1000) / 10) }; // each row's own percent of its own market
           }
-          if (!onSheet) {
-            addable++;
-            if (!ux2.rmPending[key]) canStartSheet = true;
-          }
         }
       });
+      sheetCounts.unpriced += pm.rows.filter(function (r) { return r.pending; }).length;
       var raw = null;
       try { raw = SinglesPane.v3(); } catch (e) { raw = null; }
       return {
-        count: pm.count, payText: pm.total || money(pay), payLabel: ux2PayLabel() === 'We pay' ? 'You pay' : 'Your offer', hidden: !!sellerMode,
+        count: pm.count, payText: hasPrice ? pm.total || money(pay) : '', payLabel: ux2PayLabel() === 'We pay' ? 'You pay' : 'Your offer', hidden: !!sellerMode,
         marketText: mk > 0 ? money(mk).replace(/\.00$/, '') : '', pctText: mk > 0 && pay > 0 ? Ux2.pctText(Math.round(pay / mk * 1000) / 10) : '', underText: mk > pay && pay > 0 ? money(mk - pay).replace(/\.00$/, '') : '',
-        sentCount: sent, addable: addable, canStartSheet: canStartSheet, canSheet: !!SheetPane.canAdd(), raw: raw && raw.slides.length ? raw : null,
+        sentCount: sheetCounts.onSheet, addable: sheetCounts.addable, sheetCounts: sheetCounts, canSheet: !!SheetPane.canAdd(), raw: raw && raw.slides.length ? raw : null,
         rows: pm.rows.map(function (r) {
           var st = r.state;
           return {
@@ -42483,14 +42514,18 @@ var CompsPane = (function () {
     /** One Add to Sheet for a card (`only` = its pile key) or the whole pile (null): each with the price paid (what we pay) and its market, through the Sheet's own book. */
     function ux3AddToSheet(only, mode) {
       var single = mode === 'single', batch = mode === 'batch', newOnly = mode === 'new';
-      var items = [], keys = [], left = 0;
+      var fromPile = !single && !batch;
+      var items = [], keys = [], left = 0, seen = {};
       pile.list().forEach(function (c) {
         var key = pileMetaKey(c.grader, c.certKey);
         if (only && key !== only) return;
-        if ((batch || newOnly) && ux2.rmPending[key]) return;
-        if (newOnly ? ux3Sheeted(c) : ux2IsSheeted(key)) return;
+        if (!fromPile && (ux2IsSheeted(key) || (batch && ux2.rmPending[key]))) return;
         var fg = ux2BatchFigures(c);
-        if (!fg.has) { left++; return; }
+        var state = fromPile ? ux3PileSheetStatus(c, key, fg, seen) : fg.has ? 'addable' : 'unpriced';
+        if (state !== 'addable') {
+          if (state === 'unpriced') left++;
+          return;
+        }
         var mk = typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null;
         items.push({ cert: c.cert, grader: c.grader, marketCents: mk, costCents: fg.shown.payoutCents });
         keys.push(key);
