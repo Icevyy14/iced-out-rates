@@ -19032,6 +19032,7 @@ function baseCss() {
     '.u3-tab[data-scan] .ring{width:56px;height:56px;border-radius:50%;background:' + PRIMARY + ';display:grid;place-items:center;margin-top:-22px;box-shadow:0 10px 20px -8px rgba(0,0,0,.8),0 0 0 6px ' + C('surface') + ';transition:transform var(--u3-m-fast) ease-out}.u3-tab[data-scan] .ring .u3-ic{width:26px;height:26px;color:' + C('ice-ink') + ';stroke-width:2.5}.u3-tab[data-scan]{color:' + C('text2') + '}.u3-tab[data-scan]:active .ring{transform:scale(.94)}.u3-tab[data-scan]:active{opacity:1}',
     '.u3-badge{position:absolute;top:-2px;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:8px;background:' + C('pos') + ';color:' + C('ice-ink') + ';font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}',
     '.u3-toast{position:absolute;left:16px;right:16px;bottom:calc(var(--u3-tabh) + 12px);z-index:8;background:' + C('surface3') + ';border:1px solid ' + C('line2') + ';border-radius:var(--u3-r-md);padding:10px 14px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:10px}.u3-toast button{margin-left:auto;color:' + C('ice') + ';font-weight:700;min-height:44px;min-width:56px;padding:0 12px;margin-top:-6px;margin-bottom:-6px;margin-right:-8px}',
+    '.u3-root[data-tab=scan][data-stop=min] .u3-toast{bottom:calc(var(--u3-tabh) + 38px);pointer-events:none}',
     '.u3-root:not([data-tab="scan"]) .u3-cam,.u3-root:not([data-tab="scan"]) .u3-sheet{display:none}.u3-root[data-tab="scan"] .u3-main{display:none}.u3-root [hidden]{display:none!important}',
     '.u3-togrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:56px}.u3-togrow span{flex:1}.u3-togrow b{display:block;font-size:14.5px;font-weight:600}.u3-togrow small{display:block;font-size:12.5px;color:' + C('text2') + ';margin-top:1px}',
     '.u3-tog{width:46px;height:28px;border-radius:14px;background:' + C('surface3') + ';border:1px solid ' + C('line2') + ';position:relative;flex:none;display:block}.u3-tog u{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:' + C('text2') + ';transition:transform 160ms ease-out}',
@@ -27580,7 +27581,7 @@ window.SinglesPrice = {
         else if (again) clearShots();
         if (a && a.took === 'slab') { renderCam(); return; }
         if (!on || kindNow() !== kindAt) { renderCam(); return; } // flipped (or closed) meanwhile: no raw card from a tap made in another mode
-        if (!a || a.took !== 'photo' || !a.jpeg) { renderCam(); if (on) say("Couldn't take the picture. Try again or type it."); return; }
+        if (!a || a.took !== 'photo' || !a.jpeg) { renderCam(); photoFailed(); return; }
         if (kindAt === 'auto' && slabFirst && typeof host.photoRead === 'function') { autoPhoto(a.jpeg, forSeller, kindAt); return; } // Auto: a cert on the photo is a slab, never a raw guess
         shutter(a.jpeg, forSeller);
       });
@@ -28126,7 +28127,7 @@ window.SinglesPrice = {
       var photo = typeof taken === 'string' && taken ? taken : null;
       if (!photo) { try { photo = grabPhoto(); } catch (e) { photo = null; } }
       capturing = false;
-      if (!photo) { say("Couldn't take the picture. Try again or type it."); return; }
+      if (!photo) { photoFailed(); return; }
       if (one()) { lastPile = 'raw'; applyKind(); } // Auto: the tray shows the raw cards this photo goes to
       if (nativeReader()) return;
       var tapTicket = null;
@@ -28137,6 +28138,11 @@ window.SinglesPrice = {
         autoTaps.push(tapTicket);
       }
       matchPhoto(photo, forSeller, tapTicket);
+    }
+
+    function photoFailed() {
+      say("Couldn't take the picture. Try again or type it.");
+      if (host && host.photoFailed) host.photoFailed();
     }
 
     // ── a photo being matched is a card on the tray at once (Josh, 12/1: no "Matching..." pills, no glowing frame) ──────────────────
@@ -39600,6 +39606,11 @@ var CompsPane = (function () {
       fillLookAhead(); // the window refills from the queue as each lookup is taken
     }
 
+    function scanAlreadyQueued(cert, grader) {
+      var key = Certs.certKey(cert);
+      return scanQueue.some(function (q) { return Certs.certKey(q.cert) === key && q.grader === grader; });
+    }
+
     /** -> true when the lookup started now; false when it was queued behind the one running (or that
         same card was already waiting). Either way it WILL be priced. */
     function priceCert(cert, grader, attempt) {
@@ -39610,8 +39621,7 @@ var CompsPane = (function () {
       if (busy) {
         // The same slab read two ways ("01234567" off an old ITF label, "1234567" typed) is one card: compare
         // the zero-stripped key, never the text as read.
-        var already = scanQueue.some(function (q) { return Certs.certKey(q.cert) === Certs.certKey(cert) && q.grader === grader; });
-        if (!already) scanQueue.push({ cert: cert, grader: grader });
+        if (!scanAlreadyQueued(cert, grader)) scanQueue.push({ cert: cert, grader: grader });
         fillLookAhead(); // the slab's own request starts now, behind the one running (LOOKUP_AHEAD)
         return false;
       }
@@ -40096,12 +40106,16 @@ var CompsPane = (function () {
         actions + '</div>';
     }
 
+    function lkAlreadyChecking(bare) {
+      return lk.checking === bare || (lk.item && lk.item.cert === bare && (lk.phase === 'confirm' || lk.phase === 'working'));
+    }
+
     // ── a scan: check the cert (this is what a sourcer's priceCert is) ──
     function lkCheck(cert, grader, fromList) {
       if (!lkLocks(lk.mode)) { renderLock(); return Promise.resolve(); } // nobody has said who this login is yet: nothing is checked
       var bare = grader === 'psa' ? Certs.certKey(cert) : cert;
       // the camera reads the same barcode again while it is held up: a card being asked about, confirmed or locked is left alone
-      if (lk.checking === bare || (lk.item && lk.item.cert === bare && (lk.phase === 'confirm' || lk.phase === 'working'))) return Promise.resolve();
+      if (lkAlreadyChecking(bare)) return Promise.resolve();
       // A lock or a queue is out for the card on screen: another slab's scan WAITS for its answer (it is checked the moment it lands), so
       // that answer is never thrown away with the card it was about.
       if (lk.phase === 'working') { lk.queuedScan = { cert: cert, grader: grader }; return Promise.resolve(); }
@@ -42108,7 +42122,13 @@ var CompsPane = (function () {
     function ux3Theme() { try { return Ux3.themeOf(localStorage.getItem(ux3ThemeKey())); } catch (e) { return 'ice'; } }
     function ux3SetTheme(id) { try { localStorage.setItem(ux3ThemeKey(), Ux3.themeOf(id)); } catch (e) { /* this load only */ } ux3.cache = {}; if (ux3.on) ux3Render(); }
     function confirmCollapsedScan(text) {
-      if (ux3.on && ux3.tab === 'scan' && ux3.stop === 'min') ux3Toast(text);
+      if (!ux3.on || ux3.tab !== 'scan' || ux3.stop !== 'min') return;
+      var repeat = ux3.toast === text;
+      ux3Toast(text);
+      var notice = ux3.parts.toast;
+      if (repeat && notice && typeof notice.animate === 'function' && ux3Motion()) {
+        try { notice.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 180 }); } catch (e) { /* the notice is already visible */ }
+      }
     }
     function ux3SetHall(on) { try { localStorage.setItem(Ux3.HALL_KEY, on ? '1' : '0'); } catch (e) { /* this load only */ } ux3.cache = {}; if (ux3.on) ux3Render(); }
     function ux3SetStop(stop) { ux3.stop = stop; ux3Render(); }
@@ -43925,7 +43945,11 @@ var CompsPane = (function () {
       if (cardPhoto && cardPhoto.open) return;
       // Singles on (the old flow), or the one screen in Raw: "That's a slab: switch to Slab?", nothing priced. One screen in Auto or Slab:
       // the slab flow below, exactly as it always was (OneScan.routeCert).
-      if (singlesOn() && (!oneScreen() || SinglesPane.kind() === 'raw')) { SinglesPane.slabScanned(raw); return; }
+      if (singlesOn() && (!oneScreen() || SinglesPane.kind() === 'raw')) {
+        SinglesPane.slabScanned(raw);
+        if (oneScreen()) confirmCollapsedScan('Switch to Slab to scan the barcode');
+        return;
+      }
       if (!session) return; // signed out: a barcode, a typed cert or the external scanner does nothing
       if (sheetOn()) { SheetPane.scanned(raw, !!viaApp, format || ''); return; } // the Sheet: the cert goes on the open sheet, never priced or locked
       try { ux2ScanNote(raw, viaApp, format); } catch (e) { /* History is optional */ }
@@ -43939,6 +43963,8 @@ var CompsPane = (function () {
         feedback.play('bad');
         if (viaApp && typeof navigator.vibrate !== 'function') bridge.haptic('warning');
         say(parsed.why);
+        confirmCollapsedScan(parsed.needsGrader ? 'Open the panel to confirm the grader' :
+          parsed.grader ? 'Grader not supported' : 'Couldn’t read the cert. Try again');
         takeParsed(parsed);
         return;
       }
@@ -43948,7 +43974,10 @@ var CompsPane = (function () {
       if (viaApp && seenApp && oneScreen() && singlesOn() && nativeSurfaceHere()) { seenOff(); SinglesPane.slabTick(); }
       var readNote = 'Read ' + parsed.grader.toUpperCase() + ' ' + parsed.cert;
       say(readNote);
-      confirmCollapsedScan(readNote);
+      var already = lkOn()
+        ? lkAlreadyChecking(parsed.grader === 'psa' ? Certs.certKey(parsed.cert) : parsed.cert)
+        : busy && scanAlreadyQueued(parsed.cert, parsed.grader);
+      confirmCollapsedScan(already ? 'Slab already being checked' : 'Slab barcode read');
       takeParsed(parsed);
     }
     NativeBridge.installScanReceiver(window, function (raw, format) { handleScanned(raw, true, format); });
@@ -44222,6 +44251,7 @@ var CompsPane = (function () {
         if (a && a.took === 'slab') return 'slab'; // the cert came in through penguinScan (handleScanned)
         feedback.play('nothing');
         SinglesPane.say('No barcode found. Hold the slab label in the frame, or tap search to type the cert');
+        if (SinglesPane.kind() === 'slab') confirmCollapsedScan('No barcode found. Try again');
         return 'photo';
       });
     }
@@ -44566,6 +44596,7 @@ var CompsPane = (function () {
       feedback.play('nothing');
       dom.vfStatus.textContent = 'Nothing found - try again or type it below';
       if (one) SinglesPane.say('No barcode found. Hold the slab label in the frame, or tap search to type the cert');
+      if (one && SinglesPane.kind() === 'slab') confirmCollapsedScan('No barcode found. Try again');
     }
     /** The hook a text recognizer plugs into (a native bridge's, a browser's): setRecognizer(function (canvas) -> Promise of [{ text, box?, confidence? }]). frame / tap take a picture source of their own for tests. */
     window.IOPLabelOcr = {
@@ -45581,8 +45612,9 @@ var CompsPane = (function () {
         setOneUp(true);
         return { ok: false, why: dom.boxErr && !dom.boxErr.hidden ? dom.boxErr.textContent : '' };
       },
-      /** The switch moved (or the pane changed what it does): the reading rate, the pause and the switch follow; nothing else moves. */
       photoCaptured: function () { confirmCollapsedScan('Photo captured'); },
+      photoFailed: function () { confirmCollapsedScan('Photo not captured. Try again'); },
+      /** The switch moved (or the pane changed what it does): the reading rate, the pause and the switch follow; nothing else moves. */
       kindChanged: function () { setOneUp(false); applyCamWatch(); renderScanSwitch(); surfacePurpose(false); if (!SinglesPane.readsBarcodes()) seenOff(); },
 
       /** UX v2: the raw tray changed (a card, a match, the tray pulled up or down): the new Scan screen follows. Nothing at all with the new look off. */
