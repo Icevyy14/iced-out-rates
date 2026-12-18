@@ -19280,14 +19280,13 @@ function deltaHtml(pct) {
 // ── the tab bar (SPEC 3.1) ───────────────────────────────────────────────
 
 var TABS = [{ id: 'home', label: 'Home', icon: 'home' }, { id: 'open', label: 'Open', icon: 'open' }, { id: 'scan', label: 'Scan', icon: 'scan' }, { id: 'locks', label: 'Locks', icon: 'lock' }, { id: 'sheet', label: 'Sheet', icon: 'sheet' }];
-/** active: the tab id (Pile counts as Scan). badge: the count on the Sheet tab (unsent pile cards), 0 or null for none. */
-function tabsHtml(active, o) {
-  o = o || {};
+/** active: the tab id (Pile counts as Scan). */
+function tabsHtml(active) {
   var a = active === 'pile' ? 'scan' : active === 'search' ? 'sheet' : active;
   return TABS.map(function (t) {
     var scan = t.id === 'scan';
     return '<button type="button" class="u3-tab" data-u3-tab="' + t.id + '"' + (scan ? ' data-scan="1"' : '') + (a === t.id ? ' aria-current="page"' : '') + '>' +
-      (scan ? '<span class="ring">' + icon('scan', 26) + '</span>' : icon(t.icon, 24)) + t.label + (t.id === 'sheet' && o.badge ? badge(o.badge) : '') + '</button>';
+      (scan ? '<span class="ring">' + icon('scan', 26) + '</span>' : icon(t.icon, 24)) + t.label + '</button>';
   }).join('');
 }
 
@@ -20520,7 +20519,7 @@ RENDER.scan = function (m) { var p = renderScan(m || {}); return p.cam + p.sheet
 function render(tab, m, o) {
   o = o || {};
   var isScan = tab === 'scan';
-  var out = { tab: tab, tabs: tabsHtml(o.active || tab, { badge: o.badge }), main: '', bar: '', scan: null };
+  var out = { tab: tab, tabs: tabsHtml(o.active || tab), main: '', bar: '', scan: null };
   if (isScan) { out.scan = renderScan(m); return out; }
   out.main = screenHtml(tab, m);
   if (tab === 'pile') out.bar = pileBar(m);
@@ -41036,9 +41035,6 @@ var CompsPane = (function () {
       try { if (ux2IsSheeted(pileMetaKey(c.grader, c.certKey))) return true; } catch (e) { /* the book below */ }
       try { return !!SheetPane.onSheet(c.cert != null ? c.cert : c.certKey); } catch (e) { return false; }
     }
-    function ux3Badge() {
-      try { var n = pile.list().filter(function (c) { return !ux3Sheeted(c); }).length; return n > 0 ? n : 0; } catch (e) { return 0; }
-    }
     /** The lock card's words and buttons, as data (lkCardState is the old lock card's own chain; v3 draws it with its own components). */
     /** The lock block of the card on screen, with one thing said BEFORE it is queued: when its price range is full or nearly full in the loaded allocation (LockMode.rangeOfItem),
         the line that a queued card is paid at the lower rate and only locks if room opens. A full range offers Lock only when the function takes the card and sends the percent it locks at (Queue stays when the window is closed); otherwise Check again. */
@@ -41797,7 +41793,7 @@ var CompsPane = (function () {
       else if (tab === 'card-detail') m = ux3DetailModel();
       else if (tab === 'system') m = { offline: ux3Offline() };
       if (m && tab !== 'pile') { if (m.offline === undefined) m.offline = ux3Offline(); m.notices = ux3Notices(); }
-      var out = Ux3.render(tab, m, { badge: ux3Badge(), active: tab === 'card-detail' && ux3.detail ? ux3.detail.back : tab });
+      var out = Ux3.render(tab, m, { active: tab === 'card-detail' && ux3.detail ? ux3.detail.back : tab });
       ux3.lastDetail = tab === 'card-detail' ? m : null;
       try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); var th = ux3Theme(); if (th !== 'ice') ux3.root.setAttribute('data-theme', th); else ux3.root.removeAttribute('data-theme'); } catch (e) { /* attributes are cosmetic */ }
       var typed = null, mainDrawn = false;
