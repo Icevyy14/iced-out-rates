@@ -19984,7 +19984,8 @@ RENDER.home = function (m) {
   h += strips(m);
   h += '<div class="u3-scroll" data-u3="home">';
   var p = m.pile;
-  h += '<section class="u3-block" data-u3="visit"><div class="u3-eyebrow">This visit</div><div class="u3-hero">' + heroNumber(p && p.payText ? p.payText : '$0.00', { size: 'md' }) + '<div class="u3-side">' +
+  var total = p ? p.payText : '$0.00';
+  h += '<section class="u3-block" data-u3="visit"><div class="u3-eyebrow">This visit</div><div class="u3-hero">' + (total ? heroNumber(total, { size: 'md' }) : '') + '<div class="u3-side">' +
     (p ? '<div><b>' + esc(p.count) + '</b> ' + (p.count === 1 ? 'card' : 'cards') + ' in the pile</div>' + (!hidden && p.pctText ? '<div><b>' + esc(p.pctText) + '</b> of market</div>' : '') : '<div>Nothing in the pile yet</div>') +
     linkBtn(p ? 'Open pile' : 'Scan a slab', p ? 'pile' : 'tab:scan', { noIcon: true }) + '</div></div></section>';
   if (m.unavailable) return h + lockOnly('Locks and open ranges') + '</div>';
@@ -42431,19 +42432,23 @@ var CompsPane = (function () {
       if (!onGrab && (ux3.stop === 'full' || ux3Closest(ev, 'input,textarea,select'))) return; // at the full stop the body scrolls; the handle always drags
       var box = ux3.parts.sheetbox;
       if (!box || !ux3.snaps) return;
-      ux3.drag = { y: ev.clientY, id: ev.pointerId, moved: false, vis0: ux3VisNow(), vis: 0, s: [{ y: ev.clientY, t: Date.now() }], onGrab: onGrab };
+      var pileTap = ev.pointerType === 'touch' && !!ux3Closest(ev, '.u3-strip[data-u3-act="pile"]');
+      var captureOnMove = ev.pointerType === 'mouse';
+      ux3.drag = { y: ev.clientY, id: ev.pointerId, moved: false, vis0: ux3VisNow(), vis: 0, s: [{ y: ev.clientY, t: Date.now() }], onGrab: onGrab,
+        threshold: pileTap ? 12 : 6, captureOnMove: captureOnMove };
       ux3.drag.vis = ux3.drag.vis0;
-      // a finger is captured at once (the drag follows it); a MOUSE only once it really drags (ux3PMove): captured on the press, a desktop click landed on the sheet, not the button (12/13)
-      ux3.drag.mouse = ev.pointerType === 'mouse';
-      if (!ux3.drag.mouse) { try { if (box.setPointerCapture) box.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the sheet */ } }
+      // The shortcut keeps the touch's implicit capture so a tap lands on its button and a drag still bubbles to the tray.
+      if (!captureOnMove && !pileTap) { try { if (box.setPointerCapture) box.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the sheet */ } }
     }
     function ux3PMove(ev) {
       var d = ux3.drag;
       if (!d || (d.id !== ev.pointerId)) return;
       var dy = ev.clientY - d.y;
-      if (!d.moved && Math.abs(dy) < 6) return;
-      d.moved = true;
-      if (d.mouse) { try { var bx = ux3.parts.sheetbox; if (bx && bx.setPointerCapture) bx.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the sheet */ } }
+      if (!d.moved) {
+        if (Math.abs(dy) < d.threshold) return;
+        d.moved = true;
+        if (d.captureOnMove) { try { var bx = ux3.parts.sheetbox; if (bx && bx.setPointerCapture) bx.setPointerCapture(ev.pointerId); } catch (e) { /* the moves still reach the sheet */ } }
+      }
       ux3.dragged = Date.now();
       try { if (ev.cancelable) ev.preventDefault(); } catch (e) { /* passive */ }
       var list = ux3SnapList(), lo = list.length ? list[0].vis : 30, hi = list.length ? list[list.length - 1].vis : 300;
@@ -42928,7 +42933,7 @@ var CompsPane = (function () {
       var entries = pile.list();
       if (entries.length) {
         var t = PileRates.pileTotals(entries, pileAdjust, pileKeyOf, weOf, PriceCore.money);
-        m.pile = { count: t.count, total: money(t.buyPayoutCents) };
+        m.pile = { count: t.count, total: t.buyCount ? money(t.buyPayoutCents) : '' };
       }
       // a cert is being read (scanned or typed): the sheet is the skeleton with its number at once, until the card is in. Only when no card is on screen (a lookup in flight clears it).
       if (!currentKey || !(pileMeta[currentKey] && pileMeta[currentKey].facts)) {
@@ -43037,7 +43042,7 @@ var CompsPane = (function () {
       var m = { pile: null, cap: Ux2.capLine(ux2.cap), locks: null, open: null };
       try {
         var entries = pile.list();
-        if (entries.length) { var t = PileRates.pileTotals(entries, pileAdjust, pileKeyOf, weOf, PriceCore.money); m.pile = { count: t.count, total: money(t.buyPayoutCents) }; }
+        if (entries.length) { var t = PileRates.pileTotals(entries, pileAdjust, pileKeyOf, weOf, PriceCore.money); m.pile = { count: t.count, total: t.buyCount ? money(t.buyPayoutCents) : '' }; }
       } catch (e) { m.pile = null; }
       try { var d = lk.data; if (d) m.locks = LockMode.locksInScope(d.locks, Date.now(), 'week').length; } catch (e) { m.locks = null; }
       try {
