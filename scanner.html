@@ -7147,10 +7147,14 @@ function identityDoubt(slab, opts = {}) {
   return null;
 }
 function isLegendaryTitle(title, year, settings, lenient) {
-  const t = plainWords(String(title ?? ''));
-  if (!t || !(' ' + t + ' ').includes(' legendary collection ')) return false;
+  const t = plainWords(title);
   if (year != null && settings && Number.isFinite(settings.vintageMaxYear) && year > settings.vintageMaxYear) return false;
-  return lenient ? true : isReverseTitle(t);
+  // The short set code needs the 2002 issue year. A modern LC number or a partial word is not a set ID.
+  const issueYear = year == null ? /\b2002\b/.test(t) : Number(year) === 2002;
+  const fullName = /\blegendary coll(?:ection)?\b/.test(t);
+  if (!fullName && !(issueYear && /\bl ?c\b/.test(t))) return false;
+  if (lenient) return true;
+  return isReverseTitle(t) || /\brev(?:erse)?(?:holo(?:foil)?|foil)\b/.test(t);
 }
 function isLegendary(slab, settings) {
   return isLegendaryTitle(slab.title, slab.year ?? null, settings, false);
