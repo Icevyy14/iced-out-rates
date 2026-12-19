@@ -41261,8 +41261,19 @@ var CompsPane = (function () {
       if (!k || !p || !f || p.kind === 'locked' || p.kind === 'queued' || p.kind === 'error' || p.kind === 'blocked' || p.kind === 'paused') return k;
       var done = lk.phase === 'done' ? lk.done : null;
       if (done && (done.kind === 'locked' || done.kind === 'test')) return k;
-      // 12/14: a full range the function still takes (takeable + its youGetPct) keeps the Lock button at exactly that percent, with one plain note; no page-side rate math
-      if (p.fullLock || (item.overstock === false && item.takeable && !p.unavailableRate)) return k; // the card's own note already says it (LockMode.FULL_LOCK_TEXT); the Lock button stays
+      if (p.fullLock) return k; // the card already carries the overstock note
+      if (item.overstock === false && item.takeable && !p.unavailableRate) {
+        // The lookup owns the current offer. Only warn about a lower future rate
+        // when a fresh dashboard agrees with the card's range and still has room.
+        var a = item.allocation;
+        if (p.kind !== 'lockable' || !f.nearly || !a || item.allocationStale || a.fill !== 'nearly' || a.full || a.unlimited ||
+            !lk.alloc.allocationKnown || !lk.alloc.ratesKnown || lk.alloc.ownLookupsCounted || f.range.open === false ||
+            a.ownCounted || a.specialty || a.rateIsBackfill || a.min !== f.min || a.max !== f.max ||
+            !(item.marketValue > 0 && a.left >= item.marketValue && f.left >= item.marketValue) || ux3Fresh().state !== 'fresh' ||
+            !(f.overflowPct > 0 && f.overflowPct < item.youGetPct && a.overflowPct === f.overflowPct)) return k;
+        k.warn = { tone: 'warn', text: 'This portal range is nearly full. If it fills, the portal lock rate drops to ' + Ux2.pctText(f.overflowPct) + '. Check the weekly consignment offer separately.' };
+        return k;
+      }
       var w = LockMode.rangeWarning(f);
       if (!w) return k;
       try { var fr0 = ux3Fresh(); if (fr0 && fr0.stale) w = { tone: w.tone, text: w.text + ' This was read from numbers that are over ' + LockMode.ALLOC_STALE_S + ' seconds old, so it may have changed.' }; } catch (eS) { /* the warning stands without it */ }
