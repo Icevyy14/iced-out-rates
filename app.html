@@ -15991,7 +15991,7 @@ function cardPhase(item, ctx) {
       phase.act = 'queue'; phase.actLabel = 'Queue for 3 AM';
       return phase;
     }
-    phase.kind = 'lockable'; phase.tone = 'ok'; phase.status = 'Allocation open';
+    phase.kind = 'lockable'; phase.tone = 'ok'; phase.status = phase.overstock ? 'Overstock available' : 'Allocation open';
     if (phase.overstock) phase.note = fullLock ? fullLockText : 'Pays the overstock rate.';
     phase.act = 'lock'; phase.actLabel = 'Lock it';
     phase.confirmText = lockConfirmText(phase.youText);
@@ -18538,7 +18538,7 @@ function verdictOf(c) {
   var why = String(c.why || '');
   if (c.offer) {
     if (c.avgPending || c.wait) return { kind: 'check', text: 'Check this: waiting for the average' };
-    if (yr && yr.status === 'FULL') return { kind: 'no', text: 'Not taking this: range is full' };
+    if (yr && yr.status === 'FULL' && !c.fullOffer) return { kind: 'no', text: 'Not taking this: range is full' };
     return { kind: 'yes', text: 'You can take this' + (c.offer.pct ? ': ' + c.offer.pct : '') };
   }
   if (c.wait || (/getting|looking|checking|waiting|loading|pricing|pending/i.test(why) && !/^not buying/i.test(why))) return { kind: 'check', text: 'Check this: waiting for the price' };
@@ -37976,7 +37976,13 @@ var CompsPane = (function () {
         lockRatePct: lookup.lockRatePct !== null && lookup.lockRatePct !== undefined && lookup.lockRatePct !== '' && isFinite(Number(lookup.lockRatePct)) ? Number(lookup.lockRatePct) : null
       };
       // the function sends the TABLE rate; Triumph pays the overstock rate when the card's range is full (the owner's allocation, when it is loaded, says so)
-      try { var trn = LockMode.triumphRateNow(lookup, lk.alloc); if (trn.pct !== null) { facts.lockRatePct = trn.pct; facts.lockRateFull = trn.full; } } catch (eTr) { /* the table rate stands */ }
+      try {
+        var trn = LockMode.triumphRateNow(lookup, lk.alloc);
+        var laneNow = LockMode.rangeOfItem(lookup, lk.alloc);
+        facts.portalFull = !!(laneNow && laneNow.full) || lookup.reasonCode === 'allocation_full' || lookup.reasonCode === 'range_full';
+        facts.tableOnly = !laneNow || !lookup.takeable;
+        if (trn.pct !== null) { facts.lockRatePct = trn.pct; facts.lockRateFull = trn.full; }
+      } catch (eTr) { facts.tableOnly = true; }
       if (prev && prev.avgStatus === 'done') { // a re-scan shows the average it already had while it re-checks
         facts.avgStatus = 'done'; facts.avg3Cents = prev.avg3Cents; facts.sales = prev.sales || null; facts.clClvCents = prev.clClvCents == null ? null : prev.clClvCents;
       }
@@ -41180,6 +41186,7 @@ var CompsPane = (function () {
       try { var fr0 = ux3Fresh(); if (fr0 && fr0.stale) w = { tone: w.tone, text: w.text + ' This was read from numbers that are over ' + LockMode.ALLOC_STALE_S + ' seconds old, so it may have changed.' }; } catch (eS) { /* the warning stands without it */ }
       k.warn = w;
       if (f.full) {
+        if (p.unavailableRate) k.warn = null;
         k.buttons = (k.buttons || []).filter(function (b) { return b.act !== 'lock' && b.act !== 'confirm-yes'; });
         k.confirmText = '';
         if (!k.buttons.length) k.buttons = [{ act: 'recheck', label: 'Check again' }];
@@ -41195,7 +41202,7 @@ var CompsPane = (function () {
       if (done && (done.kind === 'locked' || done.kind === 'test')) return k;
       if (lk.phase === 'confirm') { k.confirmText = p.confirmText || ''; k.buttons = [{ act: 'confirm-yes', label: 'Yes, lock it', primary: true }, { act: 'confirm-no', label: 'Cancel' }]; }
       else if (lk.phase === 'working') k.buttons = [{ act: '', label: p.act === 'queue' ? 'Queueing...' : 'Locking...', primary: true, disabled: true }];
-      else if (p.act === 'lock' || p.act === 'queue') { k.buttons = [{ act: p.act, label: p.actLabel, primary: true }]; if (p.alt) k.buttons.push({ act: p.alt.act, label: p.alt.label }); }
+      else if (p.act === 'lock' || p.act === 'queue') { k.buttons = [{ act: p.act, label: p.overstock && !sellerMode && p.act === 'lock' && !st.noRate ? 'Lock at ' + LockMode.pctText(item.youGetPct) : p.actLabel, primary: true }]; if (p.alt) k.buttons.push({ act: p.alt.act, label: p.alt.label }); }
       else if (p.act) k.buttons = [{ act: p.act, label: p.actLabel }];
       else if (p.kind === 'paused') k.buttons = [{ act: '', label: 'Locking is paused', disabled: true }];
       return k;
@@ -41240,7 +41247,9 @@ var CompsPane = (function () {
       var li = null;
       try {
         var tpay = ux3IsOwner() && meta && meta.facts && typeof meta.facts.lockRatePct === 'number' && isFinite(meta.facts.lockRatePct) ? meta.facts.lockRatePct : null;
-        c.triumphLine = tpay === null ? '' : Ux3.triumphLine({ paid: tpay, full: !!meta.facts.lockRateFull });
+        c.triumphLine = tpay === null ? '' : meta.facts.portalFull ? (c.offer && c.verdict && c.verdict.kind === 'yes' ? 'Portal full · Using sheet price' : 'Portal allocation full') :
+          meta.facts.tableOnly ? 'Portal table rate ' + tpay + '% · Availability unverified' :
+          Ux3.triumphLine({ paid: tpay, full: !!meta.facts.lockRateFull });
       } catch (eT) { c.triumphLine = ''; }
       if (f) {
         var cl = triumphValue(f);
@@ -41267,6 +41276,10 @@ var CompsPane = (function () {
         li = plOn() && lk.item && lk.plKey === currentKey ? lk.item : null;
         if (li) {
           var pv = LockMode.priceLockView(li, lk.ctx, plBuyState(lk.plKey));
+          if (c.fullOffer === 'sheet' && c.offer && c.verdict && c.verdict.kind === 'yes' &&
+              (li.overstock || li.reasonCode === 'allocation_full' || li.reasonCode === 'range_full' || Ux2.statusOf(li.allocation) === 'FULL')) {
+            c.triumphLine = 'Weekly consignment · No portal lock required';
+          }
           if (pv || lk.phase === 'working' || lk.phase === 'confirm' || lk.phase === 'done') c.lock = ux3LockModel(li);
         }
       } else if (lkOn() && lk.item) {
@@ -41280,6 +41293,8 @@ var CompsPane = (function () {
           var nd = LockMode.lockNeeds(li, lk.alloc && lk.alloc.bands);
           if (nd) { if (confNumberOk(c.conf) === false && nd.have !== null) c.conf = nd.have; c.needs = nd; }
           if (nd) ux3LockState(nd, li);
+          if (c.fullOffer === 'sheet' && c.lock && c.verdict && c.verdict.kind === 'yes' && !li.mine && !li.takeable &&
+              (li.reasonCode === 'allocation_full' || li.reasonCode === 'range_full' || Ux2.statusOf(li.allocation) === 'FULL')) c.needs = null;
         } catch (e) { /* the card just has no requirement line */ }
       }
       c.imageUrl = photoUsable(f && f.imageUrl) || photoUsable(li && li.imageUrl);
@@ -42945,16 +42960,16 @@ var CompsPane = (function () {
       // the neighbours of the card's range come from the allocation answer: fetch it once when the card shows and none is held (the page redraws when it lands)
       if (!lk.alloc && !lk.allocBusy && !ux2.allocAsked) { ux2.allocAsked = true; try { lkLoadAlloc(false); } catch (e) {} }
       var rows = null, label = null;
-      var cats = lk.alloc && Array.isArray(lk.alloc.categories) ? lk.alloc.categories : [];
-      cats.forEach(function (c) {
-        (c.groups || []).forEach(function (g) {
-          if (rows) return;
-          var hit = (g.ranges || []).some(function (r) { return ux2RangeKey(r) === ux2RangeKey(a); });
-          if (!hit) return;
-          label = (c.label ? c.label + ' ' : '') + Ux2.rangeText(g.min, g.max);
-          rows = (g.ranges || []).map(function (r) { return { range: Ux2.rangeText(r.min, r.max), usedPct: Number(r.usedPct) || 0, status: Ux2.statusOf(r), you: ux2RangeKey(r) === ux2RangeKey(a) }; });
+      // The lookup describes this cert. A cached lane with the same limits can belong to another game.
+      var match = LockMode.rangeOfItem(item, lk.alloc);
+      if (match && ux2RangeKey(match.range) === ux2RangeKey(a)) {
+        var g = match.group;
+        label = (match.category ? match.category + ' ' : '') + Ux2.rangeText(g.min, g.max);
+        rows = (g.ranges || []).map(function (r) {
+          var you = r === match.range, lane = you ? a : r;
+          return { range: Ux2.rangeText(lane.min, lane.max), usedPct: Number(lane.usedPct) || 0, status: Ux2.statusOf(lane), you: you };
         });
-      });
+      }
       if (!rows) { rows = [{ range: Ux2.rangeText(a.min, a.max), usedPct: Number(a.usedPct) || 0, status: Ux2.statusOf(a), you: true }]; label = Ux2.rangeText(a.min, a.max); }
       return { label: label, rows: rows };
     }
@@ -43048,6 +43063,22 @@ var CompsPane = (function () {
       try { if (f.requestSubmit) f.requestSubmit(); else document.getElementById('sc-sg-go').click(); } catch (e) { return false; }
       return true;
     }
+    // Capacity affects the portal only. An eligible sheet offer is independent of the portal.
+    // Never synthesize a lock from the sheet or use a stale table rate for a full lane.
+    function fullLaneOffer(item, price) {
+      if (!item || item.error || item.weeklyBuyingClosed || ux2Taken(item) || LockMode.payoutUnderReview(item)) return '';
+      var phase = LockMode.cardPhase(item, lk.ctx);
+      if (item.mine === 'locked' && !item.takeable) {
+        return item.payoutStatus === 'approved' && hasNumber(item.youGetDollars) && hasNumber(item.youGetPct) ? 'locked' : '';
+      }
+      if (price && !price.lockRate && !price.edited && price.row && !price.rejected &&
+          (price.rule === 'normal' || price.rule === 'consignor') && price.payoutCents > 0) return 'sheet';
+      if (price && !price.lockRate) return '';
+      if (!item.takeable || !hasNumber(item.youGetPct) || !(Number(item.youGetDollars) > 0) ||
+          (phase.kind !== 'lockable' && phase.kind !== 'queueable') || phase.unavailableRate) return '';
+      if (price && (price.payoutCents !== Math.round(item.youGetDollars * 100) || price.pct !== item.youGetPct)) return '';
+      return phase.fullLock || item.overstock === false ? 'portal' : '';
+    }
     function ux2ScanModel() {
       var rs = ux2RawState();
       var m = { manualOpen: ux2.manual, sheetUp: ux2.sheetUp, stop: ux2StopName(), phase: 'idle', pile: null, card: null, typed: ux2Typed(), kind: rs.kind, rawPanel: rs.panel };
@@ -43073,7 +43104,7 @@ var CompsPane = (function () {
           offer: hasRate ? Ux2.offerView({ cents: Math.round(Number(item.youGetDollars) * 100), pct: item.youGetPct, basis: 'lock' }) : null,
           why: hasRate ? '' : st.status, whyNote: hasRate ? '' : st.note,
           market: hasNumber(item.marketValue) && Number(item.marketValue) > 0 ? LockMode.moneyText(item.marketValue) : 'No value',
-          taken: ux2Taken(item), fit: ux2Fit(item), fitOpen: ux2.fitOpenCert === String(item.cert), sales: [], noPile: true, canRemove: false,
+          fullOffer: hasRate ? fullLaneOffer(item, null) : '', taken: ux2Taken(item), fit: ux2Fit(item), fitOpen: ux2.fitOpenCert === String(item.cert), sales: [], noPile: true, canRemove: false,
           lock: st.actions ? { html: st.actions } : null
         };
         return m;
@@ -43121,6 +43152,7 @@ var CompsPane = (function () {
         marketLabel: triumphValue(f) != null ? 'Card Ladder' : (typeof f.avg3Cents === 'number' && f.avg3Cents > 0 ? 'Average of three' : 'Market'),
         status: ux2Status(f, price, shown, fig), fitOpen: ux2.fitOpenCert === String(f.cert),
         offer: has ? Ux2.offerView({ cents: shown.payoutCents, pct: shown.edited ? ux3EditedPct(shown, entry) : shown.pct, basis: shown.basis, clCents: triumphValue(f), avg3Cents: f.avg3Cents }) : null,
+        fullOffer: has && li ? fullLaneOffer(li, shown) : '',
         why: why, whyNote: note, market: ux2MarketText(f), taken: taken,
         avgPending: f.avgStatus === 'pending', wait: !has && (OfferRules.payLook(shown, f.avgStatus) === 'wait' || (ratesLoading() && !!price && !!price.noSheet)),
         breakdown: ux2Breakdown(f, price, shown, fig),
