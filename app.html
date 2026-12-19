@@ -7230,19 +7230,42 @@ function takesWeekendDon(row, now) {
     row.from === 0.99 && row.to === 49.99 && row.gradeMin === 7 && row.minConfidence === 4 && row.certRule === 'new';
 }
 
-/**
- * A women's sports card: the owner's sheets say "(men only)" on every NBA, MLB, NFL and soccer row, and so does Trader's card, but
- * that was label text (no row read it), so a WNBA or Women's World Cup slab filed under basketball or soccer priced like any other.
- * Like DON!! it is the rule itself, applied to every row of those four sports (a name string that says WNBA, NWSL, WSL, Women /
- * Women's / Womens, Lionesses or Ladies, in ANY of the slab's names, in any case), so no band can quietly buy one. Whole words only:
- * a look-alike (WOMBAT, a team set called MENS) is never blocked. Other games are untouched, whatever their titles say.
- */
+// Men-only sports bands. The data feeds can omit the league, even on a named player card.
+// Match whole, normalized names within the appropriate sport. No surname, first name,
+// generic mascot, shared club name, or assumption about a missing field is sufficient.
 const MEN_ONLY_SPORTS = ['nba', 'mlb', 'nfl', 'soccer'];
-const WOMENS_RE = /\b(?:WNBA|NWSL|WSL|WOMEN['’]?S?|LIONESSES|LADIES)\b/i;
+const WOMENS_RE = /\b(?:wnba|w n b a|nwsl|n w s l|wsl|uswnt|u s w n t|women|womens|lionesses|ladies)\b/;
+// Team and roster references: wnba.com/teams, wnba.com/news/2025-att-wnba-all-star-game-full-roster,
+// nwslsoccer.com/teams and ussoccer.com/players/m/alex-morgan. Explicit examples, not a roster feed.
+const WOMENS_SPORT_NAMES = {
+  nba: [
+    'caitlin clark', 'angel reese', 'paige bueckers', 'sue bird', 'a ja wilson', 'aja wilson',
+    'sabrina ionescu', 'breanna stewart', 'napheesa collier', 'aliyah boston', 'kelsey plum',
+    'diana taurasi', 'candace parker', 'lisa leslie', 'maya moore', 'arike ogunbowale',
+    'atlanta dream', 'chicago sky', 'connecticut sun', 'indiana fever', 'new york liberty',
+    'toronto tempo', 'washington mystics', 'dallas wings', 'golden state valkyries',
+    'houston comets', 'las vegas aces', 'los angeles sparks', 'minnesota lynx', 'phoenix mercury',
+    'portland fire', 'seattle storm',
+  ],
+  soccer: [
+    'alex morgan', 'megan rapinoe', 'trinity rodman', 'sophia smith', 'rose lavelle',
+    'naomi girma', 'alyssa naeher', 'lindsey horan', 'becky sauerbrunn', 'kelley o hara',
+    'angel city fc', 'bay fc', 'boston legacy fc', 'chicago stars fc', 'chicago red stars',
+    'denver summit fc', 'gotham fc', 'houston dash', 'kansas city current', 'north carolina courage',
+    'orlando pride', 'portland thorns', 'racing louisville', 'san diego wave', 'seattle reign',
+    'ol reign', 'utah royals', 'washington spirit',
+  ],
+};
 function isWomensCard(slab) {
   if (!slab || !MEN_ONLY_SPORTS.includes(slab.sport)) return false;
   const names = [slab.title, ...(Array.isArray(slab.titles) ? slab.titles : [])];
-  return names.some(n => WOMENS_RE.test(String(n ?? '')));
+  const roster = WOMENS_SPORT_NAMES[slab.sport];
+  return names.some(name => {
+    const words = plainWords(name);
+    if (WOMENS_RE.test(words)) return true;
+    const padded = ' ' + words + ' ';
+    return !!(roster && roster.some(full => padded.includes(' ' + full + ' ')));
+  });
 }
 
 function rowMatches(row, slab, basisCents, settings, now = Date.now()) {
@@ -13033,6 +13056,9 @@ function slabOf(card, f) {
   return {
     clvCents: f.clv, avg3Cents: f.avg3, avg3Thin: f.thin, avg3TrendDown: f.trend, lastSaleCents: f.last, lowestSaleCents: f.lowestSale, triumphLastSaleCents: f.triumphLast, grade: card.grade, confidence: card.confidence, cert: card.cert,
     title: card.title, year: card.year, sport: card.sport, grader: card.grader, language: card.language,
+    // The weekly sports check needs all lookup names, just as the bot does.
+    titles: ['nba', 'mlb', 'nfl', 'soccer'].includes(card.sport)
+      ? (Array.isArray(card.titles) ? card.titles : []).concat(card.sportsClTitle || []) : undefined,
   };
 }
 
@@ -37990,6 +38016,7 @@ var CompsPane = (function () {
       } catch (eTr) { facts.tableOnly = true; }
       if (prev && prev.avgStatus === 'done') { // a re-scan shows the average it already had while it re-checks
         facts.avgStatus = 'done'; facts.avg3Cents = prev.avg3Cents; facts.sales = prev.sales || null; facts.clClvCents = prev.clClvCents == null ? null : prev.clClvCents;
+        if (prev.sportsClTitle && facts.grade === prev.grade) facts.sportsClTitle = prev.sportsClTitle;
       }
       // No Triumph value: nothing to wait for (a very low pop slab has no Card Ladder value either), so it never joins the average poll.
       // Unchanged for a card Triumph priced.
@@ -38097,7 +38124,7 @@ var CompsPane = (function () {
       var meta = pileMeta[key];
       if (!meta || !meta.facts || !pileEntry(key)) return;
       var f = meta.facts;
-      var sig = function (x) { return [x.avgStatus, x.avg3Cents, x.clClvCents, x.avgReason, x.clvCents, x.title, x.gradeText, JSON.stringify(x.sales || null)].join('|'); };
+      var sig = function (x) { return [x.avgStatus, x.avg3Cents, x.clClvCents, x.avgReason, x.clvCents, x.title, x.gradeText, x.sportsClTitle, JSON.stringify(x.sales || null)].join('|'); };
       var before = sig(f);
       f.avgStatus = avgState.status;
       f.avg3Cents = avgState.status === 'done' && avgState.avg3Cents != null ? avgState.avg3Cents : null;
@@ -38106,6 +38133,10 @@ var CompsPane = (function () {
       // exactly like the bot). Dropped when Card Ladder's grade is not this slab's grade (the bot's grade conflict).
       var clGrade = avgState.grade != null ? gradeNum(avgState.grade) : null;
       var clConflict = clGrade != null && f.grade != null && clGrade !== f.grade;
+      // Keep the trusted secondary title for sports eligibility without changing the display title.
+      if (avgState.status === 'done' && ['nba', 'mlb', 'nfl', 'soccer'].includes(f.sport)) {
+        f.sportsClTitle = !clConflict && typeof avgState.cardName === 'string' ? avgState.cardName.trim() : '';
+      }
       f.clClvCents = avgState.status === 'done' && !clConflict && avgState.clValueCents > 0 ? avgState.clValueCents : null;
       // A card priced while Triumph was down has no CL value, name or grade of its own: they come with
       // its average. Only that card (a Triumph card is never touched) and only a 'done' answer.
