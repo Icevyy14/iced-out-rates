@@ -7207,15 +7207,22 @@ function resolveBasisCents(basis, slab) {
 }
 
 /**
- * A One Piece DON!! card ("DON!!", "DON!", "DON CARD", "DON-card" in ANY of the slab's name strings: title + titles[]): the owner never buys these at ANY price, so no
- * row of either sheet may take one. The "no DON!! cards" wording on the $1-$100 row was only label text; this is
- * the rule itself, applied to every row so a pricier band cannot quietly buy one. One Piece slabs only.
+ * A One Piece DON!! card ("DON!!", "DON!", "DON CARD", "DON-card" in any of the slab's name strings).
+ * Ordinarily excluded across all One Piece slab rows, with a temporary exception for the Dec 18 weekend band.
  */
 const DON_RE = /\bDON\s*!{1,2}(?![a-z])|\bDON[\s\-_]*CARDS?\b/i;
 function isDonCard(slab) {
   if (!slab || slab.sport !== 'one_piece') return false;
   const names = [slab.title, ...(Array.isArray(slab.titles) ? slab.titles : [])];
   return names.some(n => DON_RE.test(String(n ?? '')));
+}
+
+const DON_WEEKEND_START = Date.parse('2026-12-18T00:00:00-05:00');
+const DON_WEEKEND_END = Date.parse('2026-12-21T00:00:00-05:00');
+function takesWeekendDon(row, now) {
+  return now >= DON_WEEKEND_START && now < DON_WEEKEND_END &&
+    row.sport === 'one_piece' && row.grader === 'PSA' && row.basis === 'clv' && row.pct === 86 &&
+    row.from === 0.99 && row.to === 49.99 && row.gradeMin === 7 && row.minConfidence === 4 && row.certRule === 'new';
 }
 
 /**
@@ -7233,8 +7240,8 @@ function isWomensCard(slab) {
   return names.some(n => WOMENS_RE.test(String(n ?? '')));
 }
 
-function rowMatches(row, slab, basisCents, settings) {
-  if (isDonCard(slab)) return false;
+function rowMatches(row, slab, basisCents, settings, now = Date.now()) {
+  if (isDonCard(slab) && !takesWeekendDon(row, now)) return false;
   if (isWomensCard(slab)) return false;
   const fromCents = money.toCents(row.from) ?? 0;
   const toCents = row.to == null ? null : money.toCents(row.to);
@@ -7339,7 +7346,7 @@ function onLowestSale(hit, slab) {
 function priceWithoutAverage(slab, settings, opts = {}) {
   const lowest = lowestSaleOf(slab);
   if (lowest == null) return { rejected: true, buySide: true, dataGap: true, why: REJECT_WHY_SALES };
-  const out = priceSlab({ ...slab, avg3Cents: lowest, avg3Thin: false, avg3TrendDown: false }, settings, { basis: 'lowest', strictIdentity: !!(opts && opts.strictIdentity) });
+  const out = priceSlab({ ...slab, avg3Cents: lowest, avg3Thin: false, avg3TrendDown: false }, settings, { basis: 'lowest', strictIdentity: !!(opts && opts.strictIdentity), now: opts?.now });
   if (typeof out.payoutCents !== 'number') return out;
   return { ...out, avgStandIn: { lowestCents: lowest, note: `No sale average; priced on the lowest known sale ${money.fmt(lowest)}` } };
 }
@@ -7377,6 +7384,7 @@ function priceSlab(slab, settings, opts = {}) {
   if (oddPokemonFamily(slab)) return { rejected: true, buySide: true, why: REJECT_WHY_FAMILY };
   { const doubt = identityDoubt(slab, { strict: !!(opts && opts.strictIdentity) && buySideOf(settings).unknownLanguage }); if (doubt) return { rejected: true, buySide: true, dataGap: true, why: doubt }; }
   const override = normalizeBasis(opts && opts.basis);
+  const now = opts?.now ?? Date.now();
   const buy = buySideOf(settings);
   let sawAnyValue = false;
   let needsSale = false; // a row wanted the 3-sale average or the newest sale, and the slab has neither
@@ -7390,7 +7398,7 @@ function priceSlab(slab, settings, opts = {}) {
     if (basisCents != null) sawAnyValue = true;
     if (basisCents == null && (basis === 'avg3' || basis === 'last')) needsSale = true;
     if (basisCents == null) continue; // this row can't be evaluated without its basis value
-    if (!rowMatches(row, slab, basisCents, settings)) continue;
+    if (!rowMatches(row, slab, basisCents, settings, now)) continue;
     const hit = {
       row, rateName: row.label, pct: row.pct, basis, basisCents,
       payoutCents: money.pctOf(basisCents, row.pct),
@@ -7424,7 +7432,7 @@ function priceSlab(slab, settings, opts = {}) {
   // take it; when that leaves nothing, say so in words (Triumph being unreachable is not "outside our ranges"): a rejection that
   // would be a price at the top confidence (5) is one for want of the confidence alone. The probe is one level deep.
   if (slab.confidence == null && !(opts && opts._noConfidenceProbe)) {
-    const top = priceSlab({ ...slab, confidence: 5 }, settings, { ...opts, _noConfidenceProbe: true });
+    const top = priceSlab({ ...slab, confidence: 5 }, settings, { ...opts, now, _noConfidenceProbe: true });
     if (typeof top.payoutCents === 'number') return { rejected: true, why: REJECT_WHY_CONFIDENCE, confidenceGated: true, dataGap: true };
   }
   return { rejected: true, why: REJECT_WHY };
