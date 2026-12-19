@@ -41272,6 +41272,8 @@ var CompsPane = (function () {
         sbx.addEventListener('pointercancel', ux3PEnd);
         sbx.addEventListener('lostpointercapture', ux3PEnd);
       }
+      ux3.root.addEventListener('pointerdown', ux3NavDown, true);
+      ux3.root.addEventListener('pointercancel', function () { ux3.navPress = null; }, true);
       ux3.root.addEventListener('click', ux3ClickGuard, true); // a click that ends a drag is never a tap
       ux3.root.addEventListener('contextmenu', ux3NoMenu); // a long press opens no Copy / Share / Translate menu (the typing box keeps its own)
       ux3.root.addEventListener('selectstart', ux3NoSelect);
@@ -41553,7 +41555,8 @@ var CompsPane = (function () {
       try { m.offline = typeof navigator !== 'undefined' && navigator.onLine === false; } catch (e) { m.offline = false; }
       m.stop = ux3.stop;
       m.rawAllowed = false;
-      try { m.rawAllowed = !!(singlesOn() && oneScreen()); } catch (e) { m.rawAllowed = false; }
+      // The shared camera pane is on even for a slabs-only login. Match the scanner's actual mode permissions.
+      try { m.rawAllowed = !!(singlesOn() && oneScreen() && SinglesPane.rawAllowed()); } catch (e) { m.rawAllowed = false; }
       m.kind = m.rawAllowed ? (rs.kind || 'slab') : 'slab';
       m.rawPanel = rs.panel;
       m.noPile = !!m.noBatch;
@@ -42558,6 +42561,7 @@ var CompsPane = (function () {
     }
     function ux3Click(ev) {
       if (ux3IsDragClick(ev)) return;
+      ux3.navPress = null;
       var onbEl = ux3Closest(ev, '[data-u3-onb]'); // the sourcer's first-run intro: Next / Back / Skip / Done
       if (onbEl) { ux3OnbAct(String(onbEl.getAttribute('data-u3-onb'))); return; }
       if (ux3Closest(ev, '.u3-grab')) { ux3Cycle(); return; } // a plain tap on the handle: the next stop up, from the top back to the peek
@@ -42580,7 +42584,15 @@ var CompsPane = (function () {
       if (act === 'hide' || act === 'unhide') { try { setSellerMode(act === 'hide' ? !sellerMode : false); } catch (e) { /* stays */ } ux3Render(); return; } // a plain toggle: the eye button flips it, the Hidden label shows the numbers again with one tap
       if (act === 'sheet') { ux3Cycle(); return; }
       if (act === 'pile') { ux3.pilePress = null; ux3SetTab('pile'); return; }
-      if (act.indexOf('kind:') === 0) { try { SinglesPane.setKind(act.slice(5), { tap: true }); } catch (e) { /* the page reads the mode next frame */ } ux2.last = ''; ux3Render(); return; }
+      if (act.indexOf('kind:') === 0) {
+        try {
+          var kind = act.slice(5);
+          if (kind === SinglesPane.kind() || (kind !== 'slab' && !SinglesPane.rawAllowed())) return;
+          SinglesPane.setKind(kind, { tap: true });
+          if (ux3.stop === 'full' || ux3.stop === 'half') ux3.stop = 'peek';
+        } catch (e) { /* the page reads the mode next frame */ }
+        ux2.last = ''; ux3Render(); return;
+      }
       if (act === 'flash') { var tb2 = document.getElementById('sc-sg-torch'); if (tb2 && tb2.click && !tb2.hidden) tb2.click(); else ux3Toast('This camera has no flashlight'); return; }
       if (act === 'zoom') { try { var zb = document.getElementById('sc-sg-zoom'); if (zb && zb.click) zb.click(); } catch (e) { /* stays */ } setTimeout(ux3Render, 160); return; }
       if (act === 'camon') { try { var cb = document.getElementById('sc-sg-cam-on'); if (cb && cb.click) cb.click(); } catch (e) { /* stays */ } ux3Render(); return; }
@@ -42887,9 +42899,17 @@ var CompsPane = (function () {
       try { if (box && box.style) { box.style.transition = ''; box.style.transform = ''; } } catch (e) { /* gone */ }
       ux3SetStop(best ? best.name : ux3.stop);
     }
-    /** Ignore a drag's trailing click. Allow only a new matching Pile touch while the old drag is still recent. */
+    // Navigation lives outside the drag surface. A fresh touch on its own button is not the previous drag's click.
+    function ux3NavDown(ev) {
+      var button = ev.pointerType === 'touch' && ux3Closest(ev, '[data-u3-tab], [data-u3-act^="kind:"]');
+      ux3.navPress = button ? { button: button, id: ev.pointerId, lastDrag: ux3.dragged } : null;
+    }
+    /** Ignore a drag's trailing click. Only an independent, matching navigation or Pile touch can pass early. */
     function ux3IsDragClick(ev) {
       if (!ux3.dragged || Date.now() - ux3.dragged >= 450) return false;
+      var nav = ux3.navPress;
+      if (nav && nav.lastDrag === ux3.dragged && ev.pointerType === 'touch' && nav.id === ev.pointerId &&
+          nav.button === ux3Closest(ev, '[data-u3-tab], [data-u3-act^="kind:"]')) return false;
       var press = ux3.pilePress;
       return !(press && press.lastDrag === ux3.dragged && ev.pointerType === 'touch' && press.id === ev.pointerId &&
         ux3Closest(ev, '.u3-strip[data-u3-act="pile"]'));
@@ -44221,7 +44241,11 @@ var CompsPane = (function () {
       confirmCollapsedScan(already ? 'Slab already being checked' : 'Slab barcode read');
       takeParsed(parsed);
     }
-    NativeBridge.installScanReceiver(window, function (raw, format) { handleScanned(raw, true, format); });
+    NativeBridge.installScanReceiver(window, function (raw, format) {
+      // A native frame can finish after Scan closed. Never submit that barcode behind a different tab.
+      if (ux3AwayFromScan() && oneScreen() && bridge.scanSurfaceSupported()) return;
+      handleScanned(raw, true, format);
+    });
 
     // ── the self-hosted zxing-wasm reader (see rates-portal/vendor/zxing/README.md): resolved to an
     // absolute URL up front, against THIS page's own address, never a CDN - this page is published
@@ -44428,6 +44452,9 @@ var CompsPane = (function () {
     window.addEventListener('penguinsurface', function (ev) {
       var s = NativeBridge.surfaceStateOf(ev);
       if (!s || !surf.shown) return; // a late word after the surface went: nothing on screen changes
+      // A hide acknowledgement can arrive after Sheet → Scan. The current surface is visible again.
+      // Keep real off, permission, background and failure reports, including events from older apps without shown.
+      if (s.reason === 'page' && ev.detail.shown === false && !s.on && !s.starting && surf.last && surf.last.shown) return;
       var p = NativeSurface.paneStateOf(s);
       if (p.on || !p.starting) { if (surf.startTimer) { clearTimeout(surf.startTimer); surf.startTimer = null; } }
       if (p.starting) {
