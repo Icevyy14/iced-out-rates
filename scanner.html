@@ -15612,12 +15612,13 @@ function cardFigures(entry, override, money, compedCents) {
   var o = normalizeOverride(override);
   var comped = compedCents !== undefined ? validCents(compedCents) : validCents(e.marketValueCents);
   var mEdit = o ? o.marketCents : null;
-  var payEdit = o && !(p && p.weeklyBuyingClosed) ? o.payCents : null;
+  var fixedLock = p && (p.payoutStatus === 'approved' || p.payoutStatus === 'awaiting_approval');
+  var payEdit = o && !fixedLock && !(p && p.weeklyBuyingClosed) ? o.payCents : null;
   var priced = p && typeof p.payoutCents === 'number' ? p.payoutCents : null;
   var pay = priced;
   var fromMarket = false;
   if (payEdit != null) pay = payEdit;
-  else if (mEdit != null && priced != null && typeof p.pct === 'number') { pay = money.pctOf(mEdit, p.pct); fromMarket = true; }
+  else if (!fixedLock && mEdit != null && priced != null && typeof p.pct === 'number') { pay = money.pctOf(mEdit, p.pct); fromMarket = true; }
   return {
     marketCents: mEdit != null ? mEdit : comped,
     payCents: pay,
@@ -15890,7 +15891,12 @@ function weekStartMs(nowMs) {
 // ── what the card on screen offers ────────────────────────────────────────────────────────────────────────────────
 
 /** "92% ($46.00)", or "No rate for this card" when nothing can be worked out. */
+function payoutUnderReview(row) {
+  return !!row && row.payoutStatus === 'awaiting_approval';
+}
+
 function youGetText(item) {
+  if (payoutUnderReview(item)) return 'Payout under review';
   if (!item || item.youGetPct === null || item.youGetPct === undefined || !isNum(Number(item.youGetPct))) return 'No rate for this card';
   var d = item.youGetDollars;
   return pctText(item.youGetPct) + (d !== null && d !== undefined && isNum(Number(d)) ? ' (' + moneyText(d) + ')' : '');
@@ -15931,16 +15937,22 @@ function cardPhase(item, ctx) {
   // 12/14: in a FULL range the function (v30) answers takeable with the percent it locks at (the overstock rate): that card is lockable at exactly that number, never hidden behind Check again.
   // Only when the function itself calls the range full or nearly full (its own words): a range it calls roomy keeps the old rule.
   var rangeFill = item.allocation && (item.allocation.full === true || item.allocation.fill === 'full') ? 'full' : item.allocation && item.allocation.fill === 'nearly' ? 'nearly' : '';
-  var fullLock = !!(room && !room.open && take && hasNum(item.youGetPct) && rangeFill);
-  var noRoom = !!(room && !room.open && (take || soft)) && !fullLock;
-  var fullLockText = rangeFill === 'nearly' ? NEARLY_LOCK_TEXT : FULL_LOCK_TEXT;
+  var fullLock = !!(take && hasNum(item.youGetPct) && (item.overstock === true || (item.overstock === undefined && room && !room.open && rangeFill)));
+  var noRoom = !!(room && !room.open && (take || soft)) && !fullLock && !(take && item.overstock === false);
+  var fullLockText = rangeFill === 'nearly' ? NEARLY_LOCK_TEXT : rangeFill === 'full' ? FULL_LOCK_TEXT : 'Pays the overstock rate.';
+  var capacityRefused = code === 'allocation_full' || code === 'range_full';
+  phase.unavailableRate = item.mine !== 'locked' && (noRoom || (!take && capacityRefused));
+  phase.overstock = item.mine !== 'locked' && fullLock;
+  if (phase.unavailableRate) phase.youText = 'No rate for this card';
   if (fullLock) phase.fullLock = true;
+  if (phase.overstock) phase.youLabel = 'Overstock payout';
   var opensWords = ctx.opensAt && etText(ctx.opensAt) ? 'Opens ' + etText(ctx.opensAt) : 'Locking is not open yet';
 
   // an old lock row of theirs is not this week's: when Triumph takes the card again, it is lockable again
   if (item.mine === 'locked' && !take) {
     phase.kind = 'locked'; phase.tone = 'ok'; phase.status = 'You locked this card';
     phase.youLabel = 'You get';
+    if (payoutUnderReview(item)) phase.note = 'Payout under review';
     return phase;
   }
   if (item.mine === 'queued') {
@@ -15982,7 +15994,7 @@ function cardPhase(item, ctx) {
       return phase;
     }
     phase.kind = 'lockable'; phase.tone = 'ok'; phase.status = 'Allocation open';
-    if (fullLock) phase.note = fullLockText;
+    if (phase.overstock) phase.note = fullLock ? fullLockText : 'Pays the overstock rate.';
     phase.act = 'lock'; phase.actLabel = 'Lock it';
     phase.confirmText = lockConfirmText(phase.youText);
     return phase;
@@ -15990,6 +16002,7 @@ function cardPhase(item, ctx) {
   if (soft) {
     if (open === false) {
       phase.kind = 'queueable'; phase.tone = 'info'; phase.status = opensWords;
+      if (phase.unavailableRate) phase.status = NO_ROOM_TEXT;
       phase.note = 'It shows no room today. It can still lock when the window opens. ' + QUEUE_PCT_NOTE;
       phase.act = 'queue'; phase.actLabel = 'Queue for 3 AM';
       return phase;
@@ -16012,7 +16025,7 @@ function cardPhase(item, ctx) {
 // ── Price + lock: which of the two the card on screen shows ────────────────────────────────────────────────────────
 
 /** What a price + lock card says when the portal has no room for it: no percentage, no dollars, only this. */
-var PORTAL_FULL_TEXT = "The portal is full for this card's range right now";
+var PORTAL_FULL_TEXT = 'Allocation full';
 
 /**
  * Price + lock accounts see the Lock card only for a card WE ARE NOT BUYING (the owner's rule: "if it doesn't fit our normal buying allocations, they have
@@ -16028,11 +16041,11 @@ var PORTAL_FULL_TEXT = "The portal is full for this card's range right now";
 function priceLockView(item, ctx, buy) {
   if (!item || item.error) return null; // (an error has no card to draw; the call that failed says so)
   var mine = item.mine === 'locked' || item.mine === 'queued';
-  if (!mine && buy !== 'not') return null;
   var p = cardPhase(item, ctx);
-  var showYou = p.kind === 'lockable' || p.kind === 'queueable' || p.kind === 'queued' || p.kind === 'locked';
+  if (!mine && buy !== 'not' && !p.unavailableRate && !p.overstock) return null;
+  var showYou = !p.unavailableRate && !payoutUnderReview(item) && (p.kind === 'lockable' || p.kind === 'queueable' || p.kind === 'queued' || p.kind === 'locked');
   var status = p.kind === 'full' && p.status === NO_ROOM_TEXT ? PORTAL_FULL_TEXT : p.status;
-  var label = p.kind === 'locked' ? 'You locked it for' : p.kind === 'queued' ? 'Queued for' : 'Lock it on the portal';
+  var label = p.overstock ? 'Overstock payout' : p.kind === 'locked' ? 'You locked it for' : p.kind === 'queued' ? 'Queued for' : 'Lock it on the portal';
   return { p: p, kind: p.kind, tone: p.tone, status: status, note: p.note, showYou: showYou, youLabel: label, label: label, alternative: !mine };
 }
 
@@ -16183,7 +16196,7 @@ var ALLOC_EMPTY = { nothing: 'Nothing open right now' };
 /** A full (or nearly full) range the function still takes: the percent shown is the one it locks at. */
 var FULL_LOCK_TEXT = 'This range is full: it locks at the overstock rate.';
 var NEARLY_LOCK_TEXT = 'This range is nearly full: it locks at the overstock rate.';
-var NO_ROOM_TEXT = "No room left for this card's range right now";
+var NO_ROOM_TEXT = 'Allocation full';
 
 /**
  * A price range is OPEN while a card in it could still fit: what is left is at least the range's lowest value, and never less than this many
@@ -16494,16 +16507,18 @@ function oldestFirst(locks) {
 
 function locksSummary(locks) {
   var list = Array.isArray(locks) ? locks : [];
-  var market = 0; var you = 0;
+  var market = 0; var you = 0; var review = 0;
   list.forEach(function (l) {
     if (isNum(Number(l.marketValue)) && l.marketValue !== null && l.marketValue !== '') market += Number(l.marketValue);
+    if (payoutUnderReview(l)) { review++; return; }
     if (isNum(Number(l.yourDollars)) && l.yourDollars !== null && l.yourDollars !== '') you += Number(l.yourDollars);
   });
   market = Math.round(market * 100) / 100;
   you = Math.round(you * 100) / 100;
   return {
     count: list.length, market: market, youGet: you,
-    text: list.length ? list.length + ' locked: market ' + moneyText(market) + ', you get ' + moneyText(you) : 'Nothing locked yet this week',
+    ...(review ? { underReview: review } : {}),
+    text: list.length ? list.length + ' locked: market ' + moneyText(market) + (review ? ', ' + review + ' awaiting payout review' : ', you get ' + moneyText(you)) : 'Nothing locked yet this week',
   };
 }
 
@@ -16530,8 +16545,8 @@ function csvCell(v) {
 function csvOf(locks) {
   var rows = oldestFirst(locks).map(function (l) {
     var market = l.marketValue === null || l.marketValue === undefined || !isNum(Number(l.marketValue)) ? '' : Number(l.marketValue).toFixed(2);
-    var you = l.yourDollars === null || l.yourDollars === undefined || !isNum(Number(l.yourDollars)) ? '' : Number(l.yourDollars).toFixed(2);
-    var pct = l.yourPct === null || l.yourPct === undefined || !isNum(Number(l.yourPct)) ? '' : String(Math.round(Number(l.yourPct) * 100) / 100);
+    var you = payoutUnderReview(l) || l.yourDollars === null || l.yourDollars === undefined || !isNum(Number(l.yourDollars)) ? '' : Number(l.yourDollars).toFixed(2);
+    var pct = payoutUnderReview(l) || l.yourPct === null || l.yourPct === undefined || !isNum(Number(l.yourPct)) ? '' : String(Math.round(Number(l.yourPct) * 100) / 100);
     return [csvCell(l.cert), csvCell(l.grader), csvCell(l.card), csvCell(l.grade), market, pct, you, csvCell(etStamp(l.lockedAt))].join(',');
   });
   return [CSV_HEAD].concat(rows).join('\r\n');
@@ -16551,7 +16566,7 @@ function csvName(nowMs) {
 function lockRow(l, nowMs) {
   var certText = l.card && l.cert !== null && l.cert !== undefined && l.cert !== '' ? [l.grader ? String(l.grader).toUpperCase() : '', l.cert].filter(Boolean).join(' ') : '';
   var stamp = l.lockedAt || l.queuedAt || l.attemptedAt || l.at;
-  var pct = l.yourPct !== null && l.yourPct !== undefined ? pctText(l.yourPct) : '';
+  var pct = !payoutUnderReview(l) && l.yourPct !== null && l.yourPct !== undefined ? pctText(l.yourPct) : '';
   var hasMarket = l.marketValue !== null && l.marketValue !== undefined && isNum(Number(l.marketValue));
   // a card still in the 3 AM list has no final percent: "About 89%" when one was shown, and the line that says it is set when it locks
   var queued = !l.lockedAt && !!l.queuedAt;
@@ -16559,7 +16574,7 @@ function lockRow(l, nowMs) {
     name: l.card || ('Cert ' + l.cert),
     cert: certText,
     when: etStamp(stamp),
-    youGet: l.yourDollars !== null && l.yourDollars !== undefined && isNum(Number(l.yourDollars)) ? moneyText(l.yourDollars) : '',
+    youGet: payoutUnderReview(l) ? 'Payout under review' : l.yourDollars !== null && l.yourDollars !== undefined && isNum(Number(l.yourDollars)) ? moneyText(l.yourDollars) : '',
     rate: queued && pct ? 'About ' + pct : pct,
     note: queued ? (pct ? 'Final percent set when it locks' : 'Percent set when it locks') : '',
     market: hasMarket ? moneyText(l.marketValue) : '',
@@ -16595,6 +16610,7 @@ function outcomeOf(what, item, res, words) {
   }
   if (b.locked && b.locked.length) {
     var l = b.locked[0];
+    if (payoutUnderReview(l)) return { tone: 'ok', text: 'Locked ' + name + '. Payout under review.' };
     return { tone: 'ok', text: 'Locked ' + name + ' for ' + youGetText({ youGetPct: l.yourPct, youGetDollars: l.yourDollars }) + '.' };
   }
   var nl = (b.notLocked && b.notLocked[0]) || {};
@@ -16632,10 +16648,11 @@ function listRow(item, ctx) {
   var why = '';
   if (p.kind === 'queueable' || p.kind === 'blocked') why = p.status;
   else if (p.kind === 'error') why = 'Tap to check this one again.';
-  var hasRate = hasNum(it.youGetPct);
+  var review = payoutUnderReview(it);
+  var hasRate = !p.unavailableRate && !review && hasNum(it.youGetPct);
   return {
-    kind: p.kind, tone: p.tone, chip: LIST_CHIP[p.kind] || 'Not available', why: why, dim: !!LIST_DIM[p.kind],
-    you: hasRate && hasNum(it.youGetDollars) ? moneyText(it.youGetDollars) : '',
+    kind: p.kind, tone: p.tone, chip: p.kind === 'full' && p.unavailableRate ? NO_ROOM_TEXT : LIST_CHIP[p.kind] || 'Not available', why: why, dim: !!LIST_DIM[p.kind],
+    you: review ? 'Payout under review' : hasRate && hasNum(it.youGetDollars) ? moneyText(it.youGetDollars) : '',
     rate: hasRate ? pctText(it.youGetPct) : '',
     grade: [it.grader ? String(it.grader).toUpperCase() : '', it.grade ? String(it.grade) : ''].filter(Boolean).join(' '),
   };
@@ -16965,6 +16982,7 @@ window.LockMode = {
   agoText: agoText,
   weekStartMs: weekStartMs,
   youGetText: youGetText,
+  payoutUnderReview: payoutUnderReview,
   cardPhase: cardPhase,
   bannerOf: bannerOf,
   rangeText: rangeText,
@@ -20080,7 +20098,7 @@ function sheetRow(c, hidden, coll, titles, photos) {
   if (!hidden) sub = pct ? esc(pct) + ' of ' + esc(usd(c.mvCents)) + ' market' : c.mvCents ? 'Market ' + esc(usd(c.mvCents)) : c.why ? esc(c.why) : '';
   if (c.bad) { title = 'Cert number missing'; sub = esc(c.bad); }
   if (c.lockChip && !c.bad) sub += (sub ? ' &middot; ' : '') + esc(c.lockChip);
-  var right = '<div class="u3-val"><div class="v u3-num"' + (paid === null || paid === undefined ? ' data-tone="warn"' : '') + '>' + (paid === null || paid === undefined ? 'No price' : esc(usd(paid))) + '</div>' + (sub ? '<div class="p">' + sub + '</div>' : '') + '</div>';
+  var right = '<div class="u3-val"><div class="v u3-num"' + (paid === null || paid === undefined ? ' data-tone="warn"' : '') + '>' + (paid === null || paid === undefined ? (c.payoutReview ? 'Payout under review' : 'No price') : esc(usd(paid))) + '</div>' + (sub ? '<div class="p">' + sub + '</div>' : '') + '</div>';
   return '<button type="button" class="u3-row u3-srow" data-u3-act="detail" data-key="' + esc(c.key) + '" data-u3-row="' + esc(c.key) + '" aria-label="Open ' + esc(nm || 'cert ' + c.cert) + '">' + thumbHtml(photos && photos[String(c.cert).replace(/^0+(?=d)/, '')] || '', c.grader, nm || ((c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert)) +
     '<div><div class="u3-name">' + title + '</div><div class="u3-meta">' + (c.grader ? chip(String(c.grader).toUpperCase(), { kind: 'quiet' }) : '') + (coll && c.listName ? chip(c.listName, { kind: 'quiet' }) : '') + '<span>Added ' + esc(dayText(c.at)) + '</span></div></div>' + right + '</button>';
 }
@@ -40068,9 +40086,10 @@ var CompsPane = (function () {
     function lkCardState(item, withNext) {
       var p = LockMode.cardPhase(item, lk.ctx);
       var dim = p.kind === 'blocked' || p.kind === 'full' || p.kind === 'paused' || p.kind === 'error';
-      var noRate = item.youGetPct === null || item.youGetPct === undefined;
+      var review = LockMode.payoutUnderReview(item);
+      var noRate = p.unavailableRate || review || item.youGetPct === null || item.youGetPct === undefined;
       var big = noRate ? 'No rate' : LockMode.pctText(item.youGetPct);
-      var sub = item.youGetDollars !== null && item.youGetDollars !== undefined ? LockMode.moneyText(item.youGetDollars) : '';
+      var sub = !noRate && item.youGetDollars !== null && item.youGetDollars !== undefined ? LockMode.moneyText(item.youGetDollars) : '';
       var done = lk.phase === 'done' ? lk.done : null;
       var status = p.status;
       var tone = p.tone;
@@ -40079,7 +40098,7 @@ var CompsPane = (function () {
       var actions = '';
       if (done && done.kind === 'locked') {
         kind = 'locked'; tone = 'ok'; status = 'Locked';
-        note = 'You locked this card for ' + LockMode.youGetText({ youGetPct: done.pct, youGetDollars: done.dollars }) + '.' + (done.ledger === false ? ' It is not on My locks yet: check My locks in a minute, and if it is still missing, message us in Discord with the cert number.' : '');
+        note = (review ? 'Payout under review.' : 'You locked this card for ' + LockMode.youGetText({ youGetPct: done.pct, youGetDollars: done.dollars }) + '.') + (done.ledger === false ? ' It is not on My locks yet: check My locks in a minute, and if it is still missing, message us in Discord with the cert number.' : '');
         if (withNext) actions = '<div class="sc-lk-actions">' + lkButton('next', lk.list && lk.fromList ? 'Back to the list' : 'Scan next card', 'sc-btn-quiet sc-btn-block') + '</div>';
         dim = false;
       } else if (done && done.kind === 'test') {
@@ -40321,7 +40340,12 @@ var CompsPane = (function () {
       if (b.priceChanged) {
         // Triumph pays less than the number they confirmed: nothing was sent. The card shows the NEW number, to be looked at and confirmed again.
         var ch = (b.changed && b.changed[0]) || null;
-        if (ch && ch.yourPct !== undefined) { item.youGetPct = ch.yourPct; item.youGetDollars = ch.yourDollars; }
+        if (ch && ch.yourPct !== undefined) {
+          item.youGetPct = ch.yourPct; item.youGetDollars = ch.yourDollars;
+          if (ch.overstock !== undefined) item.overstock = ch.overstock;
+          if (ch.allocation !== undefined) item.allocation = ch.allocation;
+          plReprice();
+        }
         lk.phase = 'ready'; lk.note = 'The price changed to ' + LockMode.youGetText(item) + '. Check it, then lock it again.'; feedback.play('bad'); return;
       }
       if (b.ok === false) { lk.phase = 'ready'; lk.note = b.error || 'That did not go through. Try again.'; feedback.play('bad'); return; }
@@ -40363,8 +40387,11 @@ var CompsPane = (function () {
           if (b.locked && b.locked.length) {
             var l = b.locked[0];
             item.mine = 'locked';
-            try { SheetPane.addLocked([{ cert: item.cert, grader: item.grader, lockedAt: Date.now() }]); } catch (e) { /* the lock is done; the Locked sheet catches up on the next My locks load */ }
+            lkApplyPayout(item, l);
+            if (ux3RememberLockPayout(l)) ux3RowFactsSave();
+            try { SheetPane.addLocked([{ cert: item.cert, grader: String(item.grader || '').toLowerCase() || null, lockedAt: Date.now() }]); } catch (e) { /* the lock is done; the Locked sheet catches up on the next My locks load */ }
             lk.phase = 'done'; lk.done = { kind: 'locked', pct: l.yourPct, dollars: l.yourDollars, ledger: b.ledger !== false };
+            if (l.payoutStatus) plReprice();
             feedback.play('ok');
             bridge.haptic('success');
             return;
@@ -40659,18 +40686,46 @@ var CompsPane = (function () {
     }
 
     // ── My locks ──
+    function lkApplyPayout(item, row) {
+      var review = LockMode.payoutUnderReview(row);
+      if (!review && row.payoutStatus !== 'approved') return;
+      if (review && item.payoutStatus === 'approved') return;
+      item.payoutStatus = row.payoutStatus;
+      item.youGetPct = review ? null : row.yourPct;
+      item.youGetDollars = review ? null : row.yourDollars;
+    }
     function lkLoadLocks(force) {
       if (lk.dataBusy) { if (force) lk.dataReload = true; return Promise.resolve(); } // asked again while one is out: once more when it lands
       if (!force && lk.data && Date.now() - lk.dataAt < LK_STALE_MS) { renderLock(); return Promise.resolve(); }
       lk.dataBusy = true; lk.dataErr = '';
       if (lk.tab === 'locks') renderLockLocks();
+      var gen = lk.gen;
       return lkRead('locks').then(function (r) {
+        if (gen !== lk.gen) return;
         lk.dataBusy = false;
         if (r.ok && r.body && r.body.ok === true) {
           lk.data = { locks: r.body.locks || [], queued: r.body.queued || [], notLocked: r.body.notLocked || [], pending: r.body.pending || [] };
           lk.dataAt = Date.now();
+          var savedPayout = false;
+          lk.data.locks.forEach(function (row) {
+            if (ux3RememberLockPayout(row)) savedPayout = true;
+            var rec = plOn() && plRes.map[plKeyOf(row.cert, row.grader)];
+            if (rec && rec.res.mine === 'locked') lkApplyPayout(rec.res, row);
+          });
+          if (savedPayout) { ux3RowFactsSave(); plReprice(); }
+          var item = lk.item;
+          if (item && item.mine === 'locked') {
+            var row = lk.data.locks.find(function (l) {
+              return String(l.cert) === String(item.cert) && String(l.grader || '').toLowerCase() === String(item.grader || '').toLowerCase();
+            });
+            if (row && row.payoutStatus === 'approved') {
+              lkApplyPayout(item, row);
+              if (lk.done && lk.done.kind === 'locked') { lk.done.pct = row.yourPct; lk.done.dollars = row.yourDollars; }
+              plReprice();
+            }
+          }
           // a lock the 3 AM queue made, or one made on another phone, reaches the Locked sheet here
-          try { SheetPane.addLocked(lk.data.locks.map(function (l) { return { cert: l.cert, grader: l.grader, lockedAt: l.lockedAt || null }; })); } catch (e) { /* the sheet is optional */ }
+          try { SheetPane.addLocked(lk.data.locks.map(function (l) { return { cert: l.cert, grader: String(l.grader || '').toLowerCase() || null, lockedAt: l.lockedAt || null }; })); } catch (e) { /* the sheet is optional */ }
         } else { lk.dataErr = lkFailWords(r); }
         if (lk.on) renderLock();
         if (lk.dataReload) { lk.dataReload = false; lkLoadLocks(true); }
@@ -40891,10 +40946,15 @@ var CompsPane = (function () {
         so it gets locked. Only while the function says the card can be locked or queued (or already was by this login); dollars are what is compared,
         since our rate can sit on the average and the lock on the value. Never a lower price than ours, never when the portal has no room. */
     function plLockPrice(key, price) {
-      if (!plOn() || !price || typeof price.payoutCents !== 'number' || price.lockRate) return price;
+      if (!plOn()) return price;
       var rec = plRes.map[key];
       var item = rec && rec.res;
       if (!item || item.error || !lk.ctx) return price;
+      if (LockMode.payoutUnderReview(item)) return { payoutStatus: item.payoutStatus, lockRate: true };
+      if (item.mine === 'locked' && item.payoutStatus === 'approved' && hasNumber(item.youGetDollars)) {
+        return { payoutStatus: item.payoutStatus, payoutCents: Math.round(Number(item.youGetDollars) * 100), pct: item.youGetPct, basis: 'lock', rateName: 'Triumph lock', lockRate: true };
+      }
+      if (!price || typeof price.payoutCents !== 'number' || price.lockRate) return price;
       var kind = LockMode.cardPhase(item, lk.ctx).kind;
       if (kind !== 'lockable' && kind !== 'queueable' && kind !== 'locked' && kind !== 'queued') return price;
       var dollars = Number(item.youGetDollars), pct = Number(item.youGetPct);
@@ -40945,7 +41005,7 @@ var CompsPane = (function () {
       var forLine = lk.plKey !== currentKey
         ? '<p class="sc-pl-for">' + esc((parts.card ? parts.card + (parts.number ? ' ' + parts.number : '') : 'Cert ' + item.cert) + (item.grade ? ', ' + String(item.grader || '').toUpperCase() + ' ' + item.grade : '')) + '</p>' : '';
       // Only the owner and the test logins are sent Triumph's own percentage (lockRatePct): their card shows it beside the offer.
-      var lockRate = item.lockRatePct !== null && item.lockRatePct !== undefined && isFinite(Number(item.lockRatePct))
+      var lockRate = !st.noRate && item.lockRatePct !== null && item.lockRatePct !== undefined && isFinite(Number(item.lockRatePct))
         ? '<div class="sc-pl-sub sc-pl-rate">' + esc('Lock rate (what we get) ' + (Math.round(Number(LockMode.triumphRateNow(item, lk.alloc).pct) * 100) / 100) + '%' + (LockMode.triumphRateNow(item, lk.alloc).full ? ' (range full: overstock rate)' : '')) + '</div>' : '';
       var you = !showYou ? '' : '<div class="sc-pl-you"' + (st.dim ? ' data-dim' : '') + '><div class="sc-pl-key">' + esc(youKey) + '</div>' +
         '<div class="sc-pl-val">' + esc(st.big) + '</div>' + (st.sub ? '<div class="sc-pl-sub">' + esc('You get ' + st.sub) + '</div>' : '') + lockRate + '</div>';
@@ -41004,7 +41064,7 @@ var CompsPane = (function () {
       var rec = plOn() ? plRes.map[key] : null;
       if (!rec) return '';
       var row = LockMode.listRow(rec.res, lk.ctx);
-      if (row.kind !== 'lockable' && row.kind !== 'queueable' && row.kind !== 'queued' && row.kind !== 'locked') return '';
+      if (row.kind !== 'lockable' && row.kind !== 'queueable' && row.kind !== 'queued' && row.kind !== 'locked' && row.chip !== LockMode.NO_ROOM_TEXT) return '';
       if ((row.kind === 'lockable' || row.kind === 'queueable') && plBuyState(key) !== 'not') return ''; // a card we are buying shows our offer only
       return '<span class="status-pill st-unknown sc-chip-lock" data-kind="' + esc(row.kind) + '">' + esc(row.chip) + '</span>';
     }
@@ -41260,7 +41320,7 @@ var CompsPane = (function () {
       var done = lk.phase === 'done' ? lk.done : null;
       if (done && (done.kind === 'locked' || done.kind === 'test')) return k;
       // 12/14: a full range the function still takes (takeable + its youGetPct) keeps the Lock button at exactly that percent, with one plain note; no page-side rate math
-      if (p.fullLock) return k; // the card's own note already says it (LockMode.FULL_LOCK_TEXT); the Lock button stays
+      if (p.fullLock || (item.overstock === false && item.takeable && !p.unavailableRate)) return k; // the card's own note already says it (LockMode.FULL_LOCK_TEXT); the Lock button stays
       var w = LockMode.rangeWarning(f);
       if (!w) return k;
       try { var fr0 = ux3Fresh(); if (fr0 && fr0.stale) w = { tone: w.tone, text: w.text + ' This was read from numbers that are over ' + LockMode.ALLOC_STALE_S + ' seconds old, so it may have changed.' }; } catch (eS) { /* the warning stands without it */ }
@@ -41275,6 +41335,7 @@ var CompsPane = (function () {
     function ux3LockBase(item) {
       var st = lkCardState(item, false), p = st.p;
       var k = { status: st.status, note: st.note || '', tone: st.tone, cert: String(item.cert), buttons: [], confirmText: '' };
+      if (p.overstock && !st.noRate && st.kind !== 'locked') k.note = (k.note ? k.note + ' ' : '') + 'Overstock payout ' + LockMode.youGetText(item) + '.';
       if (lk.note) k.note = (k.note ? k.note + ' ' : '') + lk.note;
       var done = lk.phase === 'done' ? lk.done : null;
       if (done && (done.kind === 'locked' || done.kind === 'test')) return k;
@@ -41307,7 +41368,7 @@ var CompsPane = (function () {
       if (li.mine === 'queued') { nd.state = 'queued'; nd.stateText = 'In your 3 AM list'; nd.reason = ''; return; }
       if (li.reasonCode === 'already_locked') { nd.state = 'not'; nd.stateText = 'Already locked on our team'; nd.reason = 'This card is already locked on our account. If you locked it, it is on your Locks tab. If it is not there, message us before you send it.'; return; }
       if (nd.state !== 'lockable' || !ph) return;
-      if (ph.kind === 'full') { nd.state = 'not'; nd.stateText = 'Not lockable: range full'; nd.reason = ph.status || ''; return; }
+      if (ph.kind === 'full') { nd.state = 'not'; nd.stateText = 'Allocation full'; nd.reason = ph.status || ''; return; }
       if (ph.kind === 'paused') { nd.state = 'not'; nd.stateText = 'Locking is paused'; nd.reason = ''; return; }
       if (ph.kind === 'queueable') { nd.stateText = 'Can be queued for 3 AM'; return; }
       if (ph.kind === 'blocked' || ph.kind === 'error') { nd.state = 'not'; nd.stateText = 'Not lockable'; nd.reason = ph.status || ''; }
@@ -41592,8 +41653,8 @@ var CompsPane = (function () {
       m.pending = (d.pending || []).map(function (l) { return ux3LockRow(l, now); });
       m.missed = LockMode.locksInScope(d.notLocked, now, 'week', 'at').map(function (l) { return ux3LockRow(l, now); });
       m.count = scoped.length;
-      m.youText = scoped.length && sum.youGet > 0 ? money(Math.round(sum.youGet * 100)).replace(/\.00$/, '') : '';
-      m.avgPct = sum.market > 0 && sum.youGet > 0 ? Ux2.pctText(Math.round(sum.youGet / sum.market * 100)) : '';
+      m.youText = !sum.underReview && scoped.length && sum.youGet > 0 ? money(Math.round(sum.youGet * 100)).replace(/\.00$/, '') : '';
+      m.avgPct = !sum.underReview && sum.market > 0 && sum.youGet > 0 ? Ux2.pctText(Math.round(sum.youGet / sum.market * 100)) : '';
       return m;
     }
     function ux3HomeModel() {
@@ -41666,6 +41727,28 @@ var CompsPane = (function () {
         localStorage.setItem(ROWS_KEY, JSON.stringify(rowFacts));
       } catch (e) { /* kept for this visit */ }
     }
+    function ux3RememberLockPayout(row) {
+      if (!rowFacts || !row || !row.grader || !lkLocks(lk.mode)) return false;
+      var review = LockMode.payoutUnderReview(row);
+      if (!review && row.payoutStatus !== 'approved') return false;
+      var uid = viewer().id, cert = Certs.certKey(String(row.cert || ''));
+      var dollars = row.yourDollars === undefined ? row.youGetDollars : row.yourDollars;
+      if (!uid || !cert || (!review && !hasNumber(dollars))) return false;
+      var f = rowFacts[cert] || {}, grader = String(row.grader).toLowerCase();
+      var prev = f.payout;
+      var at = row.lockedAt || (prev && prev.uid === uid && prev.grader === grader ? prev.at : null);
+      if (review && prev && prev.uid === uid && prev.grader === grader && prev.at === at && prev.status === 'approved') return false;
+      var pay = review ? null : Math.round(Number(dollars) * 100);
+      if (prev && prev.uid === uid && prev.grader === grader && prev.at === at && prev.status === row.payoutStatus && prev.pay === pay) return false;
+      f.payout = { uid: uid, grader: grader, at: at, status: row.payoutStatus, pay: pay };
+      rowFacts[cert] = f;
+      return true;
+    }
+    function ux3LockPayout(card) {
+      if (!lkLocks(lk.mode)) return null;
+      var f = rowFacts[Certs.certKey(String(card.cert))], p = f && f.payout;
+      return p && p.uid === viewer().id && (!card.grader || p.grader === String(card.grader).toLowerCase()) ? p : null;
+    }
     ux3.rowTry = {};
     function ux3RowCertOk(cert) { return /^\d{5,20}$/.test(String(cert)) && !/^0+$/.test(String(cert)); }
     function ux3FillRows(cards, titles) {
@@ -41695,8 +41778,9 @@ var CompsPane = (function () {
         r.body.results.forEach(function (x) {
           if (!x || x.cert === undefined || x.cert === null) return;
           var k = Certs.certKey(String(x.cert));
-          if (x.error) { rowFacts[k] = { at: Date.now(), miss: 'The lookup did not answer' }; return; }
-          rowFacts[k] = { at: Date.now(), t: x.card || '', g: x.grade || '', mv: typeof x.marketValue === 'number' ? Math.round(x.marketValue * 100) : null, pay: typeof x.youGetDollars === 'number' ? Math.round(x.youGetDollars * 100) : null, pct: typeof x.youGetPct === 'number' ? x.youGetPct : null, lc: (function () { try { var nd = LockMode.lockNeeds(x, lk.alloc && lk.alloc.bands); return nd && nd.have !== null ? 'Conf ' + nd.have + '/5' + (nd.need !== null ? ', needs ' + nd.need : '') + ' \u00b7 ' + nd.stateText : ''; } catch (e) { return ''; } })(), miss: typeof x.marketValue === 'number' ? '' : 'No market value yet' };
+          if (x.error) { rowFacts[k] = Object.assign({}, rowFacts[k], { at: Date.now(), miss: 'The lookup did not answer' }); return; }
+          rowFacts[k] = { payout: rowFacts[k] && rowFacts[k].payout, at: Date.now(), t: x.card || '', g: x.grade || '', mv: typeof x.marketValue === 'number' ? Math.round(x.marketValue * 100) : null, pay: typeof x.youGetDollars === 'number' ? Math.round(x.youGetDollars * 100) : null, pct: typeof x.youGetPct === 'number' ? x.youGetPct : null, lc: (function () { try { var nd = LockMode.lockNeeds(x, lk.alloc && lk.alloc.bands); return nd && nd.have !== null ? 'Conf ' + nd.have + '/5' + (nd.need !== null ? ', needs ' + nd.need : '') + ' \u00b7 ' + nd.stateText : ''; } catch (e) { return ''; } })(), miss: typeof x.marketValue === 'number' ? '' : 'No market value yet' };
+          ux3RememberLockPayout(x);
           try { lkPhotoNote(x); } catch (e) { /* no photo */ }
         });
         ux3RowFactsSave(); ux3.cache = {}; if (ux3.on) ux3Render();
@@ -41710,8 +41794,16 @@ var CompsPane = (function () {
         if (!ux3RowCertOk(c.cert)) { o.bad = 'This row has no cert number. Open it and remove it.'; return o; }
         if (f && f.t && titles && !titles[c.cert]) titles[c.cert] = f.t;
         if (o.mvCents === null || o.mvCents === undefined) { if (f && f.mv != null) o.mvCents = f.mv; }
-        if (o.costCents === null || o.costCents === undefined) { if (f && f.pay != null) { o.costCents = f.pay; o.derived = true; } }
-        if (f && f.lc) o.lockChip = f.lc;
+        var payout = ux3LockPayout(o);
+        if (payout) {
+          o.costCents = payout.pay;
+          o.payoutReview = payout.status === 'awaiting_approval';
+          o.lockChip = 'Locked';
+          o.derived = true;
+        } else {
+          if (o.costCents === null || o.costCents === undefined) { if (f && f.pay != null) { o.costCents = f.pay; o.derived = true; } }
+          if (f && f.lc) o.lockChip = f.lc;
+        }
         if ((o.mvCents === null || o.mvCents === undefined)) o.why = f ? (f.miss || 'No market value yet') : (lkLocks(lk.mode) && !ux3Offline() ? 'Looking up the value' : 'No market value yet');
         return o;
       });
@@ -41904,7 +41996,10 @@ var CompsPane = (function () {
         m.grade = row && row.grade ? String(row.grade).replace(/^[A-Za-z]+\s+/, '') : '';
         m.imageUrl = (row && row.imageUrl) || (function () { try { return lkPhotoOf(c.cert) || ''; } catch (e) { return ''; } })();
         if (!m.title) m.title = (c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert;
-        m.head = c.costCents !== null && c.costCents !== undefined ? { label: 'Paid', text: Ux3.usd(c.costCents), pct: Ux3.pctOf(c.costCents, c.mvCents), market: c.mvCents ? Ux3.usd(c.mvCents) : '' } : { label: 'Paid', text: 'No price yet', pct: '', market: c.mvCents ? Ux3.usd(c.mvCents) : '' };
+        var payout = ux3LockPayout(c), cost = payout ? payout.pay : c.costCents;
+        var review = payout && payout.status === 'awaiting_approval';
+        m.head = { label: payout ? 'Lock payout' : 'Paid', text: review ? 'Payout under review' : cost == null ? 'No price yet' : Ux3.usd(cost),
+          pct: cost == null ? '' : Ux3.pctOf(cost, c.mvCents), market: c.mvCents ? Ux3.usd(c.mvCents) : '' };
         m.facts = [{ label: 'Market value', value: c.mvCents ? Ux3.usd(c.mvCents) : '', sub: 'when added' }, { label: 'Added', value: Ux3.dayText(c.at), sub: c.listName + (c.lot ? ', part of a lot' : '') }];
         if (pf && pf.facts) {
           var so = ux3SalesOf(pf.facts);
@@ -43116,7 +43211,7 @@ var CompsPane = (function () {
         if (!item || lk.phase === 'idle' || lk.phase === 'list' || lk.phase === 'failed') return m;
         var st = lkCardState(item, true);
         var parts = CardView.shortCard(item.card || '');
-        var hasRate = !st.noRate && hasNumber(item.youGetDollars) && Number(item.youGetDollars) > 0; // a $0.00 offer is no offer
+        var hasRate = !st.noRate && hasNumber(item.youGetDollars) && (item.payoutStatus === 'approved' || Number(item.youGetDollars) > 0); // a $0.00 offer is no offer
         m.phase = 'card';
         m.card = {
           name: parts.card || ('Cert ' + item.cert), number: parts.number || '', set: parts.set || '', imageUrl: CardView.photoSrc(item.imageUrl) || lkPhotoOf(item.cert) || '',
@@ -43157,7 +43252,7 @@ var CompsPane = (function () {
       var lockHtml = null;
       if (li && (pv || lk.phase === 'working' || lk.phase === 'confirm' || lk.phase === 'done')) { var ls = lkCardState(li, false); lockHtml = ls.actions || null; }
       // WHY there is no offer: the headline (Not buying right now, Needs average ...) and the reason under it, from the SAME chain the squares' note reads
-      var head = has ? '' : OfferRules.payText(shown, f.avgStatus, money);
+      var head = has ? '' : LockMode.payoutUnderReview(shown) ? 'Payout under review' : OfferRules.payText(shown, f.avgStatus, money);
       var why = has ? '' : (ratesLoading() && price && price.noSheet ? LOOKING_UP : head);
       var note = has ? '' : currentNote(f, price).text;
       if (note && /^Not buying/.test(head)) note = note.replace(/^Not buying:\s*/, '');
