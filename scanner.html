@@ -20152,13 +20152,13 @@ function rawSheetRow(r, hidden) {
     '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(r.id) + '" aria-label="Take ' + esc(r.name) + ' off the Sheet"><span>' + icon('close', 16) + '</span></button></div>';
 }
 /** The raw cards' total (what we pay for the cards we buy, with its percent of their market) and the list. raw = m.rawSheet. */
-function rawSheetBlock(raw, hidden) {
+function rawSheetBlock(raw, hidden, asking) {
   var pct = isNum(raw.payCents) && isNum(raw.marketCents) ? pctOf(raw.payCents, raw.marketCents) : '';
-  var h = '<section class="u3-block" data-u3="raw-total"><div class="u3-eyebrow">Raw cards</div><div class="u3-hero">' + heroNumber(isNum(raw.payCents) ? usd(raw.payCents) || '$0' : '$0', { size: 'md', label: 'Raw offers total ' + (isNum(raw.payCents) ? usd(raw.payCents) || '$0' : 'pending') }) +
+  var h = '<section class="u3-block" data-u3="raw-total"><div class="u3-eyebrow">Raw cards</div><div class="u3-hero">' + (isNum(raw.payCents) ? heroNumber(usd(raw.payCents) || '$0', { size: 'md', label: 'Raw offers total ' + (usd(raw.payCents) || '$0') }) :
+      '<b role="status">' + (raw.unavailable ? 'Pricing unavailable' : 'Checking prices...') + '</b>') +
     (!hidden && (pct || raw.marketCents) ? '<div class="u3-pctcol">' + (pct ? '<div class="u3-pct u3-num" data-u3-pct="1" style="font-size:26px">' + esc(pct) + '</div>' : '') + (raw.marketCents ? '<div class="u3-of">of ' + esc(usd(raw.marketCents)) + ' market value</div>' : '') + '</div>' : '') + '</div>' +
     '<div class="u3-sline"><span><b>' + (raw.cards || 0) + '</b> ' + (raw.cards === 1 ? 'card' : 'cards') + '</span>' + (raw.picks ? '<span><b>' + raw.picks + '</b> to pick a version</span>' : '') + '</div>' +
-    // the raw list is one list for the whole phone, not a sheet's: it shows under every sheet, so say so (and that Clear sheet leaves it)
-    '<p class="u3-note" data-u3="rawwhere" style="margin:8px 0 0">One list for every sheet. Clear sheet leaves it; the X takes one card off.</p></section>';
+    (asking ? '' : '<div class="u3-acts" style="margin-top:10px">' + button('Clear raw cards', 'clearraw', { kind: 'ghost', sm: true }) + '</div>') + '</section>';
   h += '<section class="u3-card" style="padding:2px 12px" data-u3="raw-list">' + arr(raw.rows).map(function (r) { return rawSheetRow(r, hidden); }).join('') + '</section>';
   return h;
 }
@@ -20272,10 +20272,14 @@ function googleKept(m) {
 /** The confirm card for Clear sheet, Delete sheet and Clear every sheet (m.ask = { kind: 'clear' | 'delete' | 'all', name, count, sheets }): says how many cards, what happens to the
     Google Sheet, that Undo is on for 10 seconds, and asks once. The button names the cards, so the second tap is never a surprise. The no button says what stays: "Keep them" (the cards), or "Keep it"
     for Delete sheet (the sheet, which may have no cards to keep). A count of one is said in the singular ("1 card comes off", "It comes off"). */
-function sheetAsk(m, rawCount) {
+function sheetAsk(m) {
   var a = m.ask, n = a.count || 0, nm = a.name || 'this sheet';
   var title, what, yes, no = 'Keep them';
-  if (a.kind === 'delete') {
+  if (a.kind === 'raw') {
+    title = 'Clear ' + n + (n === 1 ? ' raw card' : ' raw cards') + ' from ' + nm + '?';
+    what = 'Slabs and other sheets stay as they are.';
+    yes = 'Clear raw cards';
+  } else if (a.kind === 'delete') {
     title = 'Delete ' + nm + '?';
     what = n ? 'The sheet and its ' + nCards(n) + ' go.' : 'The empty sheet goes.';
     yes = 'Delete sheet';
@@ -20290,8 +20294,8 @@ function sheetAsk(m, rawCount) {
     yes = 'Clear ' + nCards(n);
   }
   var h = '<h2>' + esc(title) + '</h2><p class="u3-note" data-u3="askwhat">' + esc(what) + ' You can undo for 10 seconds.</p>';
-  if (googleKept(m) && n) h += '<p class="u3-note" data-u3="askgoogle">' + icon('cloud', 14) + ' Your Google Sheet keeps every row. They show as Removed there.</p>';
-  if (rawCount && a.kind !== 'delete') h += '<p class="u3-note" data-u3="askraw">Your raw cards stay. They are not on a sheet.</p>';
+  if (googleKept(m) && n > (a.rawCount || 0)) h += '<p class="u3-note" data-u3="askgoogle">' + icon('cloud', 14) + ' Your Google Sheet keeps every row. They show as Removed there.</p>';
+  if (a.rawCount && a.kind !== 'raw') h += '<p class="u3-note" data-u3="askraw">Includes ' + a.rawCount + (a.rawCount === 1 ? ' raw card.' : ' raw cards.') + '</p>';
   h += '<div class="u3-acts">' + button(yes, 'ask-yes', { kind: 'danger', sm: true, grow: true }) + button(no, 'ask-no', { kind: 'secondary', sm: true, grow: true }) + '</div>';
   return '<section class="u3-card u3-ask" data-u3="sheetask" data-ask="' + esc(a.kind) + '" role="group" aria-label="Confirm" aria-live="polite">' + h + '</section>';
 }
@@ -20310,7 +20314,8 @@ RENDER.sheet = function (m) {
   var open = m.view === 'coll'; // the sync card is open (the strip below the total opens and closes it)
   var v = visit;
   var cards = arr(v.cards);
-  var total = arr(coll.cards).length; // every card on every sheet
+  var here = cards.length + (m.rawSheet && m.rawSheet.cards || 0);
+  var total = arr(coll.cards).length + arr(m.lists).reduce(function (sum, l) { return sum + (l.rawCount || 0); }, 0);
   var rawRows = m.rawSheet ? arr(m.rawSheet.rows) : [];
   if (m.prov) h += provisionCard(m.prov); // a sourcer's easy Google Sheet (an owner has the Apps Script card instead)
   // locked cards that moved off a sheet the person made (the Locked sheets take every locked cert): said once, until they tap OK
@@ -20321,7 +20326,7 @@ RENDER.sheet = function (m) {
       '</div><button type="button" class="u3-fchip u3-newchip" data-u3-act="newsheet" aria-label="Start a new sheet">+ New sheet</button></div>';
     // Clear (every card off this sheet) and Delete (the sheet itself): a confirm card says how many cards and that Undo is there (12/13, Penguin: "people can't clear it")
     // (the question for Clear every sheet is asked at the bottom, where its button is, so it is never off screen)
-    h += m.ask && m.ask.kind !== 'all' ? sheetAsk(m, rawRows.length) : sheetTools(m, cards.length);
+    h += m.ask && m.ask.kind !== 'all' ? sheetAsk(m) : sheetTools(m, here);
   }
   if (!cards.length && !rawRows.length) {
     var lockedHere = /^Locked/i.test(String(v.name || ''));
@@ -20331,7 +20336,7 @@ RENDER.sheet = function (m) {
     h += sheetBlock(v, hidden, 'On this sheet' + (v.name ? ' · ' + v.name : '')); // (12/13: it said "This visit", but a sheet stays open for days)
     h += '<section class="u3-card" style="padding:2px 12px" data-u3="sheet-list">' + cards.map(function (c) { return sheetRow(c, hidden, false, m.titles, m.photos); }).join('') + '</section>';
   }
-  if (rawRows.length) h += rawSheetBlock(m.rawSheet, hidden);
+  if (rawRows.length) h += rawSheetBlock(m.rawSheet, hidden, !!m.ask);
   if (m.sync) {
     {
       var s = m.sync, tone = !s.setUp || !s.linked ? 'off' : s.tone;
@@ -20343,8 +20348,8 @@ RENDER.sheet = function (m) {
   h += exportCard(m);
   h += rawExportCard(m);
   // the harder-to-hit one, last of all: only when another sheet holds cards too (with one sheet it is the same as Clear sheet)
-  if (m.lists && m.ask && m.ask.kind === 'all') h += sheetAsk(m, rawRows.length);
-  else if (m.lists && !m.ask && total > cards.length) h += '<div class="u3-acts u3-allclear" data-u3="allclear">' + button('Clear every sheet (' + nCards(total) + ')', 'clearall', { kind: 'ghost', sm: true }) + '</div>';
+  if (m.lists && m.ask && m.ask.kind === 'all') h += sheetAsk(m);
+  else if (m.lists && !m.ask && total > here) h += '<div class="u3-acts u3-allclear" data-u3="allclear">' + button('Clear every sheet (' + nCards(total) + ')', 'clearall', { kind: 'ghost', sm: true }) + '</div>';
   return h + '</div>';
 };
 
@@ -24928,7 +24933,11 @@ function createSinglesFlow(deps) {
   /** Saves the pile (a full store is ignored: the pile stays on screen). */
   function savePile(pile) {
     var s = needStorage();
-    try { s.setItem(PILE_KEY, JSON.stringify(pile.toJSON())); } catch (e) { /* storage full or blocked */ }
+    try {
+      var prev = JSON.parse(s.getItem(PILE_KEY) || '{}');
+      s.setItem(PILE_KEY, JSON.stringify(Object.assign({}, prev, pile.toJSON())));
+      return true;
+    } catch (e) { return false; }
   }
 
   /** "To check" as it was saved: { json, photos: Map(id -> photo) }. A photo no longer in the row is removed by the next save. Never throws. */
@@ -27853,7 +27862,7 @@ window.SinglesPrice = {
         if (!settings) ratesState = 'loading';
         (api ? getJson(api.replace(/\/+$/, '') + '/singles') : Promise.reject(new Error('no rates address'))).then(function (raw) {
           var next = window.SinglesPrice.validateSettings(raw);
-          if (next) next = window.SinglesPrice.underSheet(next); // the app pays 3 points under the shared sheet
+          if (next) next = window.SinglesPrice.underSheet(next); // Net consignor sheets specify zero additional cut.
           if (next) { settings = next; ratesState = 'live'; } else if (!settings) ratesState = 'failed';
         }, function () {
           if (!settings) ratesState = 'failed';
@@ -28441,7 +28450,12 @@ window.SinglesPrice = {
         flow.saveToCheck(s.json, s.photos);
       } catch (e) { /* storage full: kept on screen */ }
     }
-    function commitPile() { flow.savePile(pile); }
+    var pileUnsaved = false;
+    function commitPile() {
+      pileUnsaved = flow.savePile(pile) === false;
+      if (pileUnsaved) showToast('Raw cards not saved. Free up space and try again.');
+      return !pileUnsaved;
+    }
 
     // ── the cards behind the panel ─────────────────────────────────────────────────────────────────
     function queued(qid) { for (var i = 0; i < queue.length; i++) if (queue[i].id === qid) return queue[i]; return null; }
@@ -29480,6 +29494,83 @@ window.SinglesPrice = {
     /** UX v3 Sheet: the raw list as the Sheet's raw rows (plain data, a read; nothing here changes a card). Works with the pane on or off: the list is the saved one
         (iopSinglesPile), priced the same way the tray prices it. null when this login has no raw cards. Each row: id ('l:' + line key, what a Remove tap names), name, num, set,
         imageUrl, lang, printing, condition, quantity, payText, buying, pick, payCents, marketCents (for the whole line), pctWords. totals: cards, payCents, marketCents (the cards we buy). */
+    // Preserve the v1 active list for Scan, Search and Collections. Only inactive
+    // sheets are parked in rawOther. A switch is one write to the same login-owned key.
+    var rawBound = '', rawOwner = '';
+    function rawSheets(op, id, arg) {
+      var empty = { ok: true, counts: Object.create(null), count: 0, parts: [] };
+      var fail = { ok: false, counts: Object.create(null), words: 'Could not save Raw cards. Free up space and try again.' };
+      if (!host || !allowed()) return op === 'restore' ? fail : empty;
+      try {
+        var st = store(), key = 'iopSinglesPile';
+        if (!st) return fail;
+        var owner = st.getItem('iopListsOwner.v1') || '';
+        if (op === 'sync' && rawBound === id && rawOwner === owner) return empty;
+        if (op !== 'info' && pileUnsaved && rawOwner === owner && !commitPile()) return fail;
+        var doc = JSON.parse(st.getItem(key) || '{"v":1,"lines":[]}');
+        if (!Array.isArray(doc.lines) || (doc.rawOther && !Array.isArray(doc.rawOther))) return fail;
+        var current = doc.rawSheet || (rawOwner === owner && rawBound) || id, other = doc.rawOther || [];
+        if (op === 'restore' && arg.owner !== owner) return fail;
+        if (!current || !id) return fail;
+        var map = Object.create(null), result = empty;
+        result.owner = owner;
+        function qty(lines) { return lines.reduce(function (n, l) { return n + (Number(l.quantity) || 1); }, 0); }
+        other.forEach(function (p) {
+          if (!p.id || map[p.id] || p.id === current || !Array.isArray(p.lines)) throw Error('Invalid saved list');
+          map[p.id] = p.lines;
+        });
+        map[current] = doc.lines;
+        if (!map[id]) map[id] = [];
+        var switching = current !== id;
+        if (op === 'sync' && !switching && (doc.rawSheet || !doc.lines.length)) {
+          rawBound = id; rawOwner = owner; return result;
+        }
+        if (op === 'info') {
+          Object.keys(map).forEach(function (k) { result.counts[k] = qty(map[k]); });
+          return result;
+        }
+        if (op === 'clear') {
+          arg.forEach(function (k) {
+            if (!map[k] || !map[k].length) return;
+            result.parts.push({ id: k, lines: map[k] });
+            result.count += qty(map[k]);
+            map[k] = [];
+          });
+          if (!result.count && !switching) return result;
+        }
+        if (op === 'restore') {
+          ensureEngine();
+          arg.parts.forEach(function (p) {
+            var all = (map[p.id] || []).concat(p.lines);
+            var combined = flow.pileFrom({ v: 1, lines: all }).toJSON().lines;
+            if (qty(combined) !== qty(all)) throw Error('Cannot merge raw quantities');
+            map[p.id] = combined;
+          });
+          result.count = arg.count;
+        }
+        var changed = switching || map[id] !== doc.lines;
+        if (changed) {
+          var C = window.IOPCollections;
+          if (C && C.releaseOpen && C.releaseOpen({ v: 1, lines: doc.lines }).kept === 'failed') return fail;
+        }
+        doc.lines = map[id]; doc.rawSheet = id;
+        doc.rawOther = Object.keys(map).filter(function (k) { return k !== id && map[k].length; })
+          .map(function (k) { return { id: k, lines: map[k] }; });
+        st.setItem(key, JSON.stringify(doc));
+        rawBound = id; rawOwner = owner;
+        if (changed && flow) {
+          pile = flow.pileFrom(doc);
+          // Reject stale photo completions and row actions without losing To check.
+          seller++; clearShots(); loading = []; placed = {}; ownPhotos = {}; syncPending();
+          flips = {}; itemOpts = {}; lastAdded = lastAddedFrom = null;
+          deckIds = []; deckAt = 0; deckCur = null; jumpTo = null;
+          closeSheets(true);
+          if (on) render();
+        }
+        return result;
+      } catch (e) { return fail; }
+    }
+
     function v3Sheet() {
       if (!host || !allowed()) return null;
       try { ensureEngine(); } catch (e) { return null; }
@@ -29494,11 +29585,11 @@ window.SinglesPrice = {
         return { id: 'l:' + line.key, name: motion ? motion.displayName(line.name, line.num) : line.name, num: line.num ? String(line.num) : '', set: flow.setTitle(line.setName) || line.setAbbr || '',
           imageUrl: line.productId ? flow.imageUrl(line.productId) : '', lang: line.lang === 'ja' ? 'JP' : line.kind === 'magic' ? 'MTG' : 'EN',
           printing: line.printing ? flow.printingLabel(line.printing) : '', condition: line.condition, quantity: line.quantity,
-          payText: priced ? lp.text : 'Pricing...', buying: priced ? !!lp.buying : true, pick: priced ? !!lp.pick : false, payCents: row && row.outcome === 'priced' ? row.lineCents : null,
+          payText: priced ? lp.text : ratesState === 'failed' ? 'No price' : 'Pricing...', buying: priced ? !!lp.buying : true, pick: priced ? !!lp.pick : false, payCents: row && row.outcome === 'priced' ? row.lineCents : null,
           marketCents: line.marketCents == null ? null : line.marketCents * line.quantity, pctWords: flow.linePctWords && priced ? flow.linePctWords(row) : '' };
       });
       var t = priced ? priced.totals : null;
-      return { rows: rows, hidden: sellerHidden(), priced: !!priced, cards: lines.reduce(function (a, l) { return a + l.quantity; }, 0),
+      return { rows: rows, hidden: sellerHidden(), priced: !!priced, unavailable: !priced && ratesState === 'failed', cards: lines.reduce(function (a, l) { return a + l.quantity; }, 0),
         payCents: t && lines.length ? t.payoutCents : null, marketCents: t ? t.acceptedMarketCents : null, picks: window.SinglesList ? window.SinglesList.exportBlockers(lines).length : 0 };
     }
     function csvCell(v) {
@@ -29985,14 +30076,15 @@ window.SinglesPrice = {
         var saved = L.fromJSON(st.getItem('iopSinglesPile'));
         var r0 = saved.add(card, add);
         if (!r0 || !r0.line) return false;
-        try { st.setItem('iopSinglesPile', JSON.stringify(saved.toJSON())); } catch (e) { return false; }
+        try { st.setItem('iopSinglesPile', JSON.stringify(Object.assign({}, JSON.parse(st.getItem('iopSinglesPile') || '{}'), saved.toJSON()))); } catch (e) { return false; }
         return true;
       }
       ensureEngine();
+      var before = pile.toJSON(), unsaved = pileUnsaved;
       var r = pile.add(card, add);
       if (!r || !r.line) return false;
+      if (!commitPile()) { pile = flow.pileFrom(before); pileUnsaved = unsaved; return false; }
       jumpTo = 'l:' + r.line.key;
-      commitPile();
       if (on) render();
       return true;
     }
@@ -30030,6 +30122,7 @@ window.SinglesPrice = {
     }
     /** The pile and To check as storage holds them now (another login signed in or out: scanner/collections.js followLogin). */
     function reloadSaved() {
+      rawBound = rawOwner = ''; pileUnsaved = false;
       if (!flow) return; // not started: it reads storage when it does
       try { pile = flow.loadPile(); } catch (e) { pile = flow.newPile(); }
       try { var saved = flow.loadToCheck(); queue = flow.restoreToCheck(saved.json, saved.photos); } catch (e) { queue = []; }
@@ -30068,6 +30161,7 @@ window.SinglesPrice = {
       // UX v3: v3() is the tray as data, v3(slideId, act, val) a tap on one of its cards
       v3: function (sid, act, val) { return act === undefined ? v3Model() : v3Act(sid, act, val); },
       // UX v3 Sheet: the raw list as the Sheet's raw rows, and as words for Copy list / CSV (v3Sheet() -> model, v3Sheet('text', kind) -> { ok, text, name, words })
+      rawSheets: rawSheets,
       v3Sheet: function (act, kind) { return act === 'text' ? v3SheetText(kind) : v3Sheet(); },
       // UX v3: when the card matcher is in a short load back-off (epoch ms), else null
       backoff: function () { try { return live && live.photoBackoffUntil ? live.photoBackoffUntil() : null; } catch (e) { return null; } },
@@ -30265,7 +30359,34 @@ function createSheetBook(opts) {
   var state = emptyState();
   try { state = parseState(storage ? storage.getItem(SHEETS_KEY) : null); } catch (e) { state = emptyState(); }
 
+  // A sheet edit may also need the independent, login-owned Raw list.
+  // Stage changes synchronously and notify sync only after both saves succeed.
+  var staging = false;
+  function changeTogether(change, finish) {
+    var before = JSON.stringify(state), written = false, result;
+    try {
+      staging = true;
+      result = change();
+      staging = false;
+      if (!result || result.ok === false || !storage) throw Error('Sheet unavailable');
+      storage.setItem(SHEETS_KEY, JSON.stringify(state));
+      written = true;
+      var raw = finish();
+      if (!raw.ok) throw Error('Raw list unavailable');
+      if (onSave) { try { onSave(); } catch (e) { /* optional sync */ } }
+      return { ok: true, result: result, raw: raw };
+    } catch (e) {
+      staging = false;
+      state = JSON.parse(before);
+      if (written) {
+        try { storage.setItem(SHEETS_KEY, before); }
+        catch (err) { return { ok: false, words: 'Storage error. Keep the app open and free up space before retrying.' }; }
+      }
+      return { ok: false, words: 'Could not save the sheet. Free up space and try again.' };
+    }
+  }
   function save() {
+    if (staging) return true;
     // the collection's sync (scanner/sheetSync.js) hears every change here; its own faults never stop a save
     if (onSave) { try { onSave(); } catch (e) { /* the sync is optional */ } }
     if (!storage) return false;
@@ -30338,6 +30459,7 @@ function createSheetBook(opts) {
 
   return {
     KEY: SHEETS_KEY,
+    changeTogether: changeTogether,
     save: save,
     state: function () { return state; },
     sheets: function () { return state.sheets.slice(); },
@@ -31629,13 +31751,19 @@ window.SheetCards = {
       el.root = root;
       wire();
     }
+    function rawOnSheet(op, arg) {
+      var rp = window.SinglesPane;
+      if (!book || !rp || !rp.rawSheets) return { ok: true, counts: {}, count: 0 };
+      return rp.rawSheets(op, book.state().open, arg);
+    }
     function ensureBook() {
       if (!book) {
         // while an Undo is on offer the Google Sheet is told nothing about the change (sync.notify(wait)): an Undo then leaves nothing to send
-        book = window.SheetBook.createSheetBook({ storage: host.storage ? host.storage() : null, now: now, onSave: function () { if (sync) sync.notify(undoLeft()); cardsNotify(); } });
+        book = window.SheetBook.createSheetBook({ storage: host.storage ? host.storage() : null, now: now, onSave: function () { rawOnSheet('sync'); if (sync) sync.notify(undoLeft()); cardsNotify(); } });
         ensureSync();
         ensureCards();
       }
+      rawOnSheet('sync');
       return book;
     }
     // ── the Sheet's cards kept in our own Supabase (Josh 12/14: the weekly minimum counts them). Best effort and silent: scanner/sheetCards.js
@@ -32621,13 +32749,17 @@ window.SheetCards = {
     function v3Model() {
       if (!v3Ready()) return null;
       var open = book.open();
+      var rawCounts = rawOnSheet('info').counts;
       var all = v3Cards().cards.map(v3Card);
       var visit = all.filter(function (c) { return c.listId === open.id; }).sort(function (a, b) { return b.at - a.at; });
       var st = syncStatus();
       var costed = visit.some(function (c) { return c.costCents != null; });
       return {
         owner: ownerHere(),
-        sheets: book.sheets().map(function (s) { return { id: s.id, name: s.name, count: s.rows.length, open: s.id === open.id }; }),
+        sheets: book.sheets().map(function (s) {
+          var n = rawCounts[s.id] || 0;
+          return { id: s.id, name: s.name, count: s.rows.length + n, rawCount: n, open: s.id === open.id };
+        }),
         open: { id: open.id, name: open.name, cards: visit, totals: v3Totals(visit) },
         coll: { cards: all, totals: v3Totals(all) },
         sync: st ? { setUp: !!st.setUp, linked: !!st.linked, sheetUrl: st.sheetUrl ? String(st.sheetUrl) : '', words: st.words, tone: st.tone, busy: !!st.busy, pending: st.pending, error: st.error || null, lastWords: st.lastWords || '' } : null,
@@ -32681,16 +32813,24 @@ window.SheetCards = {
         if (r.ok) words = 'Put back ' + s.row.cert + ' on ' + s.sheetName + '.';
         else if (r.dup) words = 'Could not put ' + s.row.cert + ' back: it is on ' + r.dup.name + ' now.';
         else words = 'Could not put ' + s.row.cert + ' back: ' + s.sheetName + ' is gone.';
-      } else if (u.kind === 'clear') {
-        r = book.restoreRows(s);
-        words = r.gone ? s.name + ' is gone, so its cards could not be put back.' : 'Put back ' + plural(r.restored, 'card', 'cards') + ' on ' + s.name + '.' + (r.skipped ? ' ' + plural(r.skipped, 'card is', 'cards are') + ' on another sheet now and stay there.' : '');
-        r.ok = !r.gone;
-      } else if (u.kind === 'delete') {
-        r = book.restoreSheet(s);
-        words = r.ok ? s.sheet.name + ' is back' + (r.restored ? ' with ' + plural(r.restored, 'card', 'cards') : '') + '.' + (r.skipped ? ' ' + plural(r.skipped, 'card is', 'cards are') + ' on another sheet now and stay there.' : '') : 'It is already back.';
       } else {
-        r = book.restoreAll(s);
-        words = 'Put back ' + plural(r.restored, 'card', 'cards') + ' on ' + plural(s.parts.length - r.gone, 'sheet', 'sheets') + '.' + (r.skipped ? ' ' + plural(r.skipped, 'card is', 'cards are') + ' on another sheet now and stay there.' : '');
+        if (u.kind === 'raw') {
+          r = rawOnSheet('restore', s);
+          words = 'Put back ' + plural(s.count, 'raw card', 'raw cards') + '.';
+        } else {
+          var copy = JSON.parse(JSON.stringify(s));
+          if (copy.fresh && rawOnSheet('info').counts[copy.fresh]) copy.fresh = null;
+          r = book.changeTogether(function () {
+            return u.kind === 'delete' ? book.restoreSheet(copy) : u.kind === 'clear' ? book.restoreRows(copy) : book.restoreAll(copy);
+          }, function () { return s.rawSnap ? rawOnSheet('restore', s.rawSnap) : rawOnSheet('sync'); });
+          if (r.ok) {
+            var count = r.result.restored + (s.rawSnap ? s.rawSnap.count : 0);
+            words = u.kind === 'delete' ? s.sheet.name + ' is back' + (count ? ' with ' + plural(count, 'card', 'cards') : '') + '.' :
+              'Put back ' + plural(count, 'card', 'cards') + ' on ' + (u.kind === 'clear' ? s.name : plural(s.parts.length - r.result.gone, 'sheet', 'sheets')) + '.';
+            if (r.result.skipped) words += ' ' + plural(r.result.skipped, 'card is', 'cards are') + ' on another sheet now and stay there.';
+          }
+        }
+        if (!r.ok) { undoSlot = u; r.undo = u.id; return r; }
       }
       lastRead = { key: '', at: 0 };
       render(); changed();
@@ -32702,40 +32842,45 @@ window.SheetCards = {
       if (act === 'deliver') return host ? v3Deliver(a, b) : Promise.resolve({ ok: false, words: 'Could not export.' });
       if (!v3Ready()) return Promise.resolve({ ok: false, words: 'The Sheet is not on for this login.' });
       var none = Promise.resolve({ ok: false, words: 'Sync is not available on this page.' });
-      if (act === 'select') { var okSel = book.select(a); render(); v3Ping(); return Promise.resolve({ ok: !!okSel }); }
-      // a new, empty sheet (Josh, 12/13: there was no way to start one from the new look); it becomes the open one, the old ones stay in the picker
-      // Clear a sheet (every row off it, the sheet stays), Delete a sheet (gone; the next one opens) and Clear every sheet. The page asks first (a confirm card that says how many cards).
-      // Each of these hands back `undo` (a token for v3('undo', token), good for UNDO_MS) and says in `words` what it did. `a` is the sheet's id (the one the
-      // screen asked about; the open sheet when none is named). Nothing is sent to the Google Sheet for UNDO_MS (armUndo), then the rows are marked Removed there as ever: never deleted.
-      if (act === 'clearsheet') {
-        var cs = book.get(a ? String(a) : book.open().id);
-        if (!cs) return Promise.resolve({ ok: false, words: 'That sheet is not here any more.' });
-        var csn = book.clearRows(cs.id);
-        if (!csn) return Promise.resolve({ ok: false, words: 'There is nothing on ' + cs.name + ' to clear.' });
-        var cstok = armUndo('clear', csn);
-        render(); changed();
-        return Promise.resolve({ ok: true, undo: cstok, count: csn.rows.length, saved: csn.saved !== false, words: 'Cleared ' + plural(csn.rows.length, 'card', 'cards') + ' from ' + csn.name + '.' + (csn.saved === false ? ' This phone would not save it, so they may be back when the app restarts.' : '') });
+      if (act === 'select' || act === 'newsheet') {
+        var next = book.changeTogether(function () {
+          return act === 'select' ? book.select(a) : book.create(a ? String(a) : window.SheetBook.defaultName(now()));
+        }, function () { return rawOnSheet('sync'); });
+        if (!next.ok) return Promise.resolve(next);
+        render(); changed(); v3Ping();
+        return Promise.resolve({ ok: true, words: act === 'select' ? '' : 'Started ' + next.result.name + '. Cards you add go here.' });
       }
-      if (act === 'delsheet') {
-        var ds = book.get(a ? String(a) : book.open().id);
-        if (!ds) return Promise.resolve({ ok: false, words: 'That sheet is not here any more.' });
-        var dsn = ds.name, dsc = ds.rows.length;
-        var dsnap = book.removeSheet(ds.id);
-        if (!dsnap) return Promise.resolve({ ok: false, words: 'That sheet is not here any more.' });
-        var dstok = armUndo('delete', dsnap);
+      if (['clearraw', 'clearsheet', 'delsheet', 'clearall'].indexOf(act) >= 0) {
+        var targets = act === 'clearall' ? book.sheets() : [book.get(a ? String(a) : book.open().id)];
+        if (!targets[0]) return Promise.resolve({ ok: false, words: 'That sheet is no longer here.' });
+        var ids = targets.map(function (t) { return t.id; });
+        var slabs = targets.reduce(function (n, t) { return n + t.rows.length; }, 0);
+        var kind = act === 'delsheet' ? 'delete' : act === 'clearraw' || !slabs ? 'raw' : act === 'clearall' ? 'all' : 'clear';
+        var removeRaw = function () { return rawOnSheet('clear', ids); };
+        var snapshot, total, words;
+        if (kind === 'raw') {
+          snapshot = removeRaw();
+          if (!snapshot.ok) return Promise.resolve(snapshot);
+          total = snapshot.count;
+          if (!total) return Promise.resolve({ ok: false, words: 'No cards to clear.' });
+          words = 'Cleared ' + plural(total, 'raw card', 'raw cards') + '.';
+        } else {
+          var edit = book.changeTogether(function () {
+            return kind === 'delete' ? book.removeSheet(ids[0]) : kind === 'all' ? book.clearAll() : book.clearRows(ids[0]);
+          }, removeRaw);
+          if (!edit.ok) return Promise.resolve(edit);
+          snapshot = edit.result;
+          if (edit.raw.count) snapshot.rawSnap = edit.raw;
+          total = slabs + edit.raw.count;
+          words = kind === 'delete' ? 'Deleted ' + targets[0].name + (total ? ' and its ' + plural(total, 'card', 'cards') : '') + '.' :
+            'Cleared ' + plural(total, 'card', 'cards') + ' from ' + (kind === 'all' ? plural(targets.length, 'sheet', 'sheets') : targets[0].name) + '.';
+        }
+        var token = armUndo(kind, snapshot);
         render(); changed();
-        return Promise.resolve({ ok: true, undo: dstok, count: dsc, saved: dsnap.saved !== false, words: 'Deleted ' + dsn + (dsc ? ' and its ' + plural(dsc, 'card', 'cards') : '') + '.' + (dsnap.saved === false ? ' This phone would not save it, so it may be back when the app restarts.' : '') });
-      }
-      if (act === 'clearall') {
-        var asn = book.clearAll();
-        if (!asn) return Promise.resolve({ ok: false, words: 'There is nothing on any sheet to clear.' });
-        var ast = armUndo('all', asn), acount = asn.parts.reduce(function (t, p) { return t + p.rows.length; }, 0);
-        render(); changed();
-        return Promise.resolve({ ok: true, undo: ast, count: acount, saved: asn.saved !== false, words: 'Cleared ' + plural(acount, 'card', 'cards') + ' from ' + plural(asn.parts.length, 'sheet', 'sheets') + '.' + (asn.saved === false ? ' This phone would not save it, so they may be back when the app restarts.' : '') });
+        return Promise.resolve({ ok: true, undo: token, count: total, saved: true, words: words });
       }
       if (act === 'undo') return Promise.resolve(undoNow(a));
       if (act === 'dismissnote') { moves = []; v3Ping(); return Promise.resolve({ ok: true }); }
-      if (act === 'newsheet') { var ns = book.create(a ? String(a) : window.SheetBook.defaultName(now())); render(); changed(); v3Ping(); return Promise.resolve({ ok: true, words: 'New sheet started: ' + ns.name + '. Cards you add go here.' }); }
       if (act === 'export') return v3Export(a);
       if (act === 'setcost') {
         var cents = window.SheetBook.parseDollars(b);
@@ -34077,7 +34222,7 @@ window.SearchBook = {
       if (!settings) ratesState = 'loading';
       getJson(api + '/singles').then(function (raw) {
         var next = window.SinglesPrice.validateSettings(raw);
-        if (next) next = window.SinglesPrice.underSheet(next); // the app pays 3 points under the shared sheet
+        if (next) next = window.SinglesPrice.underSheet(next); // Net consignor sheets specify zero additional cut.
         if (next) { settings = next; ratesState = 'live'; ratesAt = Date.now(); } else if (!settings) ratesState = 'failed';
       }, function () { if (!settings) ratesState = 'failed'; }).then(function () {
         ratesAsking = false;
@@ -34418,7 +34563,7 @@ window.SearchBook = {
       var pile = L.fromJSON(getKey('iopSinglesPile'));
       var r = pile.add(card, opts);
       if (!r.line) return false;
-      setKey('iopSinglesPile', JSON.stringify(pile.toJSON()));
+      setKey('iopSinglesPile', JSON.stringify(Object.assign({}, JSON.parse(getKey('iopSinglesPile') || '{}'), pile.toJSON())));
       return true;
     }
     function openComps() {
@@ -34953,7 +35098,13 @@ function followLogin(storage, uid, opts) {
       var merged = here.concat(mine.filter(function (e) { return e && e.id && !ids[e.id]; }));
       try { storage.setItem(k, JSON.stringify(merged)); storage.removeItem(sk); } catch (e) { /* stays aside, still this login's */ }
     } else if (k === PILE_KEY) {
-      var lines = readLines(getK(storage, sk));
+      var held;
+      try { held = JSON.parse(getK(storage, sk)); } catch (e) { return; }
+      var lines = readLines(held);
+      // A signed-out scan can collide with a returning login. Rescue parked lists too.
+      if (held && Array.isArray(held.rawOther)) {
+        held.rawOther.forEach(function (p) { lines = lines.concat(readLines({ v: 1, lines: p.lines })); });
+      }
       var o = opts || {};
       var cols = createCollections({ storage: storage, now: o.now });
       var s = lines.length ? cols.save('Unsaved ' + stamp((o.now || Date.now)()), lines, { auto: true }) : { ok: true };
@@ -35112,7 +35263,7 @@ window.Collections = {
       },
       openList: function (snapshot) {
         var s = store();
-        try { if (s) s.setItem('iopSinglesPile', JSON.stringify({ v: 1, lines: C.readLines(snapshot) })); } catch (e) { return false; }
+        try { if (s) s.setItem('iopSinglesPile', JSON.stringify(Object.assign({}, JSON.parse(s.getItem('iopSinglesPile') || '{}'), { v: 1, lines: C.readLines(snapshot) }))); } catch (e) { return false; }
         return true;
       },
       price: function () { return null; },
@@ -42051,11 +42202,12 @@ var CompsPane = (function () {
       if (!a || !raw) return null;
       var sheets = raw.sheets || [];
       if (a.kind === 'all') {
-        var nAll = raw.coll && raw.coll.cards ? raw.coll.cards.length : 0;
-        if (nAll) out = { kind: 'all', count: nAll, sheets: sheets.filter(function (s) { return s.count > 0; }).length };
+        var nAll = sheets.reduce(function (n, s) { return n + s.count; }, 0);
+        var nRaw = sheets.reduce(function (n, s) { return n + (s.rawCount || 0); }, 0);
+        if (nAll) out = { kind: 'all', count: nAll, rawCount: nRaw, sheets: sheets.filter(function (s) { return s.count > 0; }).length };
       } else {
         var sh = sheets.filter(function (s) { return s.id === a.sid; })[0];
-        if (sh && (a.kind === 'delete' || sh.count > 0)) out = { kind: a.kind, sid: sh.id, name: sh.name, count: sh.count };
+        if (sh && (a.kind === 'delete' || (a.kind === 'raw' ? sh.rawCount : sh.count) > 0)) out = { kind: a.kind, sid: sh.id, name: sh.name, count: a.kind === 'raw' ? sh.rawCount : sh.count, rawCount: sh.rawCount };
       }
       if (!out) ux3.ask = null;
       return out;
@@ -42464,28 +42616,28 @@ var CompsPane = (function () {
     function ux3ClickG3(act, a) {
       if (act.indexOf('sview:') === 0) { ux3.sview = act.slice(6) === 'coll' ? 'coll' : 'visit'; ux3.exportNote = ''; ux3Render(); return true; }
       // Clear sheet / Delete sheet / Clear every sheet open a confirm card (ux3.ask) that says how many cards will go; its yes does it and the toast offers Undo for 10 seconds
-      if (act === 'clearsheet' || act === 'delsheet' || act === 'clearall') {
+      if (act === 'clearraw' || act === 'clearsheet' || act === 'delsheet' || act === 'clearall') {
         var open0 = null; try { open0 = SheetPane.v3(); } catch (e) { open0 = null; }
-        ux3.ask = { kind: act === 'delsheet' ? 'delete' : act === 'clearall' ? 'all' : 'clear', sid: open0 && open0.open ? open0.open.id : null };
+        ux3.ask = { kind: act === 'clearraw' ? 'raw' : act === 'delsheet' ? 'delete' : act === 'clearall' ? 'all' : 'clear', sid: open0 && open0.open ? open0.open.id : null };
         ux3.askJust = true; ux3Render(); return true;
       }
       if (act === 'ask-no') { ux3.ask = null; ux3Render(); return true; }
       if (act === 'ask-yes') {
         var as = ux3.ask; ux3.ask = null;
         if (!as) { ux3Render(); return true; }
-        var cs = null; try { cs = SheetPane.v3(as.kind === 'delete' ? 'delsheet' : as.kind === 'all' ? 'clearall' : 'clearsheet', as.sid || undefined); } catch (e) { cs = null; }
+        var cs = null; try { cs = SheetPane.v3(as.kind === 'raw' ? 'clearraw' : as.kind === 'delete' ? 'delsheet' : as.kind === 'all' ? 'clearall' : 'clearsheet', as.sid || undefined); } catch (e) { cs = null; }
         Promise.resolve(cs).then(function (r) { ux3Toast(r && r.words ? r.words : 'Could not do that. Try again.', r && r.ok && r.undo ? { undo: r.undo } : null); });
         return true;
       }
       if (act === 'undo') { // the toast's Undo: what the Sheet just did comes back (the Sheet keeps it for 15 seconds, the toast offers it for 10)
         var tok = ux3.toastUndo; ux3.toast = ''; ux3.toastUndo = '';
         var up = null; try { up = SheetPane.v3('undo', tok); } catch (e) { up = null; }
-        Promise.resolve(up).then(function (r) { ux3Toast(r && r.words ? r.words : 'It is too late to undo that.'); });
+        Promise.resolve(up).then(function (r) { ux3Toast(r && r.words ? r.words : 'It is too late to undo that.', r && r.undo ? { undo: r.undo } : null); });
         return true;
       }
       if (act === 'movenote-ok') { try { SheetPane.v3('dismissnote'); } catch (e) { /* the note stays one more draw */ } ux3Render(); return true; }
       if (act === 'newsheet') { ux3.ask = null; var ns = null; try { ns = SheetPane.v3('newsheet'); } catch (e) { ns = null; } Promise.resolve(ns).then(function (r) { if (r && r.words) ux3Toast(r.words); ux3Render(); }); return true; }
-      if (act.indexOf('list:') === 0) { ux3.ask = null; try { SheetPane.v3('select', act.slice(5)); } catch (e) { /* stays on this sheet */ } ux3Render(); return true; }
+      if (act.indexOf('list:') === 0) { ux3.ask = null; try { Promise.resolve(SheetPane.v3('select', act.slice(5))).then(function (r) { if (r && !r.ok) ux3Toast(r.words); }); } catch (e) { /* stays on this sheet */ } ux3Render(); return true; }
       if (act === 'detail') { ux3.detail = { src: 'sheet', key: a.getAttribute('data-key'), back: 'sheet', range: '6M' }; ux3.editNote = null; ux3SetTab('card-detail'); return true; }
       if (act === 'sdetail') { ux3.detail = { src: 'search', id: a.getAttribute('data-id'), back: 'search', range: '6M' }; ux3.addNote = null; ux3SetTab('card-detail'); return true; }
       if (act === 'rawadd') { // Add to Sheet on a Search card: the raw list's own add, at NM (the condition and quantity change on the Sheet)
