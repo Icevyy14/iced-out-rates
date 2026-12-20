@@ -26516,7 +26516,7 @@ window.SinglesPrice = {
     var matching = 0, capturing = false, jobs = 0, seller = 0, nextShots = [], queueEpoch = 0;
     /** The tap queue belongs to one session (pane open, seller, mode): anything that changes it empties the queue, and a queued tap from before
         can never fire (its epoch no longer matches). */
-    function clearShots() { nextShots = []; queueEpoch++; }
+    function clearShots() { nextShots = []; queueEpoch++; seeking = false; }
     var autoTaps = []; // Auto's photo taps of the last AUTO_SLAB_MS: { at, done, slab, pick, queueId } (slabTaken drops what a slab read undoes)
     var note = '', noteTimer = null, toastTimer = null, toastUndo = null, flashTimer = null;
     var MAGIC_PLACEHOLDER = 'Magic card name, like Lightning Bolt';
@@ -27611,6 +27611,7 @@ window.SinglesPrice = {
           if (st.native) { /* live comes from the app (below) */ }
           else if (el.video && el.video.videoWidth) videoLive(); else liveTimer = setTimeout(videoLive, LIVE_FALLBACK_MS);
         } else {
+          clearShots(); // A late read from the old camera must not add a card, even if the same mode reopens.
           stream = null;
           camLive = false;
           seenNow = false; // no camera, nothing seen
@@ -27679,6 +27680,7 @@ window.SinglesPrice = {
         if (nextShots.length < NEXT_SHOTS) nextShots.push({ slabFirst: !!slabFirst, tapBox: tapBox || null, seller: seller, kindAt: kindNow(), at: now(), epoch: queueEpoch });
         return;
       }
+      var shotEpoch = queueEpoch;
       var forSeller = kept ? kept.seller : seller;
       var kindAt = kept ? kept.kindAt : kindNow(); // the switch at the tap: a flip before the app answers drops the photo (as the browser's seek does)
       capturing = true;
@@ -27688,12 +27690,12 @@ window.SinglesPrice = {
       try { ask = Promise.resolve(host.nativePhoto({ slabFirst: !!slabFirst, point: tapBox || null, instant: kindAt === 'raw', big: !!slabFirst && kindAt === 'auto' })); } catch (e) { ask = Promise.resolve(null); }
       ask.catch(function () { return null; }).then(function (a) {
         capturing = false;
-        if (a && a.took === 'slab') clearShots(); // the cert came in: a queued Auto tap would only scan the same cert again
+        if (shotEpoch === queueEpoch && a && a.took === 'slab') clearShots(); // the cert came in: a queued Auto tap would only scan the same cert again
         var again = nextShots.shift();
         while (again && (again.epoch !== queueEpoch || now() - again.at > SHOT_MAX_AGE_MS)) again = nextShots.shift();
         if (again && on && kindNow() === again.kindAt) setTimeout(function () { nativeShot(again.slabFirst, again.tapBox, again); }, 0);
         else if (again) clearShots();
-        if (a && a.took === 'slab') { renderCam(); return; }
+        if (shotEpoch !== queueEpoch || (a && a.took === 'slab')) { renderCam(); return; }
         if (!on || kindNow() !== kindAt) { renderCam(); return; } // flipped (or closed) meanwhile: no raw card from a tap made in another mode
         if (!a || a.took !== 'photo' || !a.jpeg) { renderCam(); photoFailed(); return; }
         if (kindAt === 'auto' && slabFirst && typeof host.photoRead === 'function') { autoPhoto(a.jpeg, forSeller, kindAt); return; } // Auto: a cert on the photo is a slab, never a raw guess
@@ -27755,11 +27757,11 @@ window.SinglesPrice = {
       try { if (box) host.slabTap(box); } catch (e) { /* the automatic read carries on */ }
     }
     function autoPhoto(jpeg, forSeller, kindAt) {
-      var asked;
+      var asked, readEpoch = queueEpoch;
       say('Reading the label');
       try { asked = Promise.resolve(host.photoRead(jpeg)); } catch (e) { asked = Promise.resolve(null); }
       asked.catch(function () { return null; }).then(function (r) {
-        if (!on || kindNow() !== kindAt) { renderCam(); return; }
+        if (!on || readEpoch !== queueEpoch || kindNow() !== kindAt) { renderCam(); return; }
         var small = r && typeof r.small === 'string' && r.small ? r.small : jpeg; // the matcher gets the small photo it always got
         var v = window.PhotoRoute.route({ kind: kindAt, found: r ? r.found : [], looks: r ? r.looks : null, sendsItself: host.certShape });
         if (v.route === 'slab') { dismissSlabAsk(); renderCam(); try { host.photoCert(v.raw, v.format); } catch (e) { /* the slab flow answers for itself */ } return; }
@@ -27770,10 +27772,11 @@ window.SinglesPrice = {
     /** Auto's tap with no cert in view: the photo is taken now (the card as it was at the tap), the slab look runs, and the photo is
         matched only if the look found no cert. */
     function seek(tapBox) {
-      var photo = null;
+      var photo = null, seekEpoch = queueEpoch;
       if (on && !capturing && liveState === true && idx) { try { photo = grabPhoto(); } catch (e) { photo = null; } }
       seeking = true;
       Promise.resolve().then(function () { return host.slabSeek(tapBox); }).catch(function () { return 'photo'; }).then(function (got) {
+        if (seekEpoch !== queueEpoch) return;
         seeking = false;
         if (got === 'slab' || !on || kindNow() !== 'auto') { renderCam(); return; }
         shutter(photo);
