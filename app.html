@@ -19050,6 +19050,7 @@ function baseCss() {
     '.u3-grab{height:30px;display:grid;place-items:center;flex:none;width:100%;touch-action:none;cursor:grab}.u3-grab i{display:block;width:44px;height:5px;border-radius:3px;background:' + C('line2') + '}.u3-root[data-stop=min] .u3-sbody{visibility:hidden}',
     '.u3-sbody{flex:1;min-height:0;overflow:hidden;padding:0 16px 16px;display:flex;flex-direction:column;gap:8px}.u3-root[data-stop=full] .u3-sbody{overflow:auto;overscroll-behavior:contain}.u3-sbody>*{flex:none}',
     '.u3-peekrow{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow:hidden}',
+    '.u3-confirm>.u3-peekrow{flex-wrap:wrap}.u3-confirm [data-u3-raw=flip]{min-height:40px;color:' + C('ice') + '}.u3-row .u3-raw-why{grid-column:2 / 4;line-height:1.3;margin-top:-4px;overflow-wrap:anywhere}',
     '.u3-id{display:flex;align-items:flex-start;gap:10px}.u3-id>.u3-thumb,.u3-id>.u3-photo-btn .u3-thumb{width:36px;height:50px;flex:none}.u3-id .t{flex:1;min-width:0}.u3-id .t b{display:block;font-weight:600;font-size:15.5px;line-height:1.2;letter-spacing:-.01em}.u3-id .t small{display:block;font-size:12.5px;color:' + C('text2') + ';font-weight:500;margin-top:2px}',
     '.u3-id>button[data-u3-act]{color:' + C('text3') + ';width:44px;height:44px;display:grid;place-items:center;margin:-10px -8px 0 0;transition:transform var(--u3-m-base) var(--u3-m-out)}.u3-root[data-stop=full] .u3-id>button[data-u3-act] .u3-ic{transform:rotate(180deg)}',
     '.u3-strip{display:flex;align-items:center;gap:8px;font-size:12.5px;color:' + C('text2') + ';font-weight:600;min-height:44px;width:100%;text-align:left}.u3-strip b{color:' + C('text') + '}.u3-strip .u3-ic{width:16px;height:16px;color:' + C('text3') + '}.u3-strip .u3-ic:first-child{color:' + C('ice') + '}.u3-strip .u3-ic:last-child{margin-left:auto}',
@@ -19171,7 +19172,9 @@ function camCss() {
     'body.u3 #sc-sg-scope,body.u3 #sc-vf-hint,body.u3 #sc-sg-type-open,body.u3 #sc-sg-find,body.u3 #tab-scanner #sc-sg-hint,body.u3 #sc-sg-panel,body.u3 #sc-sg-bottom{display:none!important}',
     'body.u3 #tab-scanner #sc-sg-cam-stop,body.u3 #tab-scanner #sc-sg-torch,body.u3 #tab-scanner #sc-sg-zoom{display:none!important}', // v3 draws its own flash and zoom buttons and clicks these
     'body.u3 #tab-scanner .sc-sg-cam .sc-sg-guide{box-shadow:none!important;border:0!important;background:none!important}',
-    'body.u3 #tab-scanner .sc-sg-sheet,body.u3 #tab-scanner .sc-sg-shade,body.u3 #tab-scanner .sc-sg-toast,body.u3 #tab-scanner .sc-sg-banner,body.u3 #tab-scanner .sc-sg-vfull{z-index:9300}'
+    'body.u3 #tab-scanner .sc-sg-sheet,body.u3 #tab-scanner .sc-sg-shade,body.u3 #tab-scanner .sc-sg-toast,body.u3 #tab-scanner .sc-sg-banner,body.u3 #tab-scanner .sc-sg-vfull{z-index:9300}',
+    // The camera overlay would otherwise catch taps meant for the version dialog.
+    'body.u3>main:has(#sc-sg-ver:not([hidden])){z-index:auto}body.u3 #tab-scanner .sc-sg-ver-card-n{white-space:normal;overflow-wrap:anywhere}body.u3 #tab-scanner .sc-sg-vfull{z-index:9400}'
   ].join('\n');
 }
 
@@ -19602,7 +19605,7 @@ function batchBody(m) {
 function confirmCard(s, hidden, conds) {
   var tone = s.off ? 'neg' : 'warn';
   var h = '<section class="u3-confirm" data-u3="confirm" data-u3-slide="' + esc(s.id) + '">';
-  h += '<div class="u3-peekrow">' + pill(s.off ? (s.offLabel || 'Not buying this language') : 'Confirm this match', tone, s.off ? 'close' : 'alert') + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.alts > 1 ? '<button type="button" class="u3-chip" data-u3-raw="flip" data-sid="' + esc(s.id) + '" aria-label="Show the next look-alike">' + s.altAt + ' of ' + s.alts + ' matches</button>' : '') + '</div>';
+  h += '<div class="u3-peekrow">' + pill(s.off ? (s.offLabel || 'Not buying this language') : 'Confirm this match', tone, s.off ? 'close' : 'alert') + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.alts > 1 ? '<button type="button" class="u3-chip" data-u3-raw="flip" data-sid="' + esc(s.id) + '">Switch print · ' + s.altAt + ' of ' + s.alts + ' matches</button>' : '') + '</div>';
   h += '<div class="u3-cm"><div class="pic">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="' + esc(s.name) + '" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div><div class="w"><b>' + esc(s.name) + '</b><small>' + esc([s.num, s.set].filter(Boolean).join(' · ')) + '</small>';
   if (arr(s.versions).length) h += '<div class="u3-chips">' + s.versions.map(function (v) { return chip(v, { kind: 'quiet' }); }).join('') + '</div>';
   h += '<small>' + esc(s.hint || "Not sure it's this one.") + (s.versions && s.versions.length > 1 ? ' Pick the version to add it.' : '') + '</small>';
@@ -19619,10 +19622,13 @@ function confirmCard(s, hidden, conds) {
   h += button('Not this one', 'raw', { kind: s.off ? 'primary' : 'secondary', sm: !s.off, grow: !!s.off, data: { 'u3-raw': 'remove', sid: s.id } }) + '</div></section>';
   return h;
 }
+function rawRejection(s, hidden) {
+  return !hidden && !s.buying && s.rejectionNote ? '<div class="u3-note u3-raw-why">' + esc(s.rejectionNote) + '</div>' : '';
+}
 function rawLineRow(s, hidden, first) {
   return '<div class="u3-row"' + (first ? ' data-u3-peekend="1"' : '') + ' data-rm="1" data-u3-slide="' + esc(s.id) + '"><div class="u3-thumb">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div><div><div class="u3-name">' + esc(s.name) + '</div><div class="u3-meta">' + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.printing ? chip(s.printing) : '') + chip(s.condition + (s.quantity > 1 ? ' x' + s.quantity : '')) + '</div></div>' +
     '<div class="u3-val"><div class="v u3-num"' + (!s.buying ? ' data-tone="neg"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? '' : s.payText) + '</div>' + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + '</div>' +
-    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button></div>';
+    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button>' + rawRejection(s, hidden) + '</div>';
 }
 function rawBody(m) {
   var r = m.raw || { slides: [] };
@@ -20139,7 +20145,7 @@ function rawSheetRow(r, hidden) {
   return '<div class="u3-row" data-rm="1" data-u3-rawrow="' + esc(r.id) + '"><div class="u3-thumb u3-rthumb">' + (r.imageUrl ? '<img src="' + esc(r.imageUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>' +
     '<div><div class="u3-name">' + esc(r.name) + '</div>' + (sub ? '<div class="u3-note" style="margin:0">' + esc(sub) + '</div>' : '') + '<div class="u3-meta">' + chip('Raw', { kind: 'quiet' }) + chip(r.lang || 'EN', { kind: 'quiet' }) + (r.printing ? chip(r.printing) : '') + chip((r.condition || 'NM') + (r.quantity > 1 ? ' x' + r.quantity : '')) + '</div></div>' +
     '<div class="u3-val"><div class="v u3-num"' + (!r.buying ? ' data-tone="neg"' : r.pick ? ' data-tone="warn"' : '') + '>' + esc(r.payText || '') + '</div>' + ((pct || mk) ? '<div class="p">' + esc([pct, mk].filter(Boolean).join(' · ')) + '</div>' : '') + '</div>' +
-    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(r.id) + '" aria-label="Take ' + esc(r.name) + ' off the Sheet"><span>' + icon('close', 16) + '</span></button></div>';
+    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(r.id) + '" aria-label="Take ' + esc(r.name) + ' off the Sheet"><span>' + icon('close', 16) + '</span></button>' + rawRejection(r, hidden) + '</div>';
 }
 /** The raw cards' total (what we pay for the cards we buy, with its percent of their market) and the list. raw = m.rawSheet. */
 function rawSheetBlock(raw, hidden, asking) {
@@ -24712,6 +24718,27 @@ function createSinglesFlow(deps) {
     return { text: row.outcome === 'staff' ? 'Staff price' : 'Not buying', buying: false };
   }
 
+  // Explain the result already returned by priceLines. Never reprice or guess
+  // from a title when a different printing or a minimum caused the rejection.
+  function rejectionNote(row, line, settings) {
+    if (!row || row.outcome !== 'rejected' || !line || !settings) return '';
+    if (row.why === 'under the minimum') return 'Below ' + fmt(orElse(settings.minMarketCents, 100)) + ' per card';
+    if (row.why === 'condition not bought') return 'Condition outside buy list';
+    if (row.why !== 'outside our current ranges') return whyText(row.why, line, settings);
+    var groups = (settings.excludeGroups || []).filter(function (g) {
+      return g && g.enabled && (line.kind !== 'magic' || (g.kinds || []).indexOf('magic') >= 0)
+        && SinglesPrice.excludeGroupMatches(g, line);
+    });
+    function excluded(id) { return groups.some(function (g) { return g.id === id; }); }
+    if (excluded('pokemon-center-stamped')) return 'Pokémon Center stamp';
+    if (excluded('play-pokemon-stamps')) return 'Play! or Prize Pack printing';
+    if (excluded('stamped-cards') || excluded('pokemon-stamp-labels')) return 'Stamped or event printing';
+    if (excluded('delta-reign')) return 'Delta Reign';
+    if (excluded('pokemon-full-art-only') && line.rarity === 'Double Rare') return 'Regular ex · full art required';
+    if (line.rarity === 'Classic Collection' && line.groupId === 24837) return 'Check Classic Collection art and price';
+    return 'Printing or price outside buy list';
+  }
+
   /**
    * The ONE percent of a priced line (UX v2's raw card): the rate band's percent times the condition's, "80%" or "72.5%"; '' for a line that is not priced
    * (a pick, a rejection, no row) or whose row carries no percent. Never a second number: the card shows this beside its single offer.
@@ -24969,7 +24996,7 @@ function createSinglesFlow(deps) {
     CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, reviewStamp: reviewStamp, stampQuery: stampQuery, search: search, photoResult: photoResult, assumedNoStamp: assumedNoStamp, stampTwinsOf: stampTwinsOf, swapLineCard: swapLineCard, preferPlainTwin: preferPlainTwin,
     cardById: cardById, imageUrl: imageUrl, printingsOf: printingsOf, defaultPrinting: defaultPrinting, priceFor: priceFor,
     applyLive: applyLive, newPick: newPick, onlyPrinting: onlyPrinting, lowestPrinting: lowestPrinting, reassume: reassume, hasEdition: hasEdition, autoLowestPrinting: autoLowest, variantQuotes: variantQuotes, upTo: upTo, pickQuote: pickQuote, editPick: editPick, setPickQuantity: setPickQuantity,
-    fmt: fmt, excludedBy: excludedBy, whyText: whyText, payView: payView, linePay: linePay, linePct: linePct, linePctWords: linePctWords, totalsView: totalsView,
+    fmt: fmt, excludedBy: excludedBy, whyText: whyText, rejectionNote: rejectionNote, payView: payView, linePay: linePay, linePct: linePct, linePctWords: linePctWords, totalsView: totalsView,
     shareText: shareText, photoOutcome: photoOutcome, typedOutcome: typedOutcome, soleMatchAdds: soleMatchAdds, afterRead: afterRead, languageGate: languageGate, textFirst: textFirst,
     loadPile: loadPile, savePile: savePile, loadToCheck: loadToCheck, saveToCheck: saveToCheck,
     // engine-free
@@ -29461,6 +29488,7 @@ window.SinglesPrice = {
           o.printing = line.printing ? flow.printingLabel(line.printing) : ''; o.condition = line.condition; o.quantity = line.quantity;
           o.payText = lp.text; o.buying = !!lp.buying; o.pick = !!lp.pick; o.payCents = row && row.outcome === 'priced' ? row.lineCents : null;
           o.pctWords = flow.linePctWords ? flow.linePctWords(row) : ''; o.marketCents = line.marketCents == null ? null : line.marketCents;
+          o.rejectionNote = flow.rejectionNote(row, line, settings);
           o.multi = flow.printingsOf(cardOfLine(line)).length > 1;
         } else if (s.kind === 'check') {
           var item = queued(s.qid);
@@ -29475,6 +29503,14 @@ window.SinglesPrice = {
           o.off = off; o.decided = !!s.decided; o.offLabel = off ? flow.offLabel(card.lang) : '';
           o.alts = fo.list.length; o.altAt = fo.f.at + 1; o.versions = names; o.oneVersion = !off && flow.buysCard(buyLanguages(), card) && names.length === 1;
           o.hint = item.hint ? String(item.hint) : item.typed ? 'More than one card matches.' : "Not sure it's this one.";
+          if (!off && fo.list.length > 1 && ((item.result && item.result.reviewStamp) || /^Check the logo/.test(o.hint))) {
+            var pc = function (c) { return /\(pok[eé]mon center(?: exclusive)?\)/i.test(c.name); };
+            if (fo.list.some(pc)) {
+              if (pc(card)) o.hint = 'Pokémon Center stamp. Switch prints if yours has no stamp.';
+              else if (fo.list.length === 2) o.hint = 'Standard print. Check for a Pokémon Center stamp.';
+            }
+            if (card.groupId === 24722 || card.groupId === 24837 || /30th Celebration/i.test(card.name)) o.hint += ' The 30th logo is OK.';
+          }
           o.condition = oo.condition; o.quantity = oo.quantity;
           if (settings && !off) { var quotes = flow.variantQuotes(lines, card, { condition: oo.condition, quantity: 1 }, settings, liveMap); var best = quotes ? flow.upTo(quotes) : null; o.upToCents = best; o.upToText = best == null ? '' : flow.fmt(best); o.notBought = !!(quotes && quotes.length && quotes.every(function (q) { return q.outcome === 'rejected'; })); }
         } else if (s.kind === 'failed') {
@@ -29602,6 +29638,7 @@ window.SinglesPrice = {
           imageUrl: line.productId ? flow.imageUrl(line.productId) : '', lang: line.lang === 'ja' ? 'JP' : line.kind === 'magic' ? 'MTG' : 'EN',
           printing: line.printing ? flow.printingLabel(line.printing) : '', condition: line.condition, quantity: line.quantity,
           payText: priced ? lp.text : ratesState === 'failed' ? 'No price' : 'Pricing...', buying: priced ? !!lp.buying : true, pick: priced ? !!lp.pick : false, payCents: row && row.outcome === 'priced' ? row.lineCents : null,
+          rejectionNote: flow.rejectionNote(row, line, settings),
           marketCents: line.marketCents == null ? null : line.marketCents * line.quantity, pctWords: flow.linePctWords && priced ? flow.linePctWords(row) : '' };
       });
       var t = priced ? priced.totals : null;
