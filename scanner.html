@@ -44817,6 +44817,7 @@ var CompsPane = (function () {
     var camKind = AutoScan.cameraKind(navigator.userAgent, navigator.maxTouchPoints, homeScreen);
     var HINT_TAP = dom.vfHint ? dom.vfHint.textContent : ''; // the markup's own words, put back in Tap to scan
     var camBox = { w: 0, h: 0 }; // the camera view's size in CSS px, as cam.setBox was last told (the aim zone is the middle of it)
+    var scanKindGen = 0;         // a tap belongs to the specific mode in which it started
     var camGen = 0;              // every start (and every stop) is a new number: a camera that arrives for an old one is stopped, never shown
     var camStage = '';           // where a start stands: asking (the permission prompt), opening, reader, ready
     var camStageAt = 0;
@@ -45447,8 +45448,9 @@ var CompsPane = (function () {
       var one = oneCamHere();
       dom.vfStatus.textContent = 'Looking…'; // the tap answers at once, before the frame is read
       if (one) SinglesPane.say(seek ? 'Looking…' : "Looking for the slab's barcode…");
-      var tapAt = Date.now();
+      var tapAt = Date.now(), cameraAtTap = camGen, kindAtTap = scanKindGen;
       return cam.capture(tapBox).then(function (found) {
+        if (cameraAtTap !== camGen || kindAtTap !== scanKindGen) return 'photo';
         // The slab was taken by itself while the tap looked: once, not twice (and in Auto that tap was the slab, not a raw card).
         if (lastAutoTake && lastAutoTake.at >= tapAt && (!found || AutoScan.sameCode(lastAutoTake.text, found.text))) return 'slab';
         if (seek && OneScan.seekOutcome(found, AutoScan.sendsItself) !== 'slab') {
@@ -46090,7 +46092,7 @@ var CompsPane = (function () {
       photoCaptured: function () { confirmCollapsedScan('Photo captured'); },
       photoFailed: function () { confirmCollapsedScan('Photo not captured. Try again'); },
       /** The switch moved (or the pane changed what it does): the reading rate, the pause and the switch follow; nothing else moves. */
-      kindChanged: function () { setOneUp(false); applyCamWatch(); renderScanSwitch(); surfacePurpose(false); if (!SinglesPane.readsBarcodes()) seenOff(); },
+      kindChanged: function () { scanKindGen++; setOneUp(false); applyCamWatch(); renderScanSwitch(); surfacePurpose(false); if (!SinglesPane.readsBarcodes()) seenOff(); },
 
       /** UX v2: the raw tray changed (a card, a match, the tray pulled up or down): the new Scan screen follows. Nothing at all with the new look off. */
       rawChanged: function () { if (ux2.on || ux3.on) ux2Touch(); },
