@@ -19617,7 +19617,7 @@ function confirmCard(s, hidden, conds) {
   if (arr(s.versions).length) h += '<div class="u3-chips">' + s.versions.map(function (v) { return chip(v, { kind: 'quiet' }); }).join('') + '</div>';
   h += '<small>' + esc(s.hint || "Not sure it's this one.") + (s.versions && s.versions.length > 1 ? ' Pick the version to add it.' : '') + '</small>';
   if (!hidden && s.upToCents != null && !s.notBought) h += '<small data-u3="upto">Up to ' + esc(s.upToText || '') + ' once you pick the version</small>';
-  if (s.notBought) h += '<small style="color:var(--u3-c-neg)">We do not buy this card at this condition</small>';
+  if (s.notBought) h += '<small style="color:var(--u3-c-neg)">Not buying this printing or condition</small>';
   h += '</div></div>';
   if (!s.off) {
     h += '<div class="u3-conds" role="group" aria-label="Condition">' + arr(conds).map(function (c) { return '<button type="button" data-u3-raw="cond" data-val="' + esc(c) + '" data-sid="' + esc(s.id) + '" aria-pressed="' + (c === s.condition ? 'true' : 'false') + '">' + esc(c) + '</button>'; }).join('') + '</div>';
@@ -22129,8 +22129,8 @@ function createSinglesList(initialLines) {
   function find(key) { return lines.find(l => l.key === key) || null; }
   function merge(line) {
     const same = find(line.key);
-    // two lines become one: it is still "assumed" only when both were (a picked copy makes the printing a real choice)
-    if (same) { same.quantity = clampQty(same.quantity + line.quantity); if (!line.assumed) delete same.assumed; if (!line.assumedStamp) delete same.assumedStamp; return { line: same, merged: true }; }
+    // A confirmed finish can replace an assumed finish. One confirmed copy cannot clear an unresolved stamp on another.
+    if (same) { same.quantity = clampQty(same.quantity + line.quantity); if (!line.assumed) delete same.assumed; if (line.assumedStamp) same.assumedStamp = true; return { line: same, merged: true }; }
     lines.push(line);
     return { line, merged: false };
   }
@@ -22270,11 +22270,12 @@ function priceLines(lines, settings, price, money) {
   for (const line of list) {
     const quantity = line.quantity || 0;
     cards += quantity;
-    if (!line.printing) {
+    const pendingStamp = line.assumedStamp === true;
+    if (!line.printing || pendingStamp) {
       // No printing picked yet: no price, and in no money total (market, accepted market, payout, lot tier).
       pickCards += quantity; pickLines++;
       rows.push({
-        key: line.key, quantity, outcome: 'pick', why: 'pick variant', marketCents: null, lowCents: null,
+        key: line.key, quantity, outcome: 'pick', why: pendingStamp ? 'confirm stamp' : 'pick variant', marketCents: null, lowCents: null,
         basis: null, basisCents: null, pct: null, condPct: null, payoutCents: null, lineCents: null, rateName: null, flags: [],
       });
       continue;
@@ -22368,9 +22369,9 @@ function priceLines(lines, settings, price, money) {
   return { rows, totals };
 }
 
-/** The lines that stop an export (a list sent anywhere): every line with no printing picked yet. Keys, newest first as given. */
+/** The lines that stop an export (a list sent anywhere): every line with an unconfirmed printing or stamp. Keys, newest first as given. */
 function exportBlockers(lines) {
-  return (Array.isArray(lines) ? lines : []).filter(l => l && !l.printing).map(l => l.key);
+  return (Array.isArray(lines) ? lines : []).filter(l => l && (!l.printing || l.assumedStamp === true)).map(l => l.key);
 }
 
 window.SinglesList = {
@@ -24391,6 +24392,43 @@ function createSinglesFlow(deps) {
   }
 
   function search(idx, text, opts) { return SinglesMatch.searchCards(idx, text, opts); }
+  // A camera can recognize the art without seeing a small event logo. Never infer
+  // the plain card on a stamp-restricted sheet, including a text-first match.
+  function reviewStamp(idx, res, settings) {
+    if (!idx || !idx.byNum || !res || res.offLanguage || !res.candidates || !res.candidates.length) return res;
+    var c = res.candidates[0].card;
+    if (!c || c.kind === 'magic' || c.lang === 'ja') return res;
+    if (settings && !(settings.excludeGroups || []).some(function (g) {
+      return g.enabled && (g.id === 'play-pokemon-stamps' || g.id === 'stamped-cards');
+    })) return res;
+    var M = SinglesMatch;
+    function stamp(card) {
+      var inGroup = settings && (settings.excludeGroups || []).some(function (g) {
+        return g.enabled && /stamp/.test(g.id) && ((g.sets || []).indexOf(Number(card.groupId)) >= 0 ||
+          (g.productIds || []).indexOf(Number(card.productId)) >= 0);
+      });
+      return inGroup || [1539, 2282, 22880].indexOf(Number(card.groupId)) >= 0 ||
+        /\b(?:stamp|stamped|prerelease|pre release|staff|pokemon center exclusive|play pokemon|play promo|prize pack|league promo|pokemon together|gamestop|best buy|eb games|holiday calendar|league cup|league challenge|world championships?)\b/.test(M.plain(card.name));
+    }
+    var num = M.numKey(c.num);
+    var matches = num ? (idx.byNum.get(num) || []).filter(function (alt) {
+      return alt.productId !== c.productId && M.nameKey(alt.name) === M.nameKey(c.name) &&
+        (stamp(alt) || stamp(c)) && M.cardLang(alt) === M.cardLang(c);
+    }) : [];
+    if (!res.assumedNoStamp && !matches.length) return res;
+    var list = [res.candidates[0]];
+    function add(h) {
+      if (!list.some(function (p) { return p.card.productId === h.card.productId; })) list.push(h);
+    }
+    matches.forEach(function (alt) { add({card: alt, score: 0, why: ['Check stamp']}); });
+    res.candidates.forEach(add);
+    return Object.assign({}, res, { candidates: list, sure: false, assumedNoStamp: false, reviewStamp: true });
+  }
+  function stampQuery(query) {
+    var words = SinglesMatch.plain(query).replace(/\b(?:no|not|non|without) (?:a )?stamp(?:ed)?\b/g, '');
+    return /\b(?:play pokemon|play promos?|play series|prize packs?|prizepacks?|stamp|stamped|pre release|prerelease|staff|pokemon center (?:exclusive|promo)|league cup|league promo|league challenge|pokemon league|world championships?|gamestop|best buy|eb games|pokemon together|holiday calendar|build and battle|regional championships?|worlds promo|championship promo)\b/.test(words) || /\bplay!(?:\s|$)/i.test(query);
+  }
+
   /** The photo match's candidates as cards in our list; a confident top pick is sure (it goes straight onto the pile). */
   // `more` (optional): { answer: the live client's whole recognizeMatch answer (its language fields), buyLanguages: the sheet's
   // setting, jaIdx: the Japanese scan book's index when the page loaded it }. Without it: exactly today's English match.
@@ -24774,6 +24812,7 @@ function createSinglesFlow(deps) {
    */
   function photoOutcome(res, hint) {
     if (res.offLanguage) return 'notBuying';
+    if (res.reviewStamp) return 'check';
     var top = res.candidates[0];
     if (!top) return 'none';
     // sure goes on the list, also with 2+ printings (then as "Pick variant", unpriced, until one is picked)
@@ -24783,6 +24822,7 @@ function createSinglesFlow(deps) {
 
   /** A card the person TYPED: sure, or the only card that matched what they typed, goes straight on the list; else 'check'. */
   function typedOutcome(res) {
+    if (res && res.reviewStamp) return 'check';
     var top = res && res.candidates && res.candidates[0];
     if (!top) return 'none';
     if (!printingsOf(top.card).length) return 'check';
@@ -24927,7 +24967,7 @@ function createSinglesFlow(deps) {
 
   return {
     // engine-bound
-    CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, search: search, photoResult: photoResult, assumedNoStamp: assumedNoStamp, stampTwinsOf: stampTwinsOf, swapLineCard: swapLineCard, preferPlainTwin: preferPlainTwin,
+    CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, reviewStamp: reviewStamp, stampQuery: stampQuery, search: search, photoResult: photoResult, assumedNoStamp: assumedNoStamp, stampTwinsOf: stampTwinsOf, swapLineCard: swapLineCard, preferPlainTwin: preferPlainTwin,
     cardById: cardById, imageUrl: imageUrl, printingsOf: printingsOf, defaultPrinting: defaultPrinting, priceFor: priceFor,
     applyLive: applyLive, newPick: newPick, onlyPrinting: onlyPrinting, lowestPrinting: lowestPrinting, reassume: reassume, hasEdition: hasEdition, autoLowestPrinting: autoLowest, variantQuotes: variantQuotes, upTo: upTo, pickQuote: pickQuote, editPick: editPick, setPickQuantity: setPickQuantity,
     fmt: fmt, excludedBy: excludedBy, whyText: whyText, payView: payView, linePay: linePay, linePct: linePct, linePctWords: linePctWords, totalsView: totalsView,
@@ -28337,6 +28377,8 @@ window.SinglesPrice = {
      * Either way the panel jumps to it.
      */
     function photoBack(res, id, hint) {
+      res = flow.reviewStamp(idx, res, settings);
+      if (res && res.reviewStamp) hint = 'Check the logo. Stamped and Play! copies are not bought. Pick the exact print.';
       var outcome = flow.photoOutcome(res, hint);
       var top = flow.shownCard(res);
       if (outcome === 'add' && flow.buysCard(buyLanguages(), top)) {
@@ -28843,7 +28885,7 @@ window.SinglesPrice = {
     function pickLinePrinting(key, printing) {
       var line = pile.get(key);
       if (!line || !printing) return;
-      var p = flow.editPick(pile, pickOfLine(line), { printing: printing }, liveMap);
+      var p = flow.editPick(pile, pickOfLine(line), { printing: printing, assumedStamp: false }, liveMap);
       if (p.lineKey) jumpTo = 'l:' + p.lineKey;
       if (lastAdded && lastAdded.lineKey === key) lastAdded = p.lineKey ? p : null;
       commitPile();
@@ -28935,7 +28977,8 @@ window.SinglesPrice = {
       var magic = magicOn(); // the Magic scope types against the Magic card list; every other case is the Pokemon list, as ever
       var book = magic ? mtgIdx : idx;
       if (!book) { say(bookFailed ? "The card list didn't load, so typing can't find cards yet." : 'The card list is still loading…'); ensureData(); return; }
-      var res = magic ? flow.search(book, q, { limit: flow.MAGIC_MAX_FLIP }) : flow.search(book, q);
+      if (!magic && flow.stampQuery(q)) { bad(); showToast('Not buying stamped or Play! Pokémon cards.', null, true); return; }
+      var res = magic ? flow.search(book, q, { limit: flow.MAGIC_MAX_FLIP }) : flow.reviewStamp(book, flow.search(book, q), settings);
       var top = res.candidates[0];
       if (!top) { bad(); showToast(magic ? 'No Magic card found for "' + q + '". Try the whole card name, like Lightning Bolt.' : 'No card found for "' + q + '". Try the name and the number, like Pikachu 25.', null, true); return; }
       el.search.value = '';
@@ -28956,7 +28999,7 @@ window.SinglesPrice = {
       }
       // not sure (or not one we buy as typed): a To check card with the matches behind its flip
       var id = nextId();
-      var typedItem = flow.matchItem(id, res, null);
+      var typedItem = flow.matchItem(id, res, res.reviewStamp ? 'Check the logo. Stamped and Play! copies are not bought. Pick the exact print.' : null);
       typedItem.typed = true; // typed, not a photo: its hint says so
       queue = queue.concat([typedItem]);
       jumpTo = 'q:' + id;
@@ -34599,7 +34642,8 @@ function nameProblem(name) {
 var isCents = function (v) { return typeof v === 'number' && Number.isInteger(v) && v >= 0; };
 var qtyOf = function (l) { var q = Math.floor(Number(l && l.quantity) || 0); return q > 0 ? Math.min(q, 999) : 0; };
 /** Has this line's printing been picked? A card with 2+ printings arrives with none, and is never given one here. */
-function hasVariant(line) { return !!(line && typeof line.printing === 'string' && line.printing.trim()); }
+function hasPrinting(line) { return !!(line && typeof line.printing === 'string' && line.printing.trim()); }
+function hasVariant(line) { return hasPrinting(line) && line.assumedStamp !== true; }
 
 /** One stored line, copied, or null when it isn't a card (no Product ID, no quantity). The printing may be null (not picked). */
 function readLine(raw) {
@@ -34612,7 +34656,7 @@ function readLine(raw) {
   Object.keys(raw).forEach(function (k) { line[k] = raw[k]; });
   line.productId = pid;
   line.quantity = quantity;
-  line.printing = hasVariant(raw) ? String(raw.printing) : null;
+  line.printing = hasPrinting(raw) ? String(raw.printing) : null;
   line.condition = CONDITION_NAMES[raw.condition] ? raw.condition : 'NM';
   line.marketCents = isCents(raw.marketCents) ? raw.marketCents : null;
   line.addedAt = Number.isFinite(raw.addedAt) ? raw.addedAt : 0;
