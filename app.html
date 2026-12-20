@@ -27820,6 +27820,7 @@ window.SinglesPrice = {
         fetch: fetchWithin(FETCH_WAIT_MS), functionUrl: liveApi(), device: deviceId(),
         getToken: function () { return host && host.getToken ? host.getToken() : null; }, anonKey: (host && host.anonKey) || ''
       });
+      rememberRaw();
       try { pile = flow.loadPile(); } catch (e) { pile = flow.newPile(); }
       try { var saved = flow.loadToCheck(); queue = flow.restoreToCheck(saved.json, saved.photos); } catch (e) { queue = []; }
       // a To check card's id is its time (the card panel is newest first): ids go on from the clock, past every restored one
@@ -27944,7 +27945,7 @@ window.SinglesPrice = {
         map.forEach(function (price, id) { if (price) { liveMap[id] = price; answers[id] = price; } });
         if (!Object.keys(answers).length) return;
         var changedLive = flow.applyLive(pile, answers);
-        if (flow.reassume(pile, cardOfLine, liveMap, settings) || changedLive) flow.savePile(pile);
+        if (flow.reassume(pile, cardOfLine, liveMap, settings) || changedLive) commitPile();
         render();
       });
     }
@@ -28443,9 +28444,26 @@ window.SinglesPrice = {
         flow.saveToCheck(s.json, s.photos);
       } catch (e) { /* storage full: kept on screen */ }
     }
+    // Another open tab can switch accounts, change sheets or update this same pile.
+    // Refuse a stale write instead of copying this window over the latest saved cards.
+    var rawSeen = null;
+    var rawConflict = 'Raw cards changed in another window. Reopen this page before editing.';
+    function rememberRaw() {
+      var st = store();
+      try { if (st) rawSeen = { owner: st.getItem('iopListsOwner.v1'), value: st.getItem('iopSinglesPile') }; }
+      catch (e) { /* keep the previous observation */ }
+    }
+    function rawCurrent() {
+      if (!rawSeen) return true;
+      var st = store();
+      try { return !!st && st.getItem('iopListsOwner.v1') === rawSeen.owner && st.getItem('iopSinglesPile') === rawSeen.value; }
+      catch (e) { return false; }
+    }
     var pileUnsaved = false;
     function commitPile() {
+      if (!rawCurrent()) { showToast(rawConflict, null, true); return false; }
       pileUnsaved = flow.savePile(pile) === false;
+      if (!pileUnsaved) rememberRaw();
       if (pileUnsaved) showToast('Raw cards not saved. Free up space and try again.');
       return !pileUnsaved;
     }
@@ -29339,6 +29357,7 @@ window.SinglesPrice = {
     }
     /** "Added: X" (green), "Added: X: pick variant", or "Not buying: X" (red) with Undo. */
     function addedToast(card, p) {
+      if (!rawCurrent()) { showToast(rawConflict, null, true); return; }
       if (p && p.printing && lineNotBought(p.lineKey)) { showToast('Not buying: ' + flow.cardLabel(card), undoLast, false, true); return; }
       showToast(flow.addedNote(card) + (p && p.printing ? '' : ': pick variant'), undoLast, false);
     }
@@ -29497,6 +29516,8 @@ window.SinglesPrice = {
       try {
         var st = store(), key = 'iopSinglesPile';
         if (!st) return fail;
+        if (!rawCurrent()) return { ok: false, counts: Object.create(null), words: rawConflict };
+        if (op === 'check') return empty;
         var owner = st.getItem('iopListsOwner.v1') || '';
         if (op === 'sync' && rawBound === id && rawOwner === owner) return empty;
         if (op !== 'info' && pileUnsaved && rawOwner === owner && !commitPile()) return fail;
@@ -29516,7 +29537,7 @@ window.SinglesPrice = {
         if (!map[id]) map[id] = [];
         var switching = current !== id;
         if (op === 'sync' && !switching && (doc.rawSheet || !doc.lines.length)) {
-          rawBound = id; rawOwner = owner; return result;
+          rememberRaw(); rawBound = id; rawOwner = owner; return result;
         }
         if (op === 'info') {
           Object.keys(map).forEach(function (k) { result.counts[k] = qty(map[k]); });
@@ -29549,7 +29570,9 @@ window.SinglesPrice = {
         doc.lines = map[id]; doc.rawSheet = id;
         doc.rawOther = Object.keys(map).filter(function (k) { return k !== id && map[k].length; })
           .map(function (k) { return { id: k, lines: map[k] }; });
+        if (!rawCurrent()) return { ok: false, counts: Object.create(null), words: rawConflict };
         st.setItem(key, JSON.stringify(doc));
+        rememberRaw();
         rawBound = id; rawOwner = owner;
         if (changed && flow) {
           pile = flow.pileFrom(doc);
@@ -30020,7 +30043,7 @@ window.SinglesPrice = {
         needs a version (newest card first when none does). opts.focus: a line key to open on instead (Collections' card list).
         opts.stay: load it without switching to Scan. */
     function openList(snapshot, opts) {
-      if (!host) return false;
+      if (!host || !rawCurrent()) return false;
       ensureEngine();
       var s = snapshot && typeof snapshot === 'object' ? snapshot : {};
       var lines = Array.isArray(s.lines) ? s.lines : s.list && Array.isArray(s.list.lines) ? s.list.lines : [];
@@ -30057,7 +30080,7 @@ window.SinglesPrice = {
     /** Search's Add to list: one card at the printing picked there goes on the list being scanned (the same line Scan makes), and
         the panel jumps to it. A card with 2+ printings and none picked goes on unpicked: no price, out of totals, export blocked. */
     function addSingle(card, opts) {
-      if (!card || !Number.isInteger(Number(card.productId))) return false;
+      if (!rawCurrent() || !card || !Number.isInteger(Number(card.productId))) return false;
       var o = opts && typeof opts === 'object' ? opts : {};
       var add = { printing: o.printing || null, condition: o.condition || 'NM', quantity: o.quantity || 1, marketCents: o.marketCents == null ? null : o.marketCents,
         lowCents: o.lowCents == null ? null : o.lowCents, priceSource: o.priceSource || 'book', priceAsOf: o.priceAsOf || null, now: o.now || now() };
@@ -30115,8 +30138,9 @@ window.SinglesPrice = {
     }
     /** The pile and To check as storage holds them now (another login signed in or out: scanner/collections.js followLogin). */
     function reloadSaved() {
-      rawBound = rawOwner = ''; pileUnsaved = false;
+      rawSeen = null; rawBound = rawOwner = ''; pileUnsaved = false;
       if (!flow) return; // not started: it reads storage when it does
+      rememberRaw();
       try { pile = flow.loadPile(); } catch (e) { pile = flow.newPile(); }
       try { var saved = flow.loadToCheck(); queue = flow.restoreToCheck(saved.json, saved.photos); } catch (e) { queue = []; }
       seller++;
@@ -30350,7 +30374,17 @@ function createSheetBook(opts) {
   var onSave = opts && typeof opts.onSave === 'function' ? opts.onSave : null;
   var seq = 0;
   var state = emptyState();
-  try { state = parseState(storage ? storage.getItem(SHEETS_KEY) : null); } catch (e) { state = emptyState(); }
+  var storedSheet = null;
+  try { storedSheet = storage ? storage.getItem(SHEETS_KEY) : null; state = parseState(storedSheet); } catch (e) { state = emptyState(); }
+  // Never put an older open window on top of newer saved sheets, including during rollback.
+  function isCurrent() {
+    try { return !storage || storage.getItem(SHEETS_KEY) === storedSheet; } catch (e) { return false; }
+  }
+  function writeSheet(value) {
+    if (!isCurrent()) throw Error('Sheets changed in another window');
+    storage.setItem(SHEETS_KEY, value);
+    storedSheet = value;
+  }
 
   // A sheet edit may also need the independent, login-owned Raw list.
   // Stage changes synchronously and notify sync only after both saves succeed.
@@ -30362,7 +30396,7 @@ function createSheetBook(opts) {
       result = change();
       staging = false;
       if (!result || result.ok === false || !storage) throw Error('Sheet unavailable');
-      storage.setItem(SHEETS_KEY, JSON.stringify(state));
+      writeSheet(JSON.stringify(state));
       written = true;
       var raw = finish();
       if (!raw.ok) throw Error('Raw list unavailable');
@@ -30372,7 +30406,7 @@ function createSheetBook(opts) {
       staging = false;
       state = JSON.parse(before);
       if (written) {
-        try { storage.setItem(SHEETS_KEY, before); }
+        try { writeSheet(before); }
         catch (err) { return { ok: false, words: 'Storage error. Keep the app open and free up space before retrying.' }; }
       }
       return { ok: false, words: 'Could not save the sheet. Free up space and try again.' };
@@ -30380,10 +30414,11 @@ function createSheetBook(opts) {
   }
   function save() {
     if (staging) return true;
+    if (!isCurrent()) return false;
     // the collection's sync (scanner/sheetSync.js) hears every change here; its own faults never stop a save
     if (onSave) { try { onSave(); } catch (e) { /* the sync is optional */ } }
     if (!storage) return false;
-    try { storage.setItem(SHEETS_KEY, JSON.stringify(state)); return true; } catch (e) { return false; }
+    try { writeSheet(JSON.stringify(state)); return true; } catch (e) { return false; }
   }
   function byId(id) { for (var i = 0; i < state.sheets.length; i++) if (state.sheets[i].id === id) return state.sheets[i]; return null; }
   function uniqueName(name, exceptId) {
@@ -30453,6 +30488,7 @@ function createSheetBook(opts) {
   return {
     KEY: SHEETS_KEY,
     changeTogether: changeTogether,
+    isCurrent: isCurrent,
     save: save,
     state: function () { return state; },
     sheets: function () { return state.sheets.slice(); },
@@ -32835,6 +32871,11 @@ window.SheetCards = {
       if (act === 'deliver') return host ? v3Deliver(a, b) : Promise.resolve({ ok: false, words: 'Could not export.' });
       if (!v3Ready()) return Promise.resolve({ ok: false, words: 'The Sheet is not on for this login.' });
       var none = Promise.resolve({ ok: false, words: 'Sync is not available on this page.' });
+      if (['select', 'newsheet', 'clearraw', 'clearsheet', 'delsheet', 'clearall', 'undo'].indexOf(act) >= 0) {
+        if (!book.isCurrent()) return Promise.resolve({ ok: false, words: 'Sheets changed in another window. Reopen this page before editing.' });
+        var currentRaw = rawOnSheet('check');
+        if (!currentRaw.ok) return Promise.resolve(currentRaw);
+      }
       if (act === 'select' || act === 'newsheet') {
         var next = book.changeTogether(function () {
           return act === 'select' ? book.select(a) : book.create(a ? String(a) : window.SheetBook.defaultName(now()));
