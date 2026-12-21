@@ -18865,6 +18865,13 @@ function portal(key, basis, rate, paid) {
   const p = positive(paid) ? paid : Math.floor((basis * Math.round(rate * 10000) + SCALE / 2) / SCALE);
   return quote(key, basis, rate, p, 1);
 }
+/** The account's ONE offer gap (Josh 12/21): the points we keep under the real rate. It is the account's saved Adjust points when they are negative (-5 is a gap of 5, and it syncs across the
+    account's devices), else the gap saved on this device, else 5. Adjust points never move a payout any more: only this gap lowers the offer. */
+function gapFor(adjustPoints, savedBase) {
+  const a = Number(adjustPoints);
+  if (Number.isFinite(a) && a < 0 && points(-a)) return -a;
+  return points(savedBase) ? savedBase : DEFAULT;
+}
 function raw(line) {
   if (!line || !line.id || !line.buying || line.pick || line.kind !== 'line') return null;
   return quote('r:' + line.id + ':' + line.offerAddedAt, line.offerBasis, line.offerPct, line.payCents, line.quantity);
@@ -18910,7 +18917,7 @@ function html(model, basisLabel) {
   const qty = q.qty > 1 ? ' · ×' + q.qty : '';
   return '<section class="pv-offer" data-u3="offer" data-u3-cents="' + q.paid + '" data-pv-key="' + encoded(q.key) + '" aria-label="Offer calculator">' +
     '<div class="pv-pair">' + cell('What We Pay Them', c.paid, c.payPct, false) + cell('What They Offer', c.offer, c.offerPct, true) + '</div>' +
-    (basisLabel ? '<div class="pv-basis">' + (c.payPct + '% ' + String(basisLabel)).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>' : '') +
+    (basisLabel ? '<div class="pv-basis">' + ((model.routeWord ? model.routeWord + ' ' : '') + c.payPct + '% ' + String(basisLabel)).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>' : '') +
     '<div class="pv-adjust"><div class="pv-label"><span>Adjust Per Card' + qty + '</span><button type="button" class="pv-enter" data-u3-act="pv:price">Enter price</button><output>' + under(p.cut) + '</output>' +
     ((typeof window !== 'undefined' && window.__pvPriceOpen === q.key) ? '</div><form class="pv-priceform" data-pv-priceform="1"><input class="u3-in" name="offer" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="' + dollars(c.offer) + '" aria-label="What they offer, in dollars"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Set</button></form><div>' : '') +
     '</div><div class="pv-slider"><button type="button" data-u3-act="pv:down" aria-label="Reduce this gap by half a point">−</button><input class="pv-range" type="range" min="0" max="' + MAX + '" step=".5" value="' + p.cut +
@@ -19201,6 +19208,7 @@ function installRange() {
 installRange();
 
 window.PreviewOffer = {
+  gapFor: gapFor,
   designCss: designCss,
   parseCost: parseCost,
   createPiles: createPiles,
@@ -19548,6 +19556,7 @@ function baseCss() {
     '.u3-rc{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid ' + C('line') + '}.u3-rc:first-of-type{border-top:0}.u3-rc i{width:9px;height:9px;border-radius:50%;background:' + C('pos') + ';flex:none}.u3-rc .l{flex:1;min-width:0}.u3-rc .u3-name{font-size:14.5px}.u3-rc>b{font:700 17px var(--u3-display);letter-spacing:-.02em}',
     '.u3-buyhd{margin:2px 2px 6px}.u3-buyhd h2{font-size:19px;font-weight:750}.u3-buys{margin-bottom:10px}.u3-split{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:var(--u3-bw) solid ' + C('line') + ';font-size:14.5px;color:' + C('text2') + '}.u3-split span{display:inline-flex;align-items:center;gap:7px}.u3-split b{color:' + C('text') + ';font-size:15.5px}.u3-split .u3-ic{color:' + C('ice') + '}',
     '.u3-top .u3-pen{width:44px;height:44px}',
+    '.u3-sheet:has(.u3-sbody .u3-id) .u3-extchip{display:none}.pv-adjnote{margin:3px 2px 0;font-size:12px}',
     '.u3-pcost{padding:12px 14px;margin:0 0 10px}.u3-pchd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}.u3-pchd b{font-size:15.5px;font-weight:750}.u3-pchd span{font-size:13px;color:' + C('text2') + '}',
     '.u3-pcrow{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}.u3-pcrow .c{display:grid;gap:2px;min-width:0}.u3-pcrow small{font-size:12.5px;color:' + C('text2') + '}.u3-pcrow b{font-size:19px;font-weight:800}.u3-pcrow b[data-tone=pos]{color:' + C('pos') + '}.u3-pcrow b[data-tone=neg]{color:' + C('neg') + '}.u3-pcrow .u3-link{margin-left:auto}',
     '.u3-pcform{margin-top:10px}.u3-pcform .u3-fl{display:grid;gap:4px}.u3-pcerr{margin:6px 0;color:' + C('neg') + ';font-size:13.5px;font-weight:600}',
@@ -19871,7 +19880,9 @@ function thumbHtml(url, grader, name) {
 function offerBlock(c, hidden, m) {
   var o = c.offer || {};
   var pvm = m ? pvOf(m) : c.pv;
-  if (pvm && !hidden) return PreviewOffer.html(pvm, pvm.of || o.of);
+  if (pvm && !hidden) {
+    return PreviewOffer.html(pvm, pvm.of || o.of);
+  }
   if (!c.offer) return '';
   return '<div class="u3-hero" data-u3="offer">' + heroNumber(o.dollars, { cents: o.cents }) +
     (hidden ? '' : '<div class="u3-pctcol">' + (o.pct ? '<div class="u3-pct u3-num" data-u3-pct="1">' + esc(o.pct) + '</div>' : '') + (o.of ? '<div class="u3-of">' + esc(o.of) + '</div>' : '') + '</div>') + '</div>';
@@ -19984,7 +19995,7 @@ function pvOf(m) {
 function destParts(m) {
   var c = m.card, k = c.lock, hidden = !!m.hidden;
   // an owner's card has no lock item: the page hands the portal facts it reads for the Triumph line (full, open at a table rate, unverified) and the row is shown, disabled
-  if (!k && c.ownerRoute) k = { kind: c.ownerRoute.kind, status: c.ownerRoute.status, pct: c.ownerRoute.pct || '', ownerRoute: true, buttons: [] };
+  if (!k && c.ownerRoute) k = { kind: c.ownerRoute.kind, status: c.ownerRoute.status, pct: c.ownerRoute.pct || '', reason: c.ownerRoute.reason || '', ownerRoute: true, buttons: [] };
   var b0 = k && k.buttons && k.buttons[0] ? k.buttons[0] : null;
   var portalOk = !!(b0 && (b0.act === 'lock' || b0.act === 'queue') && !b0.disabled);
   // an owner with no in-app lock still sees what the portal pays (the row is selectable); its button only opens the Open screen, it never locks
@@ -19998,7 +20009,7 @@ function destParts(m) {
   var portalRow = portalOk || !!k; // a route that exists but cannot be used is a disabled row with its status in words
   var both = portalRow && sheetOk;
   var pick = pickFor(c, portalSel, sheetOk);
-  var downWords = !k ? '' : k.kind === 'open' ? 'Open' : k.kind === 'full' || (c.lane && c.lane.status === 'FULL') ? 'Full' : k.kind === 'paused' ? 'Paused' : k.kind === 'error' || (b0 && b0.act === 'recheck') ? 'Unverified' : 'Unavailable';
+  var downWords = !k ? '' : k.kind === 'none' ? 'Not available' : k.kind === 'open' ? 'Open' : k.kind === 'full' || (c.lane && c.lane.status === 'FULL') ? 'Full' : k.kind === 'paused' ? 'Paused' : k.kind === 'error' || (b0 && b0.act === 'recheck') ? 'Unverified' : 'Unavailable';
   var pctP = !hidden && k && k.pct ? ' &middot; ' + esc(k.pct) : '';
   var pctS = !hidden && c.offer && c.offer.pct ? ' &middot; ' + esc(c.offer.pct) : '';
   var lane = c.lane || null;
@@ -20024,10 +20035,10 @@ function destParts(m) {
   }
   if (!portalSel && portalRow) {
     opts = opt('portal', '<span class="t">' + icon('lock', 16) + 'Portal lock' + (!hidden && k.ownerRoute && k.pct ? ' &middot; ' + esc(k.pct) : '') + '</span><span class="st">' + esc(downWords) + rd + '</span>' +
-      '<span class="sub">' + esc(c.lane && c.lane.range ? c.lane.range.replace(' to ', '-') : '') + '</span><span class="sub2">' + (k.ownerRoute ? 'Lock from the portal' : 'Not available right now') + '</span>') + opts;
+      '<span class="sub">' + esc(c.lane && c.lane.range ? c.lane.range.replace(' to ', '-') : '') + '</span><span class="sub2">' + (k.kind === 'none' && k.reason ? esc(k.reason) : k.ownerRoute ? 'Lock from the portal' : 'Not available right now') + '</span>') + opts;
   }
   h += both ? '<div class="u3-opts" role="radiogroup" aria-labelledby="u3-dest-h">' + opts + '</div>' : '<div class="u3-opts">' + opts + '</div>';
-  if (!portalSel && k) h += '<p class="s" data-tone="warn" role="status">Portal: ' + esc(downWords.toLowerCase() === 'full' ? 'full, so this card goes on the weekly sheet' : k.status || 'not available') + '</p>';
+  if (!portalSel && k) h += '<p class="s" data-tone="warn" role="status" data-u3="portalwhy">' + (k.kind === 'none' ? 'Portal lock: not available. ' + esc(k.reason || '') : 'Portal: ' + esc(downWords.toLowerCase() === 'full' ? 'full, so this card goes on the weekly sheet' : k.status || 'not available')) + '</p>';
   if (pick === 'portal') {
     if (k.note) h += '<p>' + esc(k.note) + '</p>';
     if (k.warn && k.warn.text) h += '<p class="u3-lkwarn" data-u3="rangewarn" data-tone="' + esc(k.warn.tone || 'warn') + '" role="status">' + icon('alert', 16) + '<span>' + esc(k.warn.text) + '</span></p>';
@@ -21192,7 +21203,7 @@ RENDER.settings = function (m) {
   if (rawRows) h += setGroup('Raw cards we buy', rawRows + '<p class="u3-note" style="padding:4px 14px 12px">Raw means a card out of a slab. We buy English raw cards. We do not buy Japanese raw cards. Japanese PSA slabs are bought and price as usual.</p>', 'rawscope');
   if (m.ext) h += setGroup('External scanner', extScannerRows(m.ext), 'extscan');
   var pr = srwToggle('eye-off', !!m.hidden, 'hide', 'Hide staff numbers', 'Market value and percent leave the screen');
-  if (m.adjust !== null && m.adjust !== undefined) pr += '<div class="u3-srw u3-adj" data-u3="adjust"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Adjust payouts</b><small>Half a point of market per tap</small></span><span class="u3-step"><button type="button" data-u3-act="adj:-0.5" aria-label="Lower every payout by half a point">' + icon('minus', 18) + '</button><b class="u3-num" data-u3="adjv">' + esc(m.adjustText || 'No change') + '</b><button type="button" data-u3-act="adj:0.5" aria-label="Raise every payout by half a point">' + icon('plus', 18) + '</button></span></div>';
+  if (m.adjust !== null && m.adjust !== undefined && !isNum(m.pvBase)) pr += '<div class="u3-srw u3-adj" data-u3="adjust"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Adjust payouts</b><small>Half a point of market per tap</small></span><span class="u3-step"><button type="button" data-u3-act="adj:-0.5" aria-label="Lower every payout by half a point">' + icon('minus', 18) + '</button><b class="u3-num" data-u3="adjv">' + esc(m.adjustText || 'No change') + '</b><button type="button" data-u3-act="adj:0.5" aria-label="Raise every payout by half a point">' + icon('plus', 18) + '</button></span></div>';
   h += setGroup('Pricing', pr, 'pricing');
   h += setGroup('Screen', srwToggle('sun', !!m.hall, 'hall', 'Bright hall', 'Whiter text, lighter panels, bigger numbers'), 'screen');
   var more = '';
@@ -37517,7 +37528,7 @@ var CompsPane = (function () {
     }
     /** Who the pile was last priced for (repriceAll): another user, role or Adjust % since means every card is priced again. */
     var pricedFor = null;
-    function viewerSig() { var v = viewer(); return (v.id || '') + '|' + (v.owner ? 'owner' : 'sourcer') + '|' + myAdjust(); }
+    function viewerSig() { var v = viewer(); return (v.id || '') + '|' + (v.owner ? 'owner' : 'sourcer'); }
 
     // ── scan feedback: a beep + buzz so Josh knows a cert was read without looking at the screen
     // (ScanFeedback.js owns WHICH tone/pattern per outcome and the persisted sound on/off switch -
@@ -38875,7 +38886,7 @@ var CompsPane = (function () {
       adoptAdjust(); // the token's Adjust %, when it is newer than this phone's saved copy
       checkViewer(); // another login's pile rates and typed figures never price this one's pile
       var ctx = offerCtx();
-      var points = myAdjust();
+      var points = 0; // Adjust payouts no longer prices anything (Josh 12/21): it is the offer gap now (ux3PvBook), so a payout is always the real rate
       pricedFor = viewerSig();
       pile.list().forEach(function (e) {
         var meta = pileMeta[pileMetaKey(e.grader, e.certKey)];
@@ -41787,7 +41798,7 @@ var CompsPane = (function () {
       // Adjust payouts (Josh 12/20: "it does nothing" for sourcers, whose lockable cards show the lock payout): the points move the
       // lock offer too, half a point of Triumph's market per tap, never above the lock payout itself (nobody offers more than we get
       // paid). Display and sheet only: the lock request sends the portal's own figures (item), never this price.
-      var userPts = Number(myAdjust()) || 0;
+      var userPts = 0; // Adjust payouts is the offer gap now: the lock payout is the portal's own figure
       var adjPts = kind === 'locked' ? 0 : userPts; // a card already locked keeps its real payout (money agreed)
       var lockMkt = Math.round(Number(item.marketValue) * 100);
       var lockPctAdj = pct, lockAdj = cents;
@@ -42251,6 +42262,10 @@ var CompsPane = (function () {
         ux3PvRows = Object.create(null);
         ux3PvRawOpen = '';
       }
+      try { // the account's saved Adjust points win when negative (-5 is a gap of 5), so every device of the account offers the same
+        var gapNow = PreviewOffer.gapFor(myAdjust(), ux3PvStore.read().base);
+        if (gapNow !== ux3PvStore.read().base) ux3PvStore.setDefault(gapNow);
+      } catch (eG) { /* the saved gap stands */ }
       return ux3PvStore;
     }
     // Buyer cost per pile (Josh 12/20): local to this phone, per signed-in user, sheet and pile. Never sent anywhere, never part of a payout, lock, export or the seller view.
@@ -42301,6 +42316,12 @@ var CompsPane = (function () {
         ux3.pileEdit = null; ux3Render();
       }
     }
+    /** Setting the default gap also saves it as the account's Adjust points (-gap), so it follows the account to its other devices. */
+    function ux3SetGap(book, gap) {
+      var ok = book.setDefault(gap);
+      try { setAdjust(gap ? -gap : 0); } catch (e) { /* this device keeps it */ }
+      return ok;
+    }
     function ux3PvModel(book, quote, prefKey) {
       if (!book || !quote) return null;
       return ux3PvRows[quote.key] = { quote: quote, prefKey: prefKey || quote.key, pref: book.read(prefKey || quote.key) };
@@ -42333,7 +42354,7 @@ var CompsPane = (function () {
         if (!dbook || sellerMode) return;
         if (ev.type === 'input') { PreviewOffer.paintDefault(el); return; }
         var dfocus = document.activeElement === el;
-        if (!dbook.setDefault(Number(el.value))) ux3Toast('Offer saved for this session only');
+        if (!ux3SetGap(dbook, Number(el.value))) ux3Toast('Offer saved for this session only');
         else ux3Render();
         if (dfocus && ux3.root) { var dnext = ux3.root.querySelector('input[data-pv-defrange]'); if (dnext) dnext.focus({ preventScroll: true }); }
         return;
@@ -42369,7 +42390,7 @@ var CompsPane = (function () {
       if (act === 'pv:less' || act === 'pv:more') {
         var next = book.read().base + (act === 'pv:more' ? 0.5 : -0.5);
         if (!PreviewOffer.points(next)) return;
-        saved = book.setDefault(next);
+        saved = ux3SetGap(book, next);
       } else {
         var model = ux3PvOf(el);
         if (!model) return;
@@ -42395,7 +42416,7 @@ var CompsPane = (function () {
           return;
         }
         if (act === 'pv:reset') saved = book.reset(model.prefKey || key);
-        if (act === 'pv:default') saved = book.setDefault(model.pref.cut, model.prefKey || key);
+        if (act === 'pv:default') { saved = book.setDefault(model.pref.cut, model.prefKey || key); try { setAdjust(model.pref.cut ? -model.pref.cut : 0); } catch (eD) { /* this device keeps it */ } }
         if (act === 'pv:raw') {
           ux3PvRawOpen = ux3PvRawOpen === key ? '' : key;
           if (ux3PvRawOpen && ux3.tab === 'scan') ux3.stop = 'full';
@@ -42479,9 +42500,10 @@ var CompsPane = (function () {
       // or unverified, and the weekly sheet price is what the card is offered at. The portal row is disabled with its state in words; a lock offered through c.lock (above) still wins.
       try {
         var ofx = meta && meta.facts ? meta.facts : null, otp = ofx && typeof ofx.lockRatePct === 'number' && isFinite(ofx.lockRatePct) ? ofx.lockRatePct : null;
-        if (!li && !c.lock && ux3IsOwner() && ofx && otp !== null && c.offer && c.verdict && c.verdict.kind === 'yes') {
-          c.fullOffer = 'sheet';
-          c.ownerRoute = ofx.portalFull ? { kind: 'full', status: 'Portal full' } : ofx.tableOnly ? { kind: 'error', status: 'Availability unverified' } : { kind: 'open', status: 'Open', pct: Ux2.pctText(otp) };
+        if (!c.lock && c.offer && c.verdict && c.verdict.kind === 'yes') {
+          c.fullOffer = 'sheet'; // every priced slab gets the destination block (Josh 12/21, Mewtwo live): the weekly sheet is always a choice
+          if (!li && ux3IsOwner() && ofx && otp !== null) c.ownerRoute = ofx.portalFull ? { kind: 'full', status: 'Portal full' } : ofx.tableOnly ? { kind: 'error', status: 'Availability unverified' } : { kind: 'open', status: 'Open', pct: Ux2.pctText(otp) };
+          else c.ownerRoute = { kind: 'none', status: 'Not available', reason: ux3NoPortalWhy(li, ofx) }; // no portal facts: a disabled Portal row with the plain reason, never a made-up percent
         }
       } catch (eO) { c.ownerRoute = null; }
       c.pvs = null;
@@ -42490,14 +42512,14 @@ var CompsPane = (function () {
         if (pvb && !sellerMode && li && lb0 && (lb0.act === 'lock' || lb0.act === 'queue') && !lb0.disabled && hasNumber(li.youGetPct) && Number(li.marketValue) > 0) {
           var pbasis = Math.round(Number(li.marketValue) * 100), ppaid = hasNumber(li.youGetDollars) ? Math.round(Number(li.youGetDollars) * 100) : null;
           var pmod = ux3PvModel(pvb, PreviewOffer.portal('s:' + currentKey + '~p', pbasis, Number(li.youGetPct), ppaid), 's:' + currentKey);
-          if (pmod) { pmod.of = ux3OfText('market value', pbasis); c.pvs = { portal: pmod, sheet: null }; }
+          if (pmod) { pmod.of = 'of ' + money(pbasis).replace(/\.00$/, '') + ' Triumph market'; pmod.routeWord = 'Portal rate'; c.pvs = { portal: pmod, sheet: null }; }
         }
         // an owner with no lock item: the portal figure is Triumph's lane rate on the card's Triumph market, so he can see what it pays him (selecting it only ever opens the Open screen)
         else if (pvb && !sellerMode && !li && c.ownerRoute && c.ownerRoute.kind === 'open' && ofx && typeof ofx.lockRatePct === 'number' && isFinite(ofx.lockRatePct)) {
           var tv = triumphValue(f);
           if (typeof tv === 'number' && tv > 0) {
             var omod = ux3PvModel(pvb, PreviewOffer.portal('s:' + currentKey + '~p', tv, ofx.lockRatePct, null), 's:' + currentKey);
-            if (omod) { omod.of = ux3OfText('market value', tv); c.pvs = { portal: omod, sheet: null }; }
+            if (omod) { omod.of = 'of ' + money(tv).replace(/\.00$/, '') + ' Triumph market'; omod.routeWord = 'Portal rate'; c.pvs = { portal: omod, sheet: null }; }
           }
         }
       } catch (eV) { c.pvs = null; }
@@ -42514,7 +42536,13 @@ var CompsPane = (function () {
           if (book && !ovr && c.offer && c.verdict && c.verdict.kind === 'yes') {
             var lockBasis = li && Number(li.marketValue) > 0 ? Math.round(Number(li.marketValue) * 100) : cl;
             c.pv = ux3PvModel(book, PreviewOffer.slab(currentKey, pe.price, lockBasis));
-            if (c.pv) { c.offer.of = ux3OfText(avgBasis && !pe.price.lockRate && pe.price.basis !== 'lock' ? 'Avg of 3' : 'CL value', c.pv.quote.basis); c.pv.of = c.offer.of; if (c.pvs) c.pvs.sheet = c.pv; }
+            if (c.pv) {
+              c.offer.of = ux3OfText(avgBasis && !pe.price.lockRate && pe.price.basis !== 'lock' ? 'Avg of 3' : 'CL value', c.pv.quote.basis);
+              // the weekly sheet's own words: which rate, of how much, and whose number it is (Card Ladder, the average of 3 sales or Triumph's market)
+              var bw = pe.price.lockRate || pe.price.basis === 'lock' ? 'Triumph market' : avgBasis ? 'average of 3 sales' : 'market (Card Ladder)';
+              c.pv.of = 'of ' + money(c.pv.quote.basis).replace(/\.00$/, '') + ' ' + bw; c.pv.routeWord = 'Unlimited rate';
+              if (c.pvs) c.pvs.sheet = c.pv;
+            }
           }
         }
       } catch (e) { /* no editor on this card */ }
@@ -43468,6 +43496,24 @@ var CompsPane = (function () {
       while (tr.length && (tr[tr.length - 1] === 'settings' || tr[tr.length - 1] === to)) tr.pop();
       ux3.backing = true;
       try { ux3SetTab(to); } finally { ux3.backing = false; }
+    }
+    /** Why a priced card has no usable portal route, in plain words (the disabled Portal row and the line under the choice say it). Never a number. */
+    function ux3NoPortalWhy(li, facts) {
+      try {
+        if (li) {
+          var ph = LockMode.cardPhase(li, lk.ctx);
+          if (ph.kind === 'full') return 'The portal range is full';
+          if (ph.kind === 'paused') return 'Locking is paused';
+          if (ph.kind === 'error') return "Triumph couldn't check this card";
+          if (ph.kind === 'blocked' && ph.status) return String(ph.status).replace(/\.$/, '');
+          if (li.takeable === false && typeof li.reason === 'string' && li.reason) return String(li.reason).replace(/\.$/, '');
+          return 'Triumph does not take this card right now';
+        }
+        if (!ux3IsOwner() && !lkView()) return 'Locking is not on for this account';
+        if (facts && facts.portalFull) return 'The portal range is full';
+        if (facts) return "Triumph didn't return a rate for this card";
+        return "Triumph didn't return this card";
+      } catch (e) { return "Triumph didn't return this card"; }
     }
     function ux3SetTab(tab) {
       if (!tab) return;
