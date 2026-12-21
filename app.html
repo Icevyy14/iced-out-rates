@@ -7298,6 +7298,11 @@ function isUnofficialPokemon(slab) {
 // Japanese promos that stay buyable: a modern promo code (SV-P, SM-P, S-P, XY-P, M-P, BW-P, "S Promo"...) and the named classics Josh already buys (Game Boy, Southern Islands, Neo promos, 25th Anniversary, Premium File, Pokemon Center, Trainers Vol).
 const ODD_PROMO_CODES = [' sv p ', ' sm p ', ' s p ', ' xy p ', ' m p ', ' bw p ', ' black star promo', ' sv promo', ' sm promo', ' s promo ', ' xy promo', ' bw promo', ' m promo ',
   ' game boy ', ' southern island', ' neo promo', ' 25th anniversary', ' premium file', ' pokemon center', ' trainers vol'];
+// Josh, 2026-12-21: the McDonald's Pokemon promo SETS are official and bought on the normal bands ("McDonald's Collection", "McDonald's Promos", the 25th Anniversary
+// McDonald's Collection). Any other McDonald's title (no set name: a toy, a Happy Meal item, an unnamed Japanese issue) stays rejected.
+function isOfficialMcDonaldsSet(w) {
+  return /\bmc ?donalds?(?: s)?(?: \w+){0,3}? (?:collection|promos?)\b/.test(w) || /\b(?:collection|promos?) mc ?donalds?\b/.test(w);
+}
 function oddPokemonFamily(slab) {
   if (!slab) return null;
   const names = [slab.title].concat(Array.isArray(slab.titles) ? slab.titles : []);
@@ -7308,7 +7313,7 @@ function oddPokemonFamily(slab) {
     if (!(w.includes(' pokemon ') || slab.sport === 'pokemon')) continue;
     if (w.includes(' topps ')) return 'topps';
     if (w.includes(' meiji ')) return 'meiji';
-    if (w.includes(' mcdonald') || w.includes(' mc donald')) return 'mcdonalds';
+    if ((w.includes(' mcdonald') || w.includes(' mc donald')) && !isOfficialMcDonaldsSet(w)) return 'mcdonalds';
     if (w.includes(' vending ') || w.includes(' glossy ')) return 'vending or glossy';
     if (w.includes(' constructed standard deck ') || w.includes(' standard deck ') || w.includes(' constructed deck ')) return 'constructed or standard deck';
     const japanese = w.includes(' japanese ') || w.includes(' jp ') || /^japan/i.test(String(slab.language || ''));
@@ -7405,24 +7410,7 @@ function resolveBasisCents(basis, slab) {
   }
 }
 
-/**
- * A One Piece DON!! card ("DON!!", "DON!", "DON CARD", "DON-card" in any of the slab's name strings).
- * Ordinarily excluded across all One Piece slab rows, with a temporary exception for the Dec 18 weekend band.
- */
-const DON_RE = /\bDON\s*!{1,2}(?![a-z])|\bDON[\s\-_]*CARDS?\b/i;
-function isDonCard(slab) {
-  if (!slab || slab.sport !== 'one_piece') return false;
-  const names = [slab.title, ...(Array.isArray(slab.titles) ? slab.titles : [])];
-  return names.some(n => DON_RE.test(String(n ?? '')));
-}
-
-const DON_WEEKEND_START = Date.parse('2026-12-18T00:00:00-05:00');
-const DON_WEEKEND_END = Date.parse('2026-12-21T00:00:00-05:00');
-function takesWeekendDon(row, now) {
-  return now >= DON_WEEKEND_START && now < DON_WEEKEND_END &&
-    row.sport === 'one_piece' && row.grader === 'PSA' && row.basis === 'clv' && row.pct === 86 &&
-    row.from === 0.99 && row.to === 49.99 && row.gradeMin === 7 && row.minConfidence === 4 && row.certRule === 'new';
-}
+// DON!! cards (One Piece) are BOUGHT since 2026-12-21 (Josh): no special case, they price on the card's own bands like any One Piece card.
 
 // Men-only sports bands. The data feeds can omit the league, even on a named player card.
 // Match whole, normalized names within the appropriate sport. No surname, first name,
@@ -7463,7 +7451,6 @@ function isWomensCard(slab) {
 }
 
 function rowMatches(row, slab, basisCents, settings, now = Date.now()) {
-  if (isDonCard(slab) && !takesWeekendDon(row, now)) return false;
   if (isWomensCard(slab)) return false;
   const fromCents = money.toCents(row.from) ?? 0;
   const toCents = row.to == null ? null : money.toCents(row.to);
