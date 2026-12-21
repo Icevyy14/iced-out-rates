@@ -5620,6 +5620,13 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   var SRC_UID = 'de50c0de-5000-4000-8000-000000000001';
   var SRC_NAME = 'Demo Sourcer';
   var SHEETS_KEY = 'iopSheets';
+  // ?test=1: TEST MODE, a practice world the owner can lock in with nothing real behind it. A fake sourcer login, its own storage namespace (every key the page reads or writes is
+  // prefixed, so the real login, sheets and settings are never read or changed) and the same canned answers, with locks that really record (in that namespace) instead of refusing.
+  var TEST_EMAIL = 'test-sourcer@example.test';
+  var TEST_UID = '7e570000-0000-4000-8000-000000000001';
+  var TEST_NAME = 'Test Sourcer';
+  var TEST_NS = 'iopTest:';
+  var WORLD_KEY = 'iopTestWorld';
   var DAY = 86400000;
 
   // ── fictional slabs: round numbers, made-up certs, never a real payout ──
@@ -5653,7 +5660,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     '99000003': { grade: '6', conf: 4, ok: false, code: 'grade' },
     '99000004': { grade: '9', conf: 4, ok: true, pct: 75 }
   };
-  var REASONS = { confidence: 'Not enough recent sales to value it.', grade: 'The grade is too low.', already_locked: 'Already locked.', other: 'Not accepted right now.' };
+  var REASONS = { confidence: 'Not enough recent sales to value it.', grade: 'The grade is too low.', already_locked: 'Already locked.', range_full: 'This price range is full.', other: 'Not accepted right now.' };
 
   function bySlab(cert) { for (var i = 0; i < SLABS.length; i++) if (SLABS[i].cert === cert) return SLABS[i]; return null; }
   function certList() { var o = []; for (var i = 0; i < SLABS.length; i++) o.push(SLABS[i].cert); return o; }
@@ -5683,27 +5690,28 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     return out;
   }
   function makeJwt(nowMs, kind) {
-    var sr = kind === 'sourcer';
-    var claims = { sub: sr ? SRC_UID : UID, exp: Math.floor((nowMs || Date.now()) / 1000) + 30 * 86400, role: 'authenticated', email: sr ? SRC_EMAIL : DEMO_EMAIL };
+    var sr = kind === 'sourcer', ts = kind === 'test';
+    var claims = { sub: ts ? TEST_UID : sr ? SRC_UID : UID, exp: Math.floor((nowMs || Date.now()) / 1000) + 30 * 86400, role: 'authenticated', email: ts ? TEST_EMAIL : sr ? SRC_EMAIL : DEMO_EMAIL };
     return 'h.' + b64url(JSON.stringify(claims)) + '.s';
   }
-  /** 'owner' (?demo=1), 'sourcer' (?demo=sourcer) or null. */
+  /** 'owner' (?demo=1), 'sourcer' (?demo=sourcer), 'test' (?test=1) or null. */
   function kindOf(search) {
     var m = /(^|[?&])demo=(1|sourcer)(&|$)/.exec(String(search || ''));
-    return m ? (m[2] === 'sourcer' ? 'sourcer' : 'owner') : null;
+    if (m) return m[2] === 'sourcer' ? 'sourcer' : 'owner';
+    return /(^|[?&])test=1(&|$)/.test(String(search || '')) ? 'test' : null;
   }
   function isDemo(search) { return kindOf(search) !== null; }
 
   /** Writes the fake session, unless a real one is there. Returns 'written' | 'kept' (already the demo session) | 'real' (a real login: nothing stored). */
   function ensureSession(storage, nowMs, kind) {
-    var email = kind === 'sourcer' ? SRC_EMAIL : DEMO_EMAIL;
+    var email = kind === 'test' ? TEST_EMAIL : kind === 'sourcer' ? SRC_EMAIL : DEMO_EMAIL;
     var cur = null, same = false;
     try { cur = storage.getItem(AUTH_KEY); } catch (e) { return 'real'; }
     if (cur) {
       var p = null;
       try { p = JSON.parse(cur); } catch (e) { p = null; }
       // anything that is not one of the two demo sessions is treated as real and left alone; the OTHER demo kind's session is only a demo, so it is swapped
-      if (!p || (p.email !== DEMO_EMAIL && p.email !== SRC_EMAIL)) return 'real';
+      if (!p || (p.email !== DEMO_EMAIL && p.email !== SRC_EMAIL && p.email !== TEST_EMAIL)) return 'real';
       same = p.email === email;
     }
     if (same) return 'kept';
@@ -5818,9 +5826,11 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   }
 
   // ── the canned world ──
-  function createWorld(nowMs, kind) {
+  function createWorld(nowMs, kind, opts) {
     var t0 = nowMs || Date.now();
-    var sourcer = kind === 'sourcer';
+    var testMode = kind === 'test';
+    var sourcer = kind === 'sourcer' || testMode;
+    var tstate = testMode && opts && opts.state ? opts.state : { open: true, locks: [], queued: [] };
     var iso = function (ms) { return new Date(ms).toISOString(); };
     var locks = [];
     var win = { opensAt: iso(t0 - 3600000), endsAt: iso(t0 + 6 * 3600000), published: true, open: true };
@@ -5828,7 +5838,9 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     var opens = nextSat3(t0);
     var srcWin = { opensAt: iso(opens), endsAt: iso(opens + 2 * DAY), published: true, open: false };
     if (sourcer) win = srcWin;
+    if (testMode) { var topen = tstate.open !== false; srcWin = { opensAt: iso(topen ? t0 - 3600000 : opens), endsAt: iso(topen ? t0 + 6 * 3600000 : opens + 2 * DAY), published: true, open: topen }; win = srcWin; } // test mode: locking can be open
     var alloc = sourcer ? allocationData() : null;
+    if (testMode) testShapeAlloc(alloc);
     var queued = []; // the sourcer demo's queue, in memory only
     var all = SLABS.slice();
     if (sourcer) {
@@ -5855,6 +5867,13 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
         var ls = find(LOCKED_CERTS[li]);
         locks.push({ cert: ls.cert, card: ls.card, grade: ls.grade, grader: 'PSA', marketValue: ls.marketC / 100, yourPct: 80, yourDollars: round2(ls.marketC * 80 / 10000), lockedAt: iso(t0 - ago[li]), source: 'app' });
       }
+    }
+    if (testMode) {
+      var tx = { cert: '99000108', card: '2023 Panini Prizm Victor Wembanyama #136 Silver', short: 'Wembanyama', grade: '10', year: 2023, marketC: 120000, avg3C: 118000, clC: 120000, color: '#1F3A6E', category: 'basketball', conf: 5, ok: false, code: 'range_full', pct: 75 };
+      all.push(tx); // a card in the FULL Basketball lane
+      all.push({ cert: '99000109', card: '2022 Pokemon Sword & Shield Eevee #167 Alternate Art', short: 'Eevee', grade: '10', year: 2022, marketC: 4000, avg3C: 3900, clC: 4000, color: '#B9895B', category: 'pokemon', conf: 5, ok: true, code: null, pct: 80 }); // a cheap card the sheet prices, to add
+      for (var tl = 0; tl < tstate.locks.length; tl++) locks.push(tstate.locks[tl]);
+      for (var tq = 0; tq < tstate.queued.length; tq++) queued.push(tstate.queued[tq]);
     }
     function view(s) {
       if (sourcer) return srcView(s);
@@ -5888,8 +5907,81 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     function avgRow(s) {
       return { cert_key: s.cert, grader: 'psa', cert: s.cert, status: 'done', avg3_cents: s.avg3C, avg5_cents: null, cl_value_cents: s.clC, card_name: null, grade: s.grade, error: null, filled_at: iso(t0), recent_sales: sales(s) };
     }
+    /** TEST MODE's answers: the sourcer demo's, but the window can be open and a lock really records (in memory and in the test namespace), never anywhere real. */
+    function persist() {
+      if (opts && typeof opts.save === 'function') { try { opts.save({ open: srcWin.open === true, locks: locks.filter(function (r) { return r.source === 'test'; }), queued: queued.slice() }); } catch (e) { /* kept in memory */ } }
+    }
+    function runQueue() { // the 3 AM run, simulated: every queued card locks, in the order it was queued
+      var n = 0;
+      while (queued.length) {
+        var qr = queued.shift();
+        if (lockedHas(qr.cert)) continue;
+        qr.lockedAt = iso(Date.now()); qr.source = 'test'; delete qr.queuedAt;
+        locks.push(qr); n++;
+      }
+      persist();
+      return n;
+    }
+    function testTriumph(body, certs) {
+      var act = body && body.action, i, s, out, isOpen = srcWin.open === true;
+      var capNow = function () { return { limit: 20, outstanding: locks.length + queued.length }; };
+      if (act === 'status') return { ok: true, role: 'sourcer', paused: false, window: srcWin };
+      if (act === 'lookup') {
+        out = [];
+        for (i = 0; i < certs.length; i++) { s = find(certs[i]); out.push(s ? view(s) : miss(certs[i])); }
+        return { ok: true, results: out, lock: { open: isOpen, opensAt: srcWin.opensAt, paused: false } };
+      }
+      if (act === 'allocation') {
+        return { ok: true, window: srcWin, locksPaused: false, bands: alloc.bands, allocationKnown: true, ratesKnown: true, ownLookupsCounted: false, asOf: iso(t0), ageSeconds: 12,
+          categories: alloc.categories, specialty: [], note: 'Test data. Nothing here is real.' };
+      }
+      if (act === 'locks') {
+        var byNew = locks.slice().sort(function (a, b) { return String(b.lockedAt) < String(a.lockedAt) ? -1 : 1; });
+        return { ok: true, cap: capNow(), locks: byNew, queued: queued.slice(), pending: [], notLocked: [] };
+      }
+      if (act === 'lock') {
+        var done = [], no = [], would = [];
+        for (i = 0; i < certs.length; i++) {
+          s = find(certs[i]);
+          if (!s) { no.push({ cert: certs[i], card: null, reason: NOT_FOUND, reasonCode: 'other' }); continue; }
+          if (lockedHas(s.cert)) { no.push({ cert: s.cert, card: s.card, reason: REASONS.already_locked, reasonCode: 'already_locked' }); continue; }
+          if (!s.ok) { no.push({ cert: s.cert, card: s.card, reason: REASONS[s.code] || REASONS.other, reasonCode: s.code || 'other' }); continue; }
+          if (!isOpen) { no.push({ cert: s.cert, card: s.card, reason: 'Locking is closed. Queue it for 3 AM.', reasonCode: 'window_closed' }); continue; }
+          if (locks.length >= 20) { no.push({ cert: s.cert, card: s.card, reason: 'All 20 locks are used this week.', reasonCode: 'cap' }); continue; }
+          var lrow = rowOf(s, { lockedAt: iso(Date.now()), source: 'test' });
+          if (body.dryRun) { would.push(lrow); continue; }
+          locks.push(lrow); done.push(lrow);
+          for (var qj = queued.length - 1; qj >= 0; qj--) if (queued[qj].cert === s.cert) queued.splice(qj, 1);
+        }
+        persist();
+        return body.dryRun ? { ok: true, locked: [], wouldLock: would, notLocked: no, dryRun: true } : { ok: true, locked: done, notLocked: no };
+      }
+      if (act === 'queue') {
+        if (isOpen) return { ok: false, windowOpen: true, error: 'Locking is open now. Lock it directly.', queued: [], notQueued: [] };
+        var added = [], notQ = [], already = [];
+        for (i = 0; i < certs.length; i++) {
+          s = find(certs[i]);
+          if (!s) { notQ.push({ cert: certs[i], card: null, reason: NOT_FOUND, reasonCode: 'not_found' }); continue; }
+          if (lockedHas(s.cert)) { notQ.push({ cert: s.cert, card: s.card, reason: REASONS.already_locked, reasonCode: 'already_locked' }); continue; }
+          if (queuedHas(s.cert)) { already.push(s.cert); continue; }
+          if (!s.ok) { notQ.push({ cert: s.cert, card: s.card, reason: REASONS[s.code] || REASONS.other, reasonCode: s.code || 'other' }); continue; }
+          var qrow = rowOf(s, { queuedAt: iso(Date.now()) });
+          queued.push(qrow); added.push(qrow);
+        }
+        persist();
+        return { ok: true, queued: added, notQueued: notQ, alreadyQueued: already, opensAt: srcWin.opensAt, cap: capNow() };
+      }
+      if (act === 'unqueue') {
+        for (i = 0; i < certs.length; i++) for (var uj = queued.length - 1; uj >= 0; uj--) if (queued[uj].cert === certs[i]) queued.splice(uj, 1);
+        persist();
+        return { ok: true, removed: certs };
+      }
+      if (act === 'cleanupDrafts') return { ok: true };
+      return { ok: false, error: 'Unknown action.' };
+    }
     function sourcerTriumph(body, certs) {
       var i, s, out, lockInfo = { open: false, opensAt: srcWin.opensAt, paused: false };
+      if (testMode) return testTriumph(body, certs);
       switch (body && body.action) {
         case 'status': return { ok: true, role: 'sourcer', paused: false, window: srcWin };
         case 'lookup':
@@ -5975,7 +6067,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
       rates: [{ sort: 0, label: 'Pokemon singles, NM English, 85% of TCG Market', pct: PCT, basis: 'market', from: 0, to: 100, kinds: ['pokemon'], language: 'english', sets: null, eras: null, rarities: null, printings: null, excludes: null, yearMin: null, yearMax: null }] };
     // what a real sourcer's GET /scanner answer carries about the login (slab-rates viewer): price + lock, with averages, Singles and Sheet on
     var SRC_VIEWER = { role: 'sourcer', mode: 'price_lock', avg: true, singles: true, sheet: true };
-    var who = sourcer ? { id: SRC_UID, email: SRC_EMAIL } : { id: UID, email: DEMO_EMAIL };
+    var who = testMode ? { id: TEST_UID, email: TEST_EMAIL } : sourcer ? { id: SRC_UID, email: SRC_EMAIL } : { id: UID, email: DEMO_EMAIL };
 
     /** Answers one outside call: { status, body, type } with body already a string. */
     function answer(url, method, rawBody) {
@@ -6004,7 +6096,8 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
       if (/rest\/v1\//.test(u)) return json(200, []);
       return json(404, {});
     }
-    return { answer: answer, triumph: triumph, locks: locks, queued: queued, kind: sourcer ? 'sourcer' : 'owner' };
+    return { answer: answer, triumph: triumph, locks: locks, queued: queued, kind: testMode ? 'test' : sourcer ? 'sourcer' : 'owner',
+      runQueue: testMode ? runQueue : null, isOpen: function () { return srcWin.open === true; }, setOpen: function (on) { tstate.open = !!on; srcWin.open = !!on; if (testMode) persist(); } };
   }
 
   // ── fetch wrapper ──
@@ -6033,12 +6126,113 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
     return orig;
   }
 
+  // ── TEST MODE (?test=1) ──
+  // The test alloc: Basketball $500 and up is FULL (so a full lane can be tried), everything else as the sourcer demo has it.
+  function fullRange(r) { r.used = r.cap; r.left = 0; r.usedPct = 100; r.full = true; r.fill = 'full'; r.youGetPct = r.overflowPct; r.youGetPctHigh = null; r.open = false; r.pctNote = 'Full: pays the overstock rate, ' + r.overflowPct + '%'; }
+  function testShapeAlloc(a) {
+    for (var i = 0; i < a.categories.length; i++) {
+      var c = a.categories[i];
+      if (c.category !== 'basketball') continue;
+      var g = c.groups[c.groups.length - 1];
+      for (var j = 0; j < g.ranges.length; j++) fullRange(g.ranges[j]);
+      fullRange(g);
+      var used = 0, cap = 0;
+      for (j = 0; j < c.groups.length; j++) { used += c.groups[j].used; cap += c.groups[j].cap; }
+      c.used = round2(used); c.left = round2(cap - used); c.usedPct = cap > 0 ? Math.round(used / cap * 100) : 0;
+    }
+  }
+  /** The page's localStorage, walled off: every key lives under a prefix of its own, so the real login, sheets and settings are never read, written or cleared. */
+  function makeNsStorage(real, prefix) {
+    function names() { var out = [], i, k; for (i = 0; i < real.length; i++) { k = real.key(i); if (k && k.indexOf(prefix) === 0) out.push(k.slice(prefix.length)); } return out; }
+    var s = {
+      getItem: function (k) { return real.getItem(prefix + String(k)); },
+      setItem: function (k, v) { real.setItem(prefix + String(k), String(v)); },
+      removeItem: function (k) { real.removeItem(prefix + String(k)); },
+      clear: function () { names().forEach(function (k) { real.removeItem(prefix + k); }); },
+      key: function (i) { var n = names(); return i >= 0 && i < n.length ? n[i] : null; }
+    };
+    Object.defineProperty(s, 'length', { get: function () { return names().length; } });
+    return s;
+  }
+  /** The address without test=1 (and the other params kept). */
+  function withoutTest(loc) {
+    var q = String(loc.search || '').replace(/^\?/, '').split('&').filter(function (p) { return p && !/^test=/.test(p); });
+    return String(loc.pathname || '/') + (q.length ? '?' + q.join('&') : '') + String(loc.hash || '');
+  }
+  function withTest(loc) {
+    var q = String(loc.search || '').replace(/^\?/, '').split('&').filter(function (p) { return p && !/^(test|demo)=/.test(p); });
+    q.push('test=1');
+    return String(loc.pathname || '/') + '?' + q.join('&') + String(loc.hash || '');
+  }
+  function enterTest(win) { try { win.location.href = withTest(win.location); return true; } catch (e) { return false; } }
+  function exitTest(win) { try { win.location.href = withoutTest(win.location); return true; } catch (e) { return false; } }
+  /** The big red bar: always on top, says nothing is real, and has the controls (open or closed locking, the 3 AM run, a fresh start, Exit). */
+  function addTestBanner(win, world, ns) {
+    try {
+      var doc = win && win.document;
+      if (!doc || !doc.createElement) return null;
+      var H = 64;
+      var st = doc.createElement('style');
+      st.setAttribute('data-iop-test-style', '1');
+      st.textContent = ':root{--iop-test-h:' + H + 'px}.u3-root{top:calc(var(--u3-vtop,0px) + ' + H + 'px)!important;height:calc(var(--u3-vh,100%) - ' + H + 'px)!important}[data-iop-test-banner] button{font:700 12px/1 Arial,sans-serif;min-height:30px;padding:0 10px;border-radius:15px;border:1px solid #fff;background:rgba(255,255,255,.18);color:#fff;cursor:pointer}[data-iop-test-banner] button[data-test-act=exit]{background:#fff;color:#8E1B10}';
+      var el = doc.createElement('div');
+      el.setAttribute('data-iop-test-banner', '1');
+      el.setAttribute('role', 'region');
+      el.setAttribute('aria-label', 'Test mode');
+      el.style.cssText = 'position:fixed;top:0;left:0;right:0;height:' + H + 'px;box-sizing:border-box;z-index:2147483000;background:#C0392B;color:#fff;font-family:Arial,sans-serif;padding:5px 10px;display:flex;flex-direction:column;gap:5px;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.4)';
+      var row1 = doc.createElement('div'), row2 = doc.createElement('div');
+      row1.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
+      row2.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow:hidden';
+      var title = doc.createElement('b');
+      title.setAttribute('data-test', 'title');
+      title.textContent = 'TEST MODE: nothing is real';
+      title.style.cssText = 'font:800 15px/1.1 Arial,sans-serif;letter-spacing:.3px';
+      var mk = function (act, label) { var b = doc.createElement('button'); b.type = 'button'; b.setAttribute('data-test-act', act); b.textContent = label; return b; };
+      var isOpen = world.isOpen ? world.isOpen() : true;
+      var bExit = mk('exit', 'Exit test mode');
+      var bWin = mk('window', isOpen ? 'Locking: open' : 'Locking: closed');
+      var bRun = mk('run', 'Run 3 AM queue');
+      var bReset = mk('reset', 'Reset');
+      row1.appendChild(title); row1.appendChild(bExit);
+      row2.appendChild(bWin); row2.appendChild(bRun); row2.appendChild(bReset);
+      el.appendChild(row1); el.appendChild(row2);
+      var reload = function () { try { win.location.reload(); } catch (e) { /* nothing */ } };
+      bExit.onclick = function () { exitTest(win); };
+      bWin.onclick = function () { world.setOpen(!world.isOpen()); reload(); };
+      bRun.onclick = function () { world.runQueue(); reload(); };
+      bReset.onclick = function () { try { ns.clear(); } catch (e) { /* nothing */ } reload(); };
+      var put = function () { if (doc.body && !doc.querySelector('[data-iop-test-banner]')) { (doc.head || doc.body).appendChild(st); doc.body.appendChild(el); } };
+      if (doc.body) put(); else if (doc.addEventListener) doc.addEventListener('DOMContentLoaded', put);
+      return el;
+    } catch (e) { return null; }
+  }
+  function installTest(win, out) {
+    out.kind = 'test'; out.test = true; out.name = TEST_NAME;
+    if (win.fetch && win.fetch.__iopDemo) { out.active = true; out.session = 'kept'; return out; }
+    var real = win.localStorage;
+    if (!real) return out;
+    var ns = makeNsStorage(real, TEST_NS);
+    try { Object.defineProperty(win, 'localStorage', { configurable: true, get: function () { return ns; } }); } catch (e) { return out; }
+    if (win.localStorage !== ns) return out; // the real storage could not be walled off: nothing real may be touched, so test mode stays off
+    var saved = null;
+    try { saved = JSON.parse(ns.getItem(WORLD_KEY) || 'null'); } catch (e) { saved = null; }
+    var state = { open: !saved || saved.open !== false, locks: saved && Array.isArray(saved.locks) ? saved.locks : [], queued: saved && Array.isArray(saved.queued) ? saved.queued : [] };
+    out.session = ensureSession(ns, Date.now(), 'test');
+    var world = createWorld(Date.now(), 'test', { state: state, save: function (s) { try { ns.setItem(WORLD_KEY, JSON.stringify(s)); } catch (e) { /* kept in memory */ } } });
+    wrapFetch(win, world);
+    seedSheet(ns, Date.now());
+    out.active = true;
+    addTestBanner(win, world, ns);
+    return out;
+  }
+
   /** Installs demo mode on a window when ?demo=1 or ?demo=sourcer and no real login. Returns { active, session, kind, name } (active false = nothing was changed). */
   function install(win) {
     var out = { active: false, session: 'none', kind: null, name: null };
     try {
       var kind = win ? kindOf(win.location && win.location.search) : null;
       if (!kind) return out;
+      if (kind === 'test') return installTest(win, out);
       if (win.fetch && win.fetch.__iopDemo) { out.active = true; out.session = 'kept'; out.kind = kind; out.name = kind === 'sourcer' ? SRC_NAME : null; return out; }
       var ses = ensureSession(win.localStorage, Date.now(), kind);
       out.session = ses;
@@ -6052,7 +6246,7 @@ html:not([data-iop-theme]) #tab-consignors .stat-math{font-family:var(--font-ui)
   }
 
   var api = { AUTH_KEY: AUTH_KEY, DEMO_EMAIL: DEMO_EMAIL, UID: UID, SRC_EMAIL: SRC_EMAIL, SRC_UID: SRC_UID, SRC_NAME: SRC_NAME, SLABS: SLABS, EXTRAS: EXTRAS, CERTS: certList(), isDemo: isDemo, kindOf: kindOf, makeJwt: makeJwt, ensureSession: ensureSession,
-    seedSheet: seedSheet, addRibbon: addRibbon, nextSat3: nextSat3, cardSvg: cardSvg, createWorld: createWorld, isOutside: isOutside, wrapFetch: wrapFetch, install: install };
+    seedSheet: seedSheet, addRibbon: addRibbon, TEST_EMAIL: TEST_EMAIL, TEST_UID: TEST_UID, TEST_NAME: TEST_NAME, TEST_NS: TEST_NS, WORLD_KEY: WORLD_KEY, makeNsStorage: makeNsStorage, withTest: withTest, withoutTest: withoutTest, enterTest: enterTest, exitTest: exitTest, addTestBanner: addTestBanner, installTest: installTest, nextSat3: nextSat3, cardSvg: cardSvg, createWorld: createWorld, isOutside: isOutside, wrapFetch: wrapFetch, install: install };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root && typeof module === 'undefined') {
     root.IOPDemo = api;
@@ -10345,6 +10539,9 @@ var KIND_KEY = 'iopScanKind';
 /** The switch's segments, left to right. Auto is first and the default. */
 var KINDS = ['auto', 'slab', 'raw'];
 var DEFAULT_KIND = 'auto';
+/** The switch has two segments now (Josh, 12/21: the Auto tab is gone). 'auto' stays a value the decisions below understand, but nothing saves it, shows it or lands on it any more. */
+var UI_KINDS = ['slab', 'raw'];
+var UI_DEFAULT_KIND = 'slab';
 /** The words on the switch. */
 var KIND_LABEL = { auto: 'Auto', slab: 'Slab', raw: 'Raw' };
 /** The hint on the card frame while the camera is on, per mode (the frame itself is the same in every mode). */
@@ -10364,10 +10561,15 @@ function normalizeKind(value) {
   return KINDS.indexOf(v) >= 0 ? v : DEFAULT_KIND;
 }
 
-/** The kind kept for this app session. `storage` is { getItem } or null; a throwing read is Auto. */
+/** A kind for the two-segment switch: Raw stays Raw, everything else (nothing saved, an old saved Auto, anything unknown) is Slab. */
+function uiKind(value) {
+  return normalizeKind(value) === 'raw' ? 'raw' : UI_DEFAULT_KIND;
+}
+
+/** The kind kept for this app session. `storage` is { getItem } or null; a throwing read, nothing saved or an old saved Auto is Slab. */
 function loadKind(storage) {
-  if (!storage || typeof storage.getItem !== 'function') return DEFAULT_KIND;
-  try { return normalizeKind(storage.getItem(KIND_KEY)); } catch (e) { return DEFAULT_KIND; }
+  if (!storage || typeof storage.getItem !== 'function') return UI_DEFAULT_KIND;
+  try { return uiKind(storage.getItem(KIND_KEY)); } catch (e) { return UI_DEFAULT_KIND; }
 }
 
 /** Keeps the kind for the app session. True once written; false when storage refused (the page keeps its own copy then). */
@@ -10383,7 +10585,7 @@ function effectiveKind(kind, rawAllowed) {
 
 /** The segments the switch shows: all three when raw cards may be scanned, else none (the screen is fixed to Slab, no switch). */
 function kindsFor(rawAllowed) {
-  return rawAllowed ? KINDS.slice() : [];
+  return rawAllowed ? UI_KINDS.slice() : [];
 }
 
 /** Whether the barcode reader takes slabs by itself in this mode: Slab and Auto do, Raw never does. */
@@ -10501,6 +10703,9 @@ function camChoiceOf(rec) {
 window.OneScan = {
   KIND_KEY: KIND_KEY,
   KINDS: KINDS,
+  UI_KINDS: UI_KINDS,
+  UI_DEFAULT_KIND: UI_DEFAULT_KIND,
+  uiKind: uiKind,
   DEFAULT_KIND: DEFAULT_KIND,
   KIND_LABEL: KIND_LABEL,
   HINT: HINT,
@@ -13276,6 +13481,54 @@ function ruleMath(price) {
   return BASIS_WORDS[price.basis] + ' × ' + price.pct + '%';
 }
 
+/**
+ * "How it was priced" in plain words (Josh, 12/21): which number the price came from and why, then the sum, from what the engine REALLY used:
+ * price.basis / basisCents / pct / payoutCents and the notes the price carries (clvCap, thinSales, avgStandIn), never a guess.
+ *   card = { clvCents, avg3Cents } (the two numbers the card is known by), price = offerFor's answer, fmt = the money formatter,
+ *   o = { payEdited, payFromMarket } (a pay or market typed by hand).
+ * -> an array of short sentences ([] when nothing is priced). No dashes, no jargon.
+ */
+function pricedWords(card, price, fmt, o) {
+  if (!price || typeof price.payoutCents !== 'number' || typeof price.basisCents !== 'number') return [];
+  o = o || {};
+  var f = typeof fmt === 'function' ? fmt : function (c) { return '$' + (c / 100).toFixed(2); };
+  var pctText = typeof price.pct === 'number' ? String(price.pct) : '';
+  if (o.payEdited) return ['The pay was typed by hand, so it does not come from the rate card. We pay ' + f(price.payoutCents) + '.'];
+  var cents = price.basisCents, kind = price.basis;
+  var clv = card && typeof card.clvCents === 'number' ? card.clvCents : null;
+  var avg = card && typeof card.avg3Cents === 'number' && card.avg3Cents > 0 ? card.avg3Cents : null;
+  var out = [];
+  if (o.payFromMarket) {
+    out.push('The market value was typed by hand: ' + f(cents) + '.');
+  } else if (price.clvCap) {
+    var kw = kind === 'avg3' ? 'the 3-sale average' : kind === 'lowest' ? 'the lowest known sale' : 'the last sale';
+    out.push('The rate card pays this band on the Card Ladder value, but the Card Ladder value ' + f(price.clvCap.clvCents) + ' is far above the recent sales. So we used ' + kw + ', ' + f(cents) + ', instead.');
+  } else if (price.thinSales) {
+    out.push('The 3-sale average ' + f(price.thinSales.avgCents) + ' rests on fewer than 3 sales. So we used the lowest known sale, ' + f(price.thinSales.lowestCents) + ', instead.');
+  } else if (price.avgStandIn) {
+    out.push('Card Ladder has no 3-sale average for this card. So we used the lowest known sale, ' + f(price.avgStandIn.lowestCents) + '.');
+  } else if (kind === 'clv') {
+    out.push('We used the Card Ladder value, ' + f(cents) + ', because the rate card pays this band on the Card Ladder value.');
+  } else if (kind === 'avg3') {
+    out.push('We used the 3-sale average, ' + f(cents) + ' (the last three sales), because the rate card pays this band on the 3-sale average.');
+  } else if (kind === 'last') {
+    out.push('We used the last sale, ' + f(cents) + '.');
+  } else if (kind === 'lowest') {
+    if (clv !== null && avg !== null && cents === clv && clv <= avg) out.push('We used the Card Ladder value, ' + f(clv) + '. It is the lower of the Card Ladder value and the 3-sale average (' + f(avg) + '), as the rate card says for this band.');
+    else if (clv !== null && avg !== null && cents === avg && avg <= clv) out.push('We used the 3-sale average, ' + f(avg) + '. It is the lower of the 3-sale average and the Card Ladder value (' + f(clv) + '), as the rate card says for this band.');
+    else out.push('We used ' + f(cents) + ', the lowest of the numbers we know for this card, as the rate card says for this band.');
+  } else {
+    return [];
+  }
+  if (pctText) {
+    var ph = Math.round(price.pct * 100);
+    var sum = Math.floor((cents * ph + 5000) / 10000);
+    if (sum === price.payoutCents) out.push(f(cents) + ' x ' + pctText + '% = ' + f(price.payoutCents) + '.');
+    else out.push('The rate for this band is ' + pctText + '%. After the other rules we pay ' + f(price.payoutCents) + '.');
+  }
+  return out;
+}
+
 /** True when one of the card's newest five sales carries the outlier flag (`out`): a price far above the rest, left
  *  out of the Avg of 3 (the same five the card's sales chips read, scanner/cardView.js cleanSales). */
 function highSaleLeftOut(sales) {
@@ -13332,6 +13585,7 @@ function marketLook(market) {
 }
 
 window.OfferRules = {
+  pricedWords: pricedWords,
   NEEDS_AVG_OFF: NEEDS_AVG_OFF,
   trendingDownOf: trendingDownOf,
   scannerSheetOf: scannerSheetOf,
@@ -16936,6 +17190,23 @@ function triumphRateNow(item, alloc) {
   return { pct: pct, full: false };
 }
 
+/**
+ * What only the owner may see: Triumph's (or Trader's) own percent, the owner's read-only lane view and the cut we keep. A sourcer's answer is their payout (youGetPct, Triumph
+ * minus their cut) and nothing else, so for any login that is not the owner every one of these keys is dropped from an answer the moment it arrives, before any screen can read it
+ * (a test login that the function still sends lockRatePct to included). Returns a copy; the owner's answer is returned as it is.
+ */
+var OWNER_ONLY_KEYS = ['lockRatePct', 'lockRateFull', 'triumphPct', 'traderPct', 'traderRatePct', 'ownerView', 'overstockOverrides', 'sourcerCutPoints', 'tableTriumphPct'];
+function scrubOwnerOnly(v, isOwner) {
+  if (isOwner === true || v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(function (x) { return scrubOwnerOnly(x, false); });
+  var out = {};
+  Object.keys(v).forEach(function (k) {
+    if (OWNER_ONLY_KEYS.indexOf(k) >= 0) return;
+    out[k] = scrubOwnerOnly(v[k], false);
+  });
+  return out;
+}
+
 /** The line a scanned card's lock block says BEFORE it is queued when its range is full or nearly full: { tone, text }, or null when the range has room. */
 function rangeWarning(found) {
   if (!found || !found.full && !found.nearly) return null;
@@ -17007,6 +17278,8 @@ window.LockMode = {
   allocFreshness: allocFreshness,
   ALLOC_STALE_S: ALLOC_STALE_S,
   triumphRateNow: triumphRateNow,
+  scrubOwnerOnly: scrubOwnerOnly,
+  OWNER_ONLY_KEYS: OWNER_ONLY_KEYS,
   lockNeeds: lockNeeds,
   listRow: listRow,
   listCountsText: listCountsText,
@@ -18677,7 +18950,7 @@ window.Ux2 = {
 var MAX_DIGITS = 12;
 var OPS = { '+': true, '-': true, '*': true, '/': true };
 
-function init() { return { a: null, op: null, cur: '0', fresh: true, err: false, tape: '' }; }
+function init() { return { a: null, op: null, cur: '0', fresh: true, err: false, tape: '', done: '', pct: '' }; }
 
 function num(s) { return Number(s); }
 /** Round away binary noise (0.1 + 0.2) and keep the result a finite number. */
@@ -18704,6 +18977,9 @@ function press(state, key) {
   var s = copy(state || init());
   if (s.err && key !== 'C' && key !== 'CE') s = init(); // after an error any key starts fresh
   if (key === 'C') return init();
+  var wasDone = s.done || '';
+  s.done = ''; s.pct = ''; // the line over the number ("5 x 5 =", "100 + 10%") belongs to the last key only
+  if (key === 'B' && s.fresh) { s.done = wasDone; return s; } // a result is not edited digit by digit: its line stays
   if (key === 'CE') { s.cur = '0'; s.fresh = true; s.err = false; return s; }
   if (/^[0-9]$/.test(key)) {
     if (s.fresh) { s.cur = key; s.fresh = false; return s; }
@@ -18739,6 +19015,7 @@ function press(state, key) {
     return s;
   }
   if (key === '%') {
+    s.pct = shown(s.cur); // the typed number, for the line over it ("100 + 10%")
     var v = num(s.cur);
     if (s.op && s.a !== null) v = (s.op === '+' || s.op === '-') ? s.a * v / 100 : v / 100;
     else v = v / 100;
@@ -18749,6 +19026,7 @@ function press(state, key) {
     if (s.op && s.a !== null) {
       var out = apply(s.a, s.op, num(s.cur));
       if (!isFinite(out)) return failed();
+      s.done = shown(String(s.a)) + ' ' + OP_SIGN[s.op] + ' ' + shown(s.cur) + ' ='; // the whole sum, for the line over the answer
       s.cur = text(out); s.a = null; s.op = null; s.fresh = true;
     } else { s.fresh = true; }
     return s;
@@ -18767,6 +19045,36 @@ function display(state) {
 }
 
 var OP_SIGN = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+/** A number as it is read: thousands commas, a typed trailing "." or zeros kept. */
+function shown(t) {
+  var neg = String(t).charAt(0) === '-', body = neg ? String(t).slice(1) : String(t);
+  var parts = body.split('.');
+  return (neg ? '-' : '') + parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (parts.length > 1 ? '.' + parts[1] : '');
+}
+/**
+ * The line over the answer, like a normal calculator: the whole sum as it is typed, signs showing ("5 × 5", "1,200 + 10%"), and "5 × 5 =" once = is pressed.
+ * '' when there is nothing but a number (the number is the answer). The answer itself is result().
+ */
+function expression(state) {
+  var s = state || init();
+  if (s.err) return '';
+  if (s.done) return s.done;
+  if (s.op && s.a !== null) {
+    var typed = s.pct ? s.pct + '%' : s.fresh ? '' : shown(s.cur);
+    return shown(String(s.a)) + ' ' + OP_SIGN[s.op] + (typed ? ' ' + typed : '');
+  }
+  return s.pct ? s.pct + '%' : '';
+}
+/** The big number: the answer so far (5 × 5 shows 25 as soon as the second 5 is typed), else the number being typed. */
+function result(state) {
+  var s = state || init();
+  if (s.err) return 'Error';
+  if (s.op && s.a !== null && !s.fresh && !s.pct) {
+    var r = apply(s.a, s.op, num(s.cur));
+    return isFinite(r) ? shown(text(r)) : 'Error';
+  }
+  return display(s);
+}
 /** The small line over the number: "120 x" while a second number is being typed. */
 function pending(state) {
   var s = state || init();
@@ -18793,6 +19101,8 @@ window.Calc = {
   press: press,
   display: display,
   pending: pending,
+  expression: expression,
+  result: result,
   keyOfEvent: keyOfEvent,
   OP_SIGN: OP_SIGN,
 };
@@ -18821,42 +19131,58 @@ function create(storage, uid) {
   try { saved = JSON.parse(storage.getItem(name)); } catch (_) { /* local session only */ }
   let base = saved && points(saved.base) ? saved.base : DEFAULT;
   const edits = Object.create(null);
+  // An agreed offer typed in dollars ("Edit offer"): the exact total in cents for this card, shown as What They Offer exactly as typed. Only a number on this device.
+  const exact = Object.create(null);
   if (saved && saved.edits && typeof saved.edits === 'object') {
     Object.keys(saved.edits).forEach(k => {
       if (/^[sr]:./.test(k) && points(saved.edits[k])) edits[k] = saved.edits[k];
     });
   }
+  if (saved && saved.exact && typeof saved.exact === 'object') {
+    Object.keys(saved.exact).forEach(k => {
+      if (/^[sr]:./.test(k) && positive(saved.exact[k])) exact[k] = saved.exact[k];
+    });
+  }
   function save() {
-    try { storage.setItem(name, JSON.stringify({ base, edits })); return true; }
+    try { storage.setItem(name, JSON.stringify({ base, edits, exact })); return true; }
     catch (_) { return false; }
   }
-  function read(key) { return { base, cut: points(edits[key]) ? edits[key] : base, custom: points(edits[key]) }; }
-  function set(key, cut) {
+  function read(key) {
+    const e = positive(exact[key]) ? exact[key] : null;
+    return { base, cut: points(edits[key]) ? edits[key] : base, custom: points(edits[key]) || e !== null, exact: e };
+  }
+  function set(key, cut) { // the slider and the minus and plus buttons: a gap in points, which replaces a typed offer
     if (!/^[sr]:./.test(key) || !points(cut)) return false;
+    delete exact[key];
     if (cut === base) delete edits[key];
     else edits[key] = cut;
     return save();
   }
+  function setExact(key, cents) {
+    if (!/^[sr]:./.test(key) || !positive(cents)) return false;
+    exact[key] = cents;
+    return save();
+  }
   function reset(key) {
-    if (!(key in edits)) return true;
-    delete edits[key];
+    if (!(key in edits) && !(key in exact)) return true;
+    delete edits[key]; delete exact[key];
     return save();
   }
   function setDefault(cut, key) {
     if (!points(cut)) return false;
     base = cut;
-    if (key) delete edits[key]; // the card used to choose the new default follows it
+    if (key) { delete edits[key]; delete exact[key]; } // the card used to choose the new default follows it
     return save();
   }
   function keep(prefix, keys) {
     const live = new Set(keys);
     let changed = false;
-    Object.keys(edits).forEach(k => {
-      if (k.startsWith(prefix) && !live.has(k)) { delete edits[k]; changed = true; }
+    Object.keys(edits).concat(Object.keys(exact)).forEach(k => {
+      if (k.startsWith(prefix) && !live.has(k)) { delete edits[k]; delete exact[k]; changed = true; }
     });
     if (changed) save();
   }
-  return { uid, read, set, setDefault, reset, keep };
+  return { uid, read, set, setExact, setDefault, reset, keep };
 }
 
 // For an actual portal offer the basis is Triumph's market, never the previous
@@ -18895,8 +19221,11 @@ function quote(key, basis, rate, paid, qty) {
   if (Math.floor((exact + SCALE / 2) / SCALE) * qty !== paid) return null;
   return { key, basis, rateUnits, paid, qty };
 }
-function comparison(q, cut) {
+function comparison(q, cut, exact) {
   if (!q || !points(cut)) return null;
+  if (positive(exact) && exact <= q.paid) { // an offer typed in dollars: shown exactly as agreed, with its own percent of the same basis
+    return { paid: q.paid, payPct: q.rateUnits / 10000, offer: exact, offerPct: Math.round(exact / (q.basis * q.qty) * 10000) / 100, typed: true };
+  }
   const units = Math.max(0, q.rateUnits - Math.round(cut * 10000));
   // Subtract percentage points from the rate, round ONCE per card, then extend by quantity.
   const each = Math.floor((q.basis * units + SCALE / 2) / SCALE);
@@ -18911,6 +19240,15 @@ function cutForOffer(q, text) {
   const cut = Math.round((q.rateUnits / 10000 - offerPct) * 2) / 2;
   return Math.max(0, Math.min(MAX, cut === 0 ? 0 : cut));
 }
+/** "Edit offer": the dollars the buyer and seller agreed ("7", "7.00", "$1,250") -> { cents } (the whole offer for the card, times its count) | { error } in plain words. Never above what we pay. */
+function exactForOffer(q, text) {
+  if (!q) return { error: 'There is no offer to change here.' };
+  const r = parseCost(text);
+  if (r.error) return { error: r.error };
+  if (r.empty || !positive(r.cents)) return { error: 'Type an offer above $0, like 7 or 7.00.' };
+  if (r.cents > q.paid) return { error: 'That is more than we pay for this card (' + dollars(q.paid) + '). Type less.' };
+  return { cents: r.cents };
+}
 function dollars(n) {
   return '$' + Math.floor(n / 100).toLocaleString('en-US') + '.' + String(n % 100).padStart(2, '0');
 }
@@ -18923,18 +19261,18 @@ function cell(label, amount, rate, live) {
     '</span><strong class="u3-num" data-pv-amount>' + dollars(amount) + '</strong><b data-pv-rate>' + pct(rate) + '</b></div>';
 }
 function html(model, basisLabel) {
-  const q = model.quote, p = model.pref, c = comparison(q, p.cut);
+  const q = model.quote, p = model.pref, c = comparison(q, p.cut, p.exact);
   const qty = q.qty > 1 ? ' · ×' + q.qty : '';
   return '<section class="pv-offer" data-u3="offer" data-u3-cents="' + q.paid + '" data-pv-key="' + encoded(q.key) + '" aria-label="Offer calculator">' +
     '<div class="pv-pair">' + cell('What We Pay Them', c.paid, c.payPct, false) + cell('What They Offer', c.offer, c.offerPct, true) + '</div>' +
     (basisLabel ? '<div class="pv-basis">' + ((model.routeWord ? model.routeWord + ' ' : '') + c.payPct + '% ' + String(basisLabel)).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>' : '') +
-    '<div class="pv-adjust"><div class="pv-label"><span>Adjust Per Card' + qty + '</span><button type="button" class="pv-enter" data-u3-act="pv:price">Enter price</button><output>' + under(p.cut) + '</output>' +
-    ((typeof window !== 'undefined' && window.__pvPriceOpen === q.key) ? '</div><form class="pv-priceform" data-pv-priceform="1"><input class="u3-in" name="offer" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="' + dollars(c.offer) + '" aria-label="What they offer, in dollars"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Set</button></form><div>' : '') +
+    '<div class="pv-adjust"><div class="pv-label"><span>Adjust Per Card' + qty + '</span><button type="button" class="pv-enter" data-u3-act="pv:price">Edit offer</button><output>' + (c.typed ? 'Typed offer' : under(p.cut)) + '</output>' +
+    ((typeof window !== 'undefined' && window.__pvPriceOpen === q.key) ? '</div><form class="pv-priceform" data-pv-priceform="1"><input class="u3-in" name="offer" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="' + dollars(c.offer) + '" aria-label="What they offer, in dollars"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Set</button></form>' + ((typeof window !== 'undefined' && window.__pvPriceErr) ? '<p class="u3-reason" role="alert" data-u3="pv-err" style="color:var(--u3-c-neg);margin:0 0 6px">' + String(window.__pvPriceErr).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</p>' : '') + '<div>' : '') +
     '</div><div class="pv-slider"><button type="button" data-u3-act="pv:down" aria-label="Reduce this gap by half a point">−</button><input class="pv-range" type="range" min="0" max="' + MAX + '" step=".5" value="' + p.cut +
     '" aria-label="Adjust Per Card" aria-valuetext="' + aria(p.cut) + '" style="--pv-pos:' + p.cut / MAX * 100 + '%"><button type="button" data-u3-act="pv:up" aria-label="Increase this gap by half a point">+</button></div>' +
     '<div class="pv-actions" aria-live="polite"><button type="button" data-u3-act="pv:reset"' + (!p.custom ? ' disabled' : '') +
-    '>Reset to ' + under(p.base) + '</button><button type="button" data-u3-act="pv:default"' +
-    (p.base === p.cut ? ' disabled' : '') + '>Set as default</button><button type="button" data-u3-act="pv:seller" class="pv-seller">Show seller</button></div></div></section>';
+    '>' + (p.exact ? 'Reset offer' : 'Reset to ' + under(p.base)) + '</button><button type="button" data-u3-act="pv:default"' +
+    (p.base === p.cut || c.typed ? ' disabled' : '') + '>Set as default</button><button type="button" data-u3-act="pv:seller" class="pv-seller">Show seller</button></div></div></section>';
 }
 function settings(base) {
   return '<div class="u3-srw u3-adj pv-default"><span class="tx"><b>Default offer</b><small>Points below payout on this device</small></span>' +
@@ -19003,14 +19341,14 @@ function createPiles(storage, uid) {
       Object.keys(saved.sheets).forEach(sid => {
         const list = Array.isArray(saved.sheets[sid]) ? saved.sheets[sid] : [];
         const clean = list.filter(p => p && typeof p.id === 'string' && Array.isArray(p.certs) && p.certs.length).map(p => ({
-          id: p.id, certs: p.certs.map(String), cents: Number.isSafeInteger(p.cents) && p.cents >= 0 ? p.cents : null, review: p.review === true }));
+          id: p.id, certs: p.certs.map(String), cents: Number.isSafeInteger(p.cents) && p.cents >= 0 ? p.cents : null, review: p.review === true, at: Number.isSafeInteger(p.at) && p.at > 0 ? p.at : null }));
         if (clean.length) sheets[sid] = clean;
       });
     }
   } catch (_) { /* local session only */ }
   let seq = 0;
   function save() { try { storage.setItem(name, JSON.stringify({ v: 1, sheets })); return true; } catch (_) { return false; } }
-  function list(sid) { return (sheets[sid] || []).map(p => ({ id: p.id, certs: p.certs.slice(), cents: p.cents, review: p.review })); }
+  function list(sid) { return (sheets[sid] || []).map(p => ({ id: p.id, certs: p.certs.slice(), cents: p.cents, review: p.review, at: p.at })); }
   // One pile per "Add to sheet" batch: the certs that really landed on the sheet and are not already in one of its piles.
   function addPile(sid, certs) {
     if (!sid) return null;
@@ -19018,7 +19356,7 @@ function createPiles(storage, uid) {
     const mine = Array.from(new Set((certs || []).map(String))).filter(c => c && !taken.has(c));
     if (!mine.length) return null;
     const id = 'p' + Date.now().toString(36) + (seq++).toString(36);
-    (sheets[sid] = sheets[sid] || []).push({ id, certs: mine, cents: null, review: false });
+    (sheets[sid] = sheets[sid] || []).push({ id, certs: mine, cents: null, review: false, at: Date.now() });
     save();
     return id;
   }
@@ -19052,8 +19390,38 @@ function createPiles(storage, uid) {
   }
   return { uid, list, addPile, setCost, sync, keepSheets };
 }
+// ── What the buyer actually PAID for one card (Josh 12/21): private, on this device only, per signed-in user. Integer cents, optional (null is unknown, 0 is a real amount).
+// Never read from a quote, never part of a payout, lock, export, the sheet's offer or the seller view. Keys: 'c:<grader>:<cert>' for a slab, 'r:<line id>' for a raw line. ──
+function paidKeyOk(k) { return typeof k === 'string' && /^[cr]:./.test(k); }
+function createPaid(storage, uid) {
+  if (typeof uid !== 'string' || !uid.trim()) return null;
+  const name = 'iop.preview.cardpaid.v1:' + encodeURIComponent(uid);
+  const map = Object.create(null);
+  try {
+    const saved = JSON.parse(storage.getItem(name));
+    if (saved && saved.paid && typeof saved.paid === 'object') {
+      Object.keys(saved.paid).forEach(k => { if (paidKeyOk(k) && Number.isSafeInteger(saved.paid[k]) && saved.paid[k] >= 0 && saved.paid[k] <= COST_MAX) map[k] = saved.paid[k]; });
+    }
+  } catch (_) { /* local session only */ }
+  function save() { try { storage.setItem(name, JSON.stringify({ v: 1, paid: map })); return true; } catch (_) { return false; } }
+  function get(key) { return Number.isSafeInteger(map[key]) ? map[key] : null; }
+  function set(key, cents) {
+    if (!paidKeyOk(key)) return false;
+    if (cents === null) { if (!(key in map)) return true; delete map[key]; return save(); }
+    if (!Number.isSafeInteger(cents) || cents < 0 || cents > COST_MAX) return false;
+    map[key] = cents;
+    return save();
+  }
+  function keep(prefix, keys) {
+    const live = new Set(keys);
+    let changed = false;
+    Object.keys(map).forEach(k => { if (k.startsWith(prefix) && !live.has(k)) { delete map[k]; changed = true; } });
+    if (changed) save();
+  }
+  return { uid, get, set, keep };
+}
 function rawToggle(model, open) {
-  const c = comparison(model.quote, model.pref.cut);
+  const c = comparison(model.quote, model.pref.cut, model.pref.exact);
   return '<button class="pv-raw" type="button" data-u3-act="pv:raw" data-pv-key="' + encoded(model.quote.key) +
     '" aria-expanded="' + !!open + '">' + (open ? 'Close offer' : 'Offer ' + dollars(c.offer)) + '</button>';
 }
@@ -19095,7 +19463,9 @@ function css() {
     '.pv-dpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.pv-dbox{display:grid;gap:4px;padding:14px 14px 12px;border-radius:14px;background:var(--u3-c-surface2);border:1px solid var(--u3-c-line2);min-width:0}.pv-dbox[data-ice]{background:var(--u3-c-ice-bg);border-color:var(--u3-c-ice-line)}',
     '.pv-dbox span{font-weight:650;font-size:13.5px}.pv-dbox strong{font-size:clamp(20px,6.4vw,28px);font-weight:800;line-height:1.1;overflow-wrap:anywhere}.pv-dbox[data-ice] strong{color:var(--u3-c-ice)}.pv-dbox b{font-size:13px;color:var(--u3-c-text2)}.pv-dnote{margin:8px 0 0;font-size:12px;color:var(--u3-c-text3)}',
     '#ux3-root .pv-defcard .pv-slider button{flex:0 0 44px;width:44px;height:44px}#ux3-root .pv-defcard input.pv-range{height:44px}#ux3-root .pv-defcard .pv-slider{margin:6px 0}',
-    '.pv-default .u3-step b{min-width:7ch}.pv-default .u3-step button{font-size:20px}'
+    '.pv-default .u3-step b{min-width:7ch}.pv-default .u3-step button{font-size:20px}',
+    '.u3-tools{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 9px}.u3-tbtn{min-height:44px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid var(--u3-c-line2);background:var(--u3-c-surface2);color:var(--u3-c-ice);font-size:12.5px;font-weight:700}',
+    '.u3-tools .pv-raw{display:inline-block;margin:0;padding:0 11px;min-height:36px;font-size:12.5px}.u3-pchip{min-height:36px;height:auto;padding:0 13px;font-size:13px}.u3-printings{margin:8px 0}.u3-pilewhy{margin:2px 0 10px;line-height:1.4}'
   ].join('\n') + '\n' + designCss();
 }
 
@@ -19218,6 +19588,8 @@ function installRange() {
 installRange();
 
 window.PreviewOffer = {
+  exactForOffer: exactForOffer,
+  createPaid: createPaid,
   gapFor: gapFor,
   designCss: designCss,
   parseCost: parseCost,
@@ -19397,6 +19769,9 @@ function baseCss() {
     '.u3-root{position:fixed;left:0;right:0;top:var(--u3-vtop,0px);height:var(--u3-vh,100%);z-index:9100;overflow:hidden;color:' + C('text') + ';font:400 15px/1.35 var(--u3-body);font-variant-numeric:tabular-nums lining-nums;-webkit-font-smoothing:antialiased;pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}',
     '.u3-root *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}.u3-root input{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}',
     '.u3-root *{box-sizing:border-box;margin:0;padding:0}',
+    // Settings' Default offer card (12/21): its padding, margins and gaps were all wiped by the reset above (as specific as they are, and earlier), so the example boxes
+    // squashed into the line over them. Its rules go again AFTER the reset. (Scan's offer widget keeps the look it was tuned in, so only the .pv-d* rules move.)
+    typeof PreviewOffer !== 'undefined' ? PreviewOffer.css().split('\n').filter(function (l) { return /^\.pv-(defcard|dhead|dtext|dex|dpair|dbox)/.test(l); }).join('\n') : '',
     '.u3-root button,.u3-root input,.u3-root select,.u3-root form,.u3-main,.u3-sheet,.u3-tabs,.u3-bar,.u3-toast,.u3-ctl>*,.u3-camoff,.u3-strip{pointer-events:auto}',
     ':where(.u3-root) button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}',
     '.u3-root :focus-visible{outline:2px solid ' + C('ice') + ';outline-offset:2px}',
@@ -19412,7 +19787,13 @@ function baseCss() {
     // (the zoom pill is a disc too: it must stay position:absolute AFTER the disc's own position:relative, or it flows into the corner and sits off the left edge)
     '.u3-disc:active,.u3-tab:active{opacity:.7}.u3-disc,.u3-grab{position:relative}.u3-disc::after{content:"";position:absolute;inset:-2px}.u3-grab::after{content:"";position:absolute;left:0;right:0;top:-14px;bottom:0}',
     '.u3-disc.u3-zoom{position:absolute;right:max(16px,env(safe-area-inset-right,0px));left:auto;top:calc(70px + env(safe-area-inset-top,0px));width:auto;min-width:48px;height:44px;padding:0 12px;font:700 13px var(--u3-display);pointer-events:auto}',
-    '.u3-hiddenchip{white-space:nowrap;position:absolute;left:max(16px,env(safe-area-inset-left,0px));top:calc(70px + env(safe-area-inset-top,0px));height:44px;max-width:calc(100% - 120px);padding:0 14px;border-radius:var(--u3-r-pill);background:' + C('surface3') + ';color:' + C('text') + ';font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;pointer-events:auto;border:1px solid ' + C('line2') + '}',
+    '.u3-toolrow{position:absolute;left:max(16px,env(safe-area-inset-left,0px));top:calc(70px + env(safe-area-inset-top,0px));height:44px;max-width:calc(100% - 124px);display:flex;align-items:center;gap:8px;z-index:3;pointer-events:none}',
+    '.u3-toolpill{flex:none;min-width:0;height:44px;padding:0 12px;border-radius:var(--u3-r-pill);background:' + C('glass') + ';-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:' + C('text') + ';border:1px solid ' + C('line2') + ';font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;pointer-events:auto}.u3-toolpill span{min-width:0;overflow:hidden;text-overflow:ellipsis}.u3-toolpill[data-u3=camtoggle][aria-pressed=false]{color:' + C('warn') + '}',
+    '@media (max-width:340px){.u3-toolpill{padding:0 9px;gap:5px;font-size:12.5px}}',
+    // seller view (Show seller): the whole screen is the card and What They Offer. Nothing of ours stays: no controls row, no calculator or flashlight, no tab bar, no pay, rates, lanes or profit.
+    '.u3-root:has(.u3-hiddenchip) .u3-ctl{visibility:hidden}.u3-root:has(.u3-hiddenchip) .u3-calcfloat,.u3-root:has(.u3-hiddenchip) .u3-flashfloat{display:none}.u3-root[data-seller] .u3-tabs{display:none}.u3-root[data-seller]{--u3-tabh:0px}',
+    '.u3-sellerview{display:flex;flex-direction:column;gap:6px;align-items:flex-start}.u3-sellerview .u3-offerlabel{font:700 13px var(--u3-display);color:' + C('text2') + ';letter-spacing:.02em}.u3-sellerview .u3-sellername{font:700 18px/1.25 var(--u3-display)}',
+    '.u3-hiddenchip{white-space:nowrap;position:static;flex:none;height:44px;max-width:100%;padding:0 14px;border-radius:var(--u3-r-pill);background:' + C('surface3') + ';color:' + C('text') + ';font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;pointer-events:auto;border:1px solid ' + C('line2') + '}',
     '.u3-offline{height:28px;margin:0 var(--u3-s4);border-radius:var(--u3-r-sm);background:' + C('warn-bg') + ';color:' + C('warn') + ';font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;padding:0 10px}.u3-offline .u3-ic{width:16px;height:16px}.u3-cam>.u3-offline{position:absolute;left:0;right:0;top:calc(120px + env(safe-area-inset-top,0px));z-index:2}.u3-cam>.u3-offline~.u3-offline{top:calc(154px + env(safe-area-inset-top,0px))}',
     // pills, chips
     '.u3-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px 0 8px;border-radius:var(--u3-r-pill);font-weight:700;font-size:13.5px;border:var(--u3-bw) solid transparent;white-space:nowrap;flex:none;animation:u3-pill-in 160ms var(--u3-m-out) both}',
@@ -19460,7 +19841,7 @@ function baseCss() {
     '.u3-calcback{position:absolute;inset:0;background:rgba(0,0,0,.55);border:0;width:100%}',
     '.u3-calcbox{position:relative;width:100%;max-width:440px;margin:0 auto;background:' + C('surface') + ';border-top:1px solid ' + C('line2') + ';border-radius:24px 24px 0 0;padding:10px 12px calc(12px + env(safe-area-inset-bottom,0px))}',
     '.u3-calchead{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 6px;color:' + C('text2') + ';font:700 13px var(--u3-display)}',
-    '.u3-calcout{padding:6px 10px 10px;text-align:right;min-height:96px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}.u3-calcpend{font:600 16px var(--u3-display);color:' + C('text2') + ';min-height:22px}.u3-calcnum{font:700 48px/1.1 var(--u3-display);font-variant-numeric:tabular-nums;color:' + C('text') + ';overflow-wrap:anywhere}',
+    '.u3-calcout{padding:6px 10px 10px;text-align:right;min-height:96px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}.u3-calcpend{font:600 22px/1.3 var(--u3-display);font-variant-numeric:tabular-nums;color:' + C('text2') + ';min-height:29px;max-width:100%;white-space:nowrap;overflow:hidden}.u3-calcpend[data-len=long]{font-size:16px}.u3-calcnum{font:700 48px/1.1 var(--u3-display);font-variant-numeric:tabular-nums;color:' + C('text') + ';max-width:100%;white-space:nowrap;overflow:hidden}.u3-calcnum[data-len=long]{font-size:38px}.u3-calcnum[data-len=xl]{font-size:30px}',
     '.u3-calcgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.u3-calcgrid button{min-height:64px;border-radius:18px;background:' + C('surface2') + ';border:1px solid ' + C('line') + ';color:' + C('text') + ';font:700 24px var(--u3-display)}.u3-calcgrid button:active{filter:brightness(1.25)}.u3-calcgrid button[data-op]{color:' + C('ice') + '}.u3-calcgrid button[data-fn]{color:' + C('text2') + '}.u3-calcgrid button.eq{background:' + C('ice') + ';color:' + C('bg') + ';border-color:transparent}',
     // a pile or batch row opens its card when tapped anywhere on it (the Remove button keeps its own tap)
     '.u3-rowtap{cursor:pointer;-webkit-tap-highlight-color:transparent}.u3-rowtap:active{background:' + C('surface2') + '}',
@@ -19488,6 +19869,9 @@ function baseCss() {
     // segmented
     '.u3-seg{display:flex;gap:2px;background:' + C('surface2') + ';border-radius:var(--u3-r-pill);padding:3px;border:var(--u3-bw) solid ' + C('line') + '}',
     '.u3-ctl .u3-seg{padding:0}.u3-ctl .u3-seg button{min-height:44px}.u3-seg button{flex:1;text-align:center;font-size:13px;font-weight:700;padding:7px 10px;border-radius:var(--u3-r-pill);color:' + C('text2') + ';min-height:34px;white-space:nowrap}',
+    '.u3-seg button[data-off]{opacity:.5}.u3-srw[data-off]{opacity:.6}',
+    '.u3-why{font-size:14.5px;line-height:1.45;color:' + C('text') + ';margin-top:8px;overflow-wrap:break-word}.u3-why+.u3-why{margin-top:6px}',
+    '.u3-peekrow>.u3-seg{flex:1;min-width:0}.u3-seg button{min-width:0;white-space:nowrap}',
     '.u3-seg button[aria-pressed=true]{background:' + C('surface3') + ';color:' + C('text') + '}.u3-seg[data-glass]{background:' + C('glass') + ';-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}',
     // scan: controls and viewfinder
     '.u3-cam{position:absolute;inset:0 0 var(--u3-tabh) 0;pointer-events:none}',
@@ -19534,7 +19918,7 @@ function baseCss() {
     '.u3-condmini{height:26px;padding:0 6px;border-radius:999px;background:' + C('surface2') + ';border:1px solid ' + C('line') + ';color:' + C('text') + ';font:inherit;font-size:12px;font-weight:700}.u3-condsel{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:' + C('text2') + '}.u3-condsel select{flex:1;height:40px;padding:0 12px;border-radius:12px;background:' + C('surface2') + ';border:1px solid ' + C('line') + ';color:' + C('text') + ';font:inherit;font-size:15px}' + '.u3-conds{display:flex;gap:4px;flex-wrap:wrap}.u3-conds button{height:32px;min-width:44px;padding:0 10px;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:1px solid ' + C('line') + ';font-size:12.5px;font-weight:700;color:' + C('text2') + '}.u3-conds button[aria-pressed=true]{background:' + C('surface3') + ';border-color:' + C('ice-deep') + ';color:' + C('ice') + '}',
     // main screens, bar, tabs
     '.u3-main{position:absolute;inset:0 0 var(--u3-tabh) 0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;background:' + C('bg') + ';overscroll-behavior:contain}.u3-main::-webkit-scrollbar{display:none}.u3-main .u3-scroll{padding:2px var(--u3-s4) 150px;display:flex;flex-direction:column;gap:8px}',
-    '.u3-bar{position:absolute;left:0;right:0;bottom:var(--u3-tabh);padding:10px var(--u3-s4) 30px;background:linear-gradient(180deg,transparent,' + C('bg') + ' 30%);display:flex;gap:10px;align-items:center;z-index:5}.u3-bar .u3-btn[data-kind=primary]{flex:1}.u3-bar .u3-btn{min-width:0}@media (max-width:380px){.u3-bar .u3-btn{padding:0 12px;font-size:15.5px;gap:6px}.u3-bar .u3-btn .u3-ic{display:none}}',
+    '.u3-bar{position:absolute;left:0;right:0;bottom:var(--u3-tabh);padding:10px var(--u3-s4) 30px;background:linear-gradient(180deg,transparent,' + C('bg') + ' 16px);display:flex;gap:10px;align-items:center;z-index:5}.u3-bar .u3-btn[data-kind=primary]{flex:1}.u3-bar .u3-btn{min-width:0}@media (max-width:380px){.u3-bar .u3-btn{padding:0 12px;font-size:15.5px;gap:6px}.u3-bar .u3-btn .u3-ic{display:none}}',
     '.u3-tabs{position:absolute;left:0;right:0;bottom:0;height:var(--u3-tabh);background:' + C('surface') + ';border-top:var(--u3-bw) solid ' + C('line') + ';display:grid;grid-template-columns:repeat(5,1fr);padding:8px 6px 0;z-index:6}',
     '.u3-tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;font-weight:700;color:' + C('text3') + ';position:relative;min-height:44px}.u3-tab .u3-ic{width:24px;height:24px}.u3-tab[aria-current=page]{color:' + C('ice') + '}',
     '.u3-tab[data-scan] .ring{width:56px;height:56px;border-radius:50%;background:' + PRIMARY + ';display:grid;place-items:center;margin-top:-22px;box-shadow:0 10px 20px -8px rgba(0,0,0,.8),0 0 0 6px ' + C('surface') + ';transition:transform var(--u3-m-fast) ease-out}.u3-tab[data-scan] .ring .u3-ic{width:26px;height:26px;color:' + C('ice-ink') + ';stroke-width:2.5}.u3-tab[data-scan]{color:' + C('text2') + '}.u3-tab[data-scan]:active .ring{transform:scale(.94)}.u3-tab[data-scan]:active{opacity:1}',
@@ -19552,7 +19936,7 @@ function baseCss() {
     // Home, Open, Locks (group 2)
     '.u3-chip[data-tone=ice]{background:' + C('ice-bg') + ';color:' + C('ice') + '}',
     // the external scanner: a small chip on the sheet's handle (it rides with the sheet), never taking a tap or a text selection; Settings' readout row
-    '.u3-extchip{position:absolute;right:12px;top:4px;height:22px;max-width:45%;display:inline-flex;align-items:center;gap:6px;padding:0 10px 0 8px;border-radius:var(--u3-r-pill);background:' + C('pos-bg') + ';color:' + C('pos') + ';font:700 12px/1 var(--u3-body);white-space:nowrap;overflow:hidden;pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}',
+    '.u3-extchip{position:absolute;right:12px;top:1px;height:21px;max-width:45%;display:inline-flex;align-items:center;gap:6px;padding:0 10px 0 8px;border-radius:var(--u3-r-pill);background:' + C('pos-bg') + ';color:' + C('pos') + ';font:700 12px/1 var(--u3-body);white-space:nowrap;overflow:hidden;pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}',
     '.u3-extchip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}.u3-extchip[data-tone=neg]{background:' + C('neg-bg') + ';color:' + C('neg') + '}',
     '.u3-extlast{display:block}.u3-extlast .tx b{white-space:normal}.u3-extlast[data-tone=bad] .tx small{color:' + C('neg') + '}.u3-exthelp{margin:0;padding:12px 16px 14px;font-size:13px;line-height:1.4;color:' + C('text2') + '}.u3-exthelp b{color:' + C('text') + '}',
     '.u3-home h1{font-size:25px;line-height:1.1}.u3-pen{width:48px;height:48px;border-radius:50%;overflow:hidden;background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';flex:none;display:block}.u3-pen img{width:100%;height:100%;display:block}',
@@ -19601,7 +19985,7 @@ function baseCss() {
     // a Sheet row wraps instead of squeezing its title: at a big text size the price block drops under the name (flex-wrap) rather than leaving the title 60px wide
     '.u3-srow{width:100%;text-align:left;color:inherit;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.u3-srow>.u3-thumb,.u3-srow>.u3-thumbwrap,.u3-srow>:first-child{flex:none}.u3-srow>:nth-child(2){flex:1 1 140px;min-width:0}.u3-srow .u3-val{max-width:none;margin-left:auto;flex:0 1 auto}.u3-sline{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:' + C('text2') + '}.u3-sline b{color:' + C('text') + ';font-weight:700}',
     'a.u3-btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}',
-    '.u3-fl{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:' + C('text2') + '}.u3-fl .u3-in{flex:none;width:100%;border-radius:var(--u3-r-md)}.u3-fields{display:flex;flex-direction:column;gap:10px}.u3-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.u3-grid2 .u3-btn{width:100%}',
+    '.u3-fl{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:' + C('text2') + '}.u3-fl .u3-in{flex:none;width:100%;border-radius:var(--u3-r-md)}.u3-fields{display:flex;flex-direction:column;gap:10px}.u3-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.u3-grid2 .u3-btn{width:100%;min-width:0}@media (max-width:380px){.u3-grid2 .u3-btn{padding:0 8px;font-size:14.5px;gap:6px}.u3-grid2 .u3-btn .u3-ic{display:none}}.u3-card>h2+.u3-grid2,.u3-card>h2+.u3-acts{margin-top:12px}.u3-card>.u3-grid2+.u3-note,.u3-card>.u3-acts+.u3-note{margin-top:12px}.u3-sheetexp{padding-bottom:16px}',
     '.u3-sync{display:flex;flex-direction:column;gap:10px}.u3-sync .u3-note[data-bad],.u3-note[data-bad]{color:' + C('neg') + '}.u3-sync .u3-acts .u3-btn{min-width:0;padding:0 10px}.u3-syncline{min-height:44px;width:100%;text-align:left}.u3-syncline[data-sync=bad]{border-color:' + C('neg-line') + '}',
     '.u3-fchip{flex:none;min-height:44px;padding:0 14px;border-radius:var(--u3-r-pill);background:' + C('surface2') + ';border:1px solid ' + C('line') + ';color:' + C('text2') + ';font-size:13px;font-weight:700;white-space:nowrap}.u3-fchip[aria-pressed=true]{background:' + C('text') + ';border-color:' + C('text') + ';color:' + C('bg') + '}',
     // The sheet chips fade out over their last --u3-fade px (there is more to scroll to). The row ends in that much clear space (the 6px gap plus the ::after), so a chip scrolled to the very end, the open one
@@ -19653,6 +20037,7 @@ var ICON_PATHS = {
   back: '<path d="M15 5l-7 7 7 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  'camera-off': '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/><path d="M3 3l18 18"/>',
   scan: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path d="M7 12h10"/>',
   sheet: '<path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
   infinity: '<path d="M12 12c-2-2.5-3.5-4-5.5-4a4 4 0 000 8c2 0 3.5-1.5 5.5-4zm0 0c2 2.5 3.5 4 5.5 4a4 4 0 000-8c-2 0-3.5 1.5-5.5 4z"/>',
@@ -20073,7 +20458,10 @@ function notesCard(c) {
   var rows = b ? arr(b.rows) : [];
   rows = rows.map(function (r) { return r.note && /^Confidence/.test(r.note) ? { label: r.label, value: r.value, note: '' } : r; }); // the confidence has its own line above
   var notes = b ? arr(b.notes) : [];
-  if (!rows.length && !notes.length) return '';
+  var words = b ? arr(b.words).filter(Boolean) : [];
+  if (!rows.length && !notes.length && !words.length) return '';
+  // plain words first: which number the price came from and why (the engine's own basis). The bare list of numbers stays only when there are no words (no priced row).
+  if (words.length) return card('<h2>' + icon('info', 16) + 'How it was priced</h2>' + words.map(function (w) { return '<p class="u3-why" data-u3="why">' + esc(w) + '</p>'; }).join('') + notes.map(function (n) { return '<div class="u3-note" style="margin-top:4px">' + esc(n) + '</div>'; }).join(''), { id: 'how' });
   return card('<h2>' + icon('info', 16) + 'How it was priced</h2>' + rows.map(function (r) {
     return '<div class="u3-sale" style="grid-template-columns:1fr auto"><span class="d" style="color:var(--u3-c-text2)">' + esc(r.label) + '</span><span class="p u3-num" style="font-size:14px">' + esc(r.value) + '</span></div>' + (r.note ? '<div class="u3-note" style="margin-bottom:4px">' + esc(r.note) + '</div>' : '');
   }).join('') + notes.map(function (n) { return '<div class="u3-note" style="margin-top:4px">' + esc(n) + '</div>'; }).join(''), { id: 'how' });
@@ -20086,7 +20474,7 @@ function pileStrip(m) {
 }
 function modeSeg(m) {
   if (m.noBatch) return '';
-  return '<div class="u3-seg" role="group" aria-label="One card or a batch"><button type="button" data-u3-act="bmode:single" aria-pressed="' + (m.phase === 'batch' ? 'false' : 'true') + '">One card</button><button type="button" data-u3-act="bmode:batch" aria-pressed="' + (m.phase === 'batch' ? 'true' : 'false') + '">Batch</button></div>';
+  return '<div class="u3-seg u3-modeseg" role="group" aria-label="One card or a batch"><button type="button" data-u3-act="bmode:single" aria-pressed="' + (m.phase === 'batch' ? 'false' : 'true') + '">One card</button><button type="button" data-u3-act="bmode:batch" aria-pressed="' + (m.phase === 'batch' ? 'true' : 'false') + '">Batch</button></div>';
 }
 function typingRow(m) {
   if (!m.manualOpen) return '';
@@ -20105,12 +20493,35 @@ function priceEditBlock(e, hidden) {
   return '<div class="u3-card" data-u3="pedit" style="padding:10px 12px"><form class="u3-form" data-u3-sform="pedit" data-key="' + esc(e.key) + '"><input class="u3-in" name="pay" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="45 or 80%" aria-label="New payout: dollars, like 45, or a percent of market, like 80%"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Save</button></form>' +
     '<p class="u3-note" style="margin-top:6px">Type dollars (45) or a percent of market (80%)' + (e.marketText ? '. Market ' + esc(e.marketText) : '') + '.</p>' +
     (e.err ? '<p class="u3-reason" role="alert" style="color:var(--u3-c-neg)">' + esc(e.err) + '</p>' : '') +
-    '<div class="u3-acts">' + (e.has ? button('Back to the rate price', 'pedit:reset', { kind: 'secondary', sm: true }) : '') + button('Cancel', 'pedit:cancel', { kind: 'ghost', sm: true }) + '</div></div>';
+    '<div class="u3-acts">' + (e.has ? button('Back to the rate price', 'pedit:reset', { kind: 'secondary', sm: true, data: { key: e.key } }) : '') + button('Cancel', 'pedit:cancel', { kind: 'ghost', sm: true }) + '</div></div>';
+}
+
+/** What the seller is offered for a PreviewOffer model (the offer after the gap), as dollars; '' when the model or the sum is missing. */
+function offerTextOf(pvm) {
+  try {
+    var cmp = pvm && pvm.quote && pvm.pref && typeof PreviewOffer !== 'undefined' && PreviewOffer.comparison ? PreviewOffer.comparison(pvm.quote, pvm.pref.cut, pvm.pref.exact) : null;
+    return cmp && isNum(cmp.offer) ? usd2(cmp.offer) : '';
+  } catch (e) { return ''; }
+}
+/** Seller view (Show seller, Josh 12/21): the card and What They Offer, and nothing of ours: no pay, rate, percent, market, lane, lock, route, profit or editing. */
+function sellerPeek(m) {
+  var c = m.card, v = verdictView(c);
+  // the seller is shown the offer after our gap, never our pay; a price staff typed by hand is the number they chose to offer, so it stands as it is
+  var offer = offerTextOf(pvOf(m)) || (c.edit && c.edit.has && c.offer && c.offer.dollars ? c.offer.dollars : '');
+  var picture = thumbHtml(c.imageUrl, '', c.name);
+  var h = '<div class="u3-sellerview" data-u3="sellerview"><div class="u3-id">' + (c.imageUrl ? photoButton(picture) : picture) + '<div class="t"><b>' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</b><small>' + esc(c.set || '') + '</small></div></div>';
+  h += '<div class="pv-status">' + gradeChip(c.grader, c.grade, c.gradeText) + '</div>';
+  if (v.tone === 'neg') h += '<div class="u3-sellername" data-u3="sellerno">We are not buying this card right now</div>';
+  else if (offer && moneyParts(offer)) h += '<div class="u3-offerlabel">What They Offer</div><div class="u3-hero" data-u3="offer">' + heroNumber(offer) + '</div>';
+  else h += '<div class="u3-hero"><div class="u3-shim" style="width:200px;height:56px"></div></div>';
+  h += '<div class="u3-acts" data-u3-peekend="1" style="align-self:stretch">' + button('Scan next', 'next', { icon: 'scan', kind: 'secondary', grow: true }) + '</div></div>';
+  return h;
 }
 
 /** The sheet's peek block for a card: verdict, hero, name, lock, pile strip, actions. Marked so the page can measure the peek height. */
 function cardPeek(m) {
   var c = m.card, hidden = !!m.hidden;
+  if (hidden && m.hiddenChip) return sellerPeek(m);
   var v = verdictView(c);
   var h = '';
   var picture = thumbHtml(c.imageUrl, '', c.name);
@@ -20133,12 +20544,13 @@ function cardPeek(m) {
   h += priceEditBlock(c.edit, hidden);
   h += typingRow(m) + pileStrip(m);
   var pe = c.edit && !hidden && !c.edit.open ? button(c.edit.has ? 'Price (edited)' : 'Change price', 'pedit', { kind: 'secondary', sm: true }) : ''; // in the same row: no extra height on a small phone
-  h += '<div class="u3-acts" data-u3-peekend="1">' + (v.tone === 'pos' && m.canSheet && !dest.sheetIn ? button('Add to Sheet', 'sheet1', { icon: 'plus', ok: !!m.added, kind: destPrimary ? 'secondary' : 'primary' }) : button('Scan next', 'next', { icon: 'scan', kind: v.tone === 'pos' && !destPrimary ? 'primary' : 'secondary', grow: true })) + pe + '</div><div class="u3-brk" aria-hidden="true"></div>';
+  h += '<div class="u3-acts" data-u3-peekend="1">' + (v.tone === 'pos' && m.canSheet && !dest.sheetIn ? button('Add to Sheet', 'sheet1', { icon: 'plus', ok: !!m.added, kind: destPrimary ? 'secondary' : 'primary' }) : button('Scan next', 'next', { icon: 'scan', kind: v.tone === 'pos' && !destPrimary ? 'primary' : 'secondary', grow: true })) + pe + (c.inPile === false && !hidden ? button('Add to pile', 'topile', { kind: 'secondary', sm: true, icon: 'plus' }) : '') + '</div><div class="u3-brk" aria-hidden="true"></div>';
   return h;
 }
 
 function cardMore(m) {
   var c = m.card, hidden = !!m.hidden;
+  if (hidden && m.hiddenChip) return '<div data-u3-halfend="1"></div>'; // the seller sees no sales, lane or pricing notes
   var h = '';
   h += '<div data-u3-halfend="1"></div>';
   h += salesCard(c);
@@ -20166,10 +20578,10 @@ function scanModeChip(m) {
   return '<button type="button" class="u3-modechip" data-u3="scanmode" data-u3-act="scanmode:' + (auto ? 'tap' : 'auto') + '" aria-label="' + (auto ? 'Scanning automatically. Tap to switch to tap to scan' : 'Tap to scan is on. Tap to scan automatically') + '">' + icon('scan', 16) + (auto ? 'Scanning automatically' : 'Tap to scan') + '</button>';
 }
 function idlePeek(m) {
+  if (m.hiddenChip) return '<div class="u3-peekrow"><div class="u3-id"><div class="t"><b>Ready for the next card</b><small>Point the camera at the card</small></div></div></div>';
   return '<div class="u3-peekrow" style="justify-content:space-between"><div class="u3-id"><div class="t"><b>Ready to scan</b><small>' + esc(m.kind === 'raw' ? 'Fill the frame with one card, then tap the camera' : m.scanModes && m.scanModes.mode === 'tap' ? 'Point at the label, then tap the camera' : 'Point at the label or the barcode') + '</small></div></div></div>' +
     modeSeg(m) + scanModeChip(m) + typingRow(m) + pileStrip(m) +
     '<div class="u3-acts" data-u3-peekend="1">' + button(m.manualOpen ? 'Close typing' : 'Type a cert', 'manual', { kind: 'secondary', icon: 'keyboard', grow: true }) +
-    '<button type="button" class="u3-disc" data-u3-act="hide" aria-label="' + (m.hidden ? 'Numbers are hidden' : 'Hide the numbers') + '">' + icon(m.hidden ? 'eye-off' : 'eye') + '</button>' +
     button('Settings', 'tab:settings', { kind: 'secondary', icon: 'gear', sm: true }) + '</div>' +
     // Keep a short, useful expanded stop. At the peek this row is below the fold and cannot receive focus.
     '<div class="u3-acts" style="padding-top:10px' + (m.stop === 'full' ? '' : ';visibility:hidden') + '">' +
@@ -20185,6 +20597,7 @@ function batchRow(r, hidden) {
     '<button type="button" class="u3-rm" data-u3-act="brm" data-key="' + esc(r.key) + '" aria-label="Remove ' + esc(r.name) + '"><span>' + icon('close', 16) + '</span></button></div>';
 }
 function batchBody(m) {
+  if (m.hiddenChip) return '<div data-u3-peekend="1">' + empty('Batch is for you, not the seller', 'Tap Hide seller to get back to your screen.', '', { icon: 'eye-off' }) + '</div>';
   var b = m.batch || { rows: [] };
   var hidden = !!m.hidden;
   var h = '';
@@ -20208,10 +20621,19 @@ function confirmCard(s, hidden, conds) {
   h += '<div class="u3-peekrow">' + pill(s.off ? (s.offLabel || 'Not buying this language') : 'Confirm this match', tone, s.off ? 'close' : 'alert') + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.alts > 1 ? '<button type="button" class="u3-chip" data-u3-raw="flip" data-sid="' + esc(s.id) + '">Switch print · ' + s.altAt + ' of ' + s.alts + ' matches</button>' : '') + '</div>';
   h += '<div class="u3-cm"><div class="pic">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="' + esc(s.name) + '" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div><div class="w"><b>' + esc(s.name) + '</b><small>' + esc([s.num, s.set].filter(Boolean).join(' · ')) + '</small>';
   if (arr(s.versions).length) h += '<div class="u3-chips">' + s.versions.map(function (v) { return chip(v, { kind: 'quiet' }); }).join('') + '</div>';
-  h += '<small>' + esc(s.hint || "Not sure it's this one.") + (s.versions && s.versions.length > 1 ? ' Pick the version to add it.' : '') + '</small>';
-  if (!hidden && s.upToCents != null && !s.notBought) h += '<small data-u3="upto">Up to ' + esc(s.upToText || '') + ' once you pick the version</small>';
+  var assume = arr(s.printings).length > 0; // the match is assumed (Josh 12/21): its offer shows at once, in one printing, with a switch to the others
+  h += '<small>' + esc(s.hint || "Not sure it's this one.") + (!assume && s.versions && s.versions.length > 1 ? ' Pick the version to add it.' : '') + '</small>';
+  if (!assume && !hidden && s.upToCents != null && !s.notBought) h += '<small data-u3="upto">Up to ' + esc(s.upToText || '') + ' once you pick the version</small>';
   if (s.notBought) h += '<small style="color:var(--u3-c-neg)">Not buying this printing or condition</small>';
   h += '</div></div>';
+  if (!s.off && assume && s.printings.length > 1) {
+    h += '<div class="u3-chips u3-printings" role="group" aria-label="Printing" data-u3="printings">' + s.printings.map(function (p) {
+      return '<button type="button" class="u3-chip u3-pchip" data-u3-raw="print" data-sid="' + esc(s.id) + '" data-val="' + esc(p.val) + '" aria-pressed="' + (p.on ? 'true' : 'false') + '"' + (p.on ? ' data-on="1"' : '') + '>' + esc(p.label) + '</button>';
+    }).join('') + '</div>';
+  } else if (!s.off && assume) {
+    h += '<div class="u3-chips u3-printings" data-u3="printings">' + chip(s.printings[0].label, { kind: 'quiet' }) + '</div>';
+  }
+  if (!s.off && assume && s.pv && !hidden) h += PreviewOffer.html(s.pv);
   if (!s.off) {
     // Josh 12/19: one dropdown, Near Mint picked unless the card already has another condition (most cards we take are NM).
     var curCond = s.condition || 'NM';
@@ -20220,25 +20642,35 @@ function confirmCard(s, hidden, conds) {
   // a slab the camera guessed as a raw card (Auto, 12/09): one tap goes back to the slab read, the match card goes away
   h += '<button type="button" class="u3-slabagain" data-u3-raw="slab" data-sid="' + esc(s.id) + '">' + icon('scan', 16) + 'It&#39;s a slab, scan again</button>';
   h += '<div class="u3-acts" data-u3-peekend="1">';
-  if (!s.off) h += (s.oneVersion ? button('Add to Sheet', 'raw', { data: { 'u3-raw': 'addit', sid: s.id }, icon: 'check' }) : button('Choose the version', 'raw', { data: { 'u3-raw': 'ver', sid: s.id }, icon: 'check' }));
+  if (!s.off && assume) h += button('Add to Sheet', 'raw', { data: { 'u3-raw': 'addit', sid: s.id, val: s.printing || '' }, icon: 'check' });
+  else if (!s.off) h += (s.oneVersion ? button('Add to Sheet', 'raw', { data: { 'u3-raw': 'addit', sid: s.id }, icon: 'check' }) : button('Choose the version', 'raw', { data: { 'u3-raw': 'ver', sid: s.id }, icon: 'check' }));
   h += button('Not this one', 'raw', { kind: s.off ? 'primary' : 'secondary', sm: !s.off, grow: !!s.off, data: { 'u3-raw': 'remove', sid: s.id } }) + '</div></section>';
   return h;
 }
 function rawRejection(s, hidden) {
   return !hidden && !s.buying && s.rejectionNote ? '<div class="u3-note u3-raw-why">' + esc(s.rejectionNote) + '</div>' : '';
 }
-function rawLineRow(s, hidden, first, conds) {
+function rawLineRow(s, hidden, first, conds, inPile) {
   var pv = !hidden && s.pv, open = !!(pv && s.pvOpen);
-  return '<div class="u3-row"' + (first ? ' data-u3-peekend="1"' : '') + ' data-rm="1" data-u3-slide="' + esc(s.id) + '"><div class="u3-thumb">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div><div><div class="u3-name">' + esc(s.name) + '</div><div class="u3-meta">' + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.printing ? chip(s.printing) : '') + (arr(conds).length > 1 ? '<select class="u3-condmini" data-u3-rawsel="cond" data-sid="' + esc(s.id) + '" aria-label="Condition">' + arr(conds).map(function (c) { return '<option value="' + esc(c) + '"' + (c === (s.condition || 'NM') ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' + (s.quantity > 1 ? chip('x' + s.quantity) : '') : chip(s.condition + (s.quantity > 1 ? ' x' + s.quantity : ''))) + '</div></div>' +
-    '<div class="u3-val' + (pv ? ' pv-raw-value' : '') + '"><div class="v u3-num"' + (!s.buying ? ' data-tone="neg"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? '' : s.payText) + '</div>' + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + (pv ? PreviewOffer.rawToggle(pv, open) : '') + '</div>' +
+  return '<div class="u3-row' + (inPile ? ' u3-rowtap" data-u3-act="rawpick" data-sid="' + esc(s.id) + '" role="button" tabindex="0" aria-label="Show ' + esc(s.name) + ' again' : '') + '"' + (first ? ' data-u3-peekend="1"' : '') + ' data-rm="1" data-u3-slide="' + esc(s.id) + '"><div class="u3-thumb">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div><div><div class="u3-name">' + esc(s.name) + '</div><div class="u3-meta">' + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.printing ? chip(s.printing) : '') + (arr(conds).length > 1 ? '<select class="u3-condmini" data-u3-rawsel="cond" data-sid="' + esc(s.id) + '" aria-label="Condition">' + arr(conds).map(function (c) { return '<option value="' + esc(c) + '"' + (c === (s.condition || 'NM') ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' + (s.quantity > 1 ? chip('x' + s.quantity) : '') : chip(s.condition + (s.quantity > 1 ? ' x' + s.quantity : ''))) + '</div></div>' +
+    '<div class="u3-val' + (pv ? ' pv-raw-value' : '') + '"><div class="v u3-num"' + (!s.buying ? ' data-tone="neg"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? offerTextOf(s.pv) : s.payText) + '</div>' + (hidden && offerTextOf(s.pv) ? '<div class="p">What They Offer</div>' : '') + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + (pv ? PreviewOffer.rawToggle(pv, open) : '') + '</div>' +
     '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button>' + rawRejection(s, hidden) + '</div>' +
-    (open ? PreviewOffer.html(pv) : '');
+    (open ? PreviewOffer.html(pv) : '') + (inPile && s.tools ? cardTools(s.tools, hidden) : '');
+}
+/** Pokemon and Magic, side by side on the Raw screen: each its own switch (aria-pressed), both can be on, the last one on stays on. */
+function gamesSeg(g) {
+  g = g || {};
+  return '<div class="u3-seg u3-games" role="group" aria-label="Games to search" data-u3="games">' +
+    '<button type="button" data-u3-act="game:pokemon" aria-pressed="' + (g.pokemon ? 'true' : 'false') + '">Pokemon</button>' +
+    '<button type="button" data-u3-act="game:magic" aria-pressed="' + (g.magic ? 'true' : 'false') + '"' + (g.offered ? '' : ' aria-disabled="true" data-off="1" title="Magic is not available right now"') + '>Magic</button></div>';
 }
 function rawBody(m) {
   var r = m.raw || { slides: [] };
   var hidden = !!(m.hidden || r.hidden);
   var sl = arr(r.slides);
+  var gamesRow = !hidden && m.games ? '<div class="u3-peekrow">' + gamesSeg(m.games) + '</div>' : '';
   var h = '<div class="u3-peekrow" style="justify-content:space-between"><span class="u3-eyebrow">Raw &middot; ' + (r.cards || 0) + ((r.cards || 0) === 1 ? ' card' : ' cards') + (!hidden && r.payText ? ' &middot; We pay <b class="u3-num" style="color:var(--u3-c-text)">' + esc(r.payText) + '</b>' : '') + '</span></div>';
+  h += gamesRow;
   var check = sl.filter(function (s) { return s.kind === 'check'; })[0];
   var failed = sl.filter(function (s) { return s.kind === 'failed'; })[0];
   var loading = sl.filter(function (s) { return s.kind === 'loading'; })[0];
@@ -20263,15 +20695,21 @@ function rawBody(m) {
 /** The camera overlay: the controls row, the viewfinder, the hint under it. */
 function camHtml(m) {
   m = m || {};
-  var kind = m.kind || 'slab';
+  var kind = m.kind === 'raw' ? 'raw' : 'slab'; // two segments, Slab and Raw: no Auto (Josh, 12/21)
+  var camOn = !(m.camOn === false || (m.camera && m.camera.off));
   var h = '<div class="u3-ctl"><button type="button" class="u3-disc" data-glass="1" data-u3-tab="home" aria-label="Home"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></button>' +
-    '<div class="u3-seg" data-glass="1" role="group" aria-label="What are you scanning">' + ['auto', 'slab', 'raw'].filter(function (k) { return m.rawAllowed !== false || k === 'slab'; }).map(function (k) { return '<button type="button" data-u3-act="kind:' + k + '" aria-pressed="' + (kind === k ? 'true' : 'false') + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>'; }).join('') + '</div>' +
+    '<div class="u3-seg" data-glass="1" role="group" aria-label="What are you scanning">' + ['slab', 'raw'].filter(function (k) { return m.rawAllowed !== false || k === 'slab'; }).map(function (k) { return '<button type="button" data-u3-act="kind:' + k + '" aria-pressed="' + (kind === k ? 'true' : 'false') + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>'; }).join('') + '</div>' +
     '<button type="button" class="u3-disc" data-glass="1" data-u3-act="manual" aria-label="' + (kind === 'raw' ? 'Search by card name' : 'Type a cert') + '" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '">' + icon('keyboard') + '</button>' +
     '<button type="button" class="u3-disc" data-glass="1" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button></div>';
   h += '<button type="button" class="u3-disc u3-calcfloat" data-glass="1" data-u3-act="k2:open" aria-label="Calculator">' + icon('calc') + '</button>';
   h += '<button type="button" class="u3-disc u3-flashfloat" data-glass="1" data-u3-act="flash" aria-label="Flashlight">' + icon('flash') + '</button>';
   if (m.zoom) h += '<button type="button" class="u3-disc u3-zoom" data-glass="1" data-u3-act="zoom" aria-label="Zoom ' + esc(m.zoom) + ', tap for the next">' + esc(m.zoom) + '</button>';
-  if (m.hiddenChip) h += '<button type="button" class="u3-hiddenchip" data-u3-act="unhide" aria-label="Numbers are hidden. Tap to show them">' + icon('eye-off', 16) + 'Hidden. Tap to show</button>';
+  // the tool row: one clear camera switch and one clear seller switch, always on Scan (Josh, 12/21). Seller view keeps only its own way back.
+  h += '<div class="u3-toolrow" data-u3="toolrow">';
+  if (!m.hiddenChip) h += '<button type="button" class="u3-toolpill" data-u3="camtoggle" data-u3-act="camtoggle" aria-pressed="' + (camOn ? 'true' : 'false') + '" aria-label="' + (camOn ? 'Camera is on. Tap to turn it off' : 'Camera is off. Tap to turn it on') + '">' + icon(camOn ? 'camera' : 'camera-off', 16) + '<span>' + (camOn ? 'Camera on' : 'Camera off') + '</span></button>';
+  if (m.hiddenChip) h += '<button type="button" class="u3-hiddenchip" data-u3="sellertoggle" data-u3-act="unhide" aria-pressed="true" aria-label="Seller view is on. Tap to go back to your screen">' + icon('eye-off', 16) + '<span>Hide seller</span></button>';
+  else h += '<button type="button" class="u3-toolpill" data-u3="sellertoggle" data-u3-act="hide" aria-pressed="false" aria-label="Show the seller view: only the card and what they are offered">' + icon('eye', 16) + '<span>Show seller</span></button>';
+  h += '</div>';
   if (m.camera && m.camera.off) {
     h += '<div class="u3-camoff" data-u3="camoff">' + empty('Camera is off for this app', kind === 'raw' ? 'Search by name or turn on the camera.' : m.camera.text || 'Turn it on, or type the cert number.', '', { icon: 'camera', bare: true }) + '<div class="u3-acts">' + button('Turn camera on', 'camon', { kind: 'secondary', sm: true }) + button(kind === 'raw' ? 'Find a card' : 'Type a cert', 'manual', { sm: true }) + '</div></div>';
     return h;
@@ -20317,9 +20755,45 @@ function renderScan(m) {
 //   m = { count, rows: [{ key, name, number, set, grade, grader, cert, imageUrl, payText, payKind ('' | 'no' | 'chk'), marketText, pctText, pending }],
 //         payText, marketText, underText, pctText, sentCount, canSheet, addable, sheetCounts, hidden, raw: { slides, payText, cards } }
 
+/** The small private form for what the buyer actually paid for ONE card ("Paid", Josh 12/21). p = { cents, open, err, draft }; kept on this phone only. */
+function paidForm(id, p) {
+  return '<form class="u3-form" data-u3-sform="paid" data-key="' + esc(id) + '"><input class="u3-in" name="paid" data-u3-keep="paid" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="7.00" value="' + esc(p.draft || '') + '" aria-label="What you paid for this card, in dollars"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Save</button></form>' +
+    '<p class="u3-note">What you actually paid for this card. Optional. Stays on this phone: never in an export, a copy or the seller view.</p>' +
+    (p.err ? '<p class="u3-reason" role="alert" data-u3="paid-err" style="color:var(--u3-c-neg)">' + esc(p.err) + '</p>' : '') +
+    '<div class="u3-acts">' + (isNum(p.cents) ? button('Clear', 'paid:clear', { kind: 'secondary', sm: true, data: { key: id } }) : '') + button('Cancel', 'paid:cancel', { kind: 'ghost', sm: true }) + '</div>';
+}
+/** The tools under one card, on the Pile and the Sheet: Edit offer (opens the offer pair, where a typed offer lives), Change price, and Paid.
+    t = { id, offerText, pv, pvOpen, price: { open, has, err, marketText, own } | null, paid: { cents, open, err, draft } | null, sheetPrice: { open, err, draft } | null }.
+    Nothing here ever changes What We Pay Them except Change price; Edit offer and Paid never touch a payout. */
+function cardTools(t, hidden) {
+  if (!t || hidden) return '';
+  var h = '<div class="u3-tools" data-u3="tools" data-tool-id="' + esc(t.id) + '">';
+  var btn = function (text, act, key, on) { return '<button type="button" class="u3-tbtn" data-u3-act="' + esc(act) + '" data-key="' + esc(key) + '"' + (on !== undefined ? ' aria-expanded="' + (on ? 'true' : 'false') + '"' : '') + '>' + esc(text) + '</button>'; };
+  if (t.pv) {
+    var c = PreviewOffer.comparison(t.pv.quote, t.pv.pref.cut, t.pv.pref.exact);
+    h += '<button type="button" class="u3-tbtn pv-raw" data-u3-act="pv:raw" data-pv-key="' + encodeURIComponent(t.pv.quote.key).replace(/'/g, '%27') + '" aria-expanded="' + (t.pvOpen ? 'true' : 'false') + '">' + (t.pvOpen ? 'Close offer' : 'Edit offer' + (c ? ' · ' + usd2(c.offer) : '')) + '</button>';
+  }
+  if (t.price) h += btn(t.price.has ? 'Price (edited)' : 'Change price', t.price.open ? 'pedit:cancel' : 'pedit:on', t.id, t.price.open);
+  if (t.sheetPrice) h += btn('Change price', t.sheetPrice.open ? 'paid:cancel' : 'rowprice:on', t.id, t.sheetPrice.open);
+  var paidId = t.paid ? t.paid.id || t.id : '';
+  if (t.paid) h += btn(isNum(t.paid.cents) ? 'Paid ' + usd2(t.paid.cents) : 'Paid', t.paid.open ? 'paid:cancel' : 'paid:on', paidId, t.paid.open);
+  h += '</div>';
+  if (t.price && t.price.open) h += priceEditBlock({ key: t.id, open: true, has: t.price.has, err: t.price.err, marketText: t.price.marketText }, false);
+  if (t.sheetPrice && t.sheetPrice.open) {
+    h += '<div class="u3-card" data-u3="rowprice" style="padding:10px 12px"><form class="u3-form" data-u3-sform="rowprice" data-key="' + esc(t.id) + '"><input class="u3-in" name="cost" data-u3-keep="cost" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="45 or 45.50" aria-label="New price for this card, in dollars"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Save</button></form>' +
+      (t.sheetPrice.err ? '<p class="u3-reason" role="alert" style="color:var(--u3-c-neg)">' + esc(t.sheetPrice.err) + '</p>' : '<p class="u3-note" style="margin-top:6px">The price this card is on the sheet at.</p>') + '<div class="u3-acts">' + button('Cancel', 'paid:cancel', { kind: 'ghost', sm: true }) + '</div></div>';
+  }
+  if (t.paid && t.paid.open) h += '<div class="u3-card" data-u3="paidform" style="padding:10px 12px">' + paidForm(paidId, t.paid) + '</div>';
+  if (t.pv && t.pvOpen) h += PreviewOffer.html(t.pv, t.pv.of);
+  return h;
+}
+
 function pileRow(r, hidden) {
   var bad = r.payKind === 'no', wait = r.payKind === 'chk';
   var gradeNum = String(r.grade || '').replace(/^[A-Za-z]+\s+/, '');
+  return pileRowCard(r, hidden, bad, wait, gradeNum) + cardTools(r.tools, hidden);
+}
+function pileRowCard(r, hidden, bad, wait, gradeNum) {
   return '<div class="u3-row u3-rowtap" data-rm="1" data-u3-row="' + esc(r.key) + '" data-u3-act="pick" data-key="' + esc(r.key) + '" role="button" tabindex="0" aria-label="Show ' + esc(r.name) + ' again">' + thumbHtml(r.imageUrl, r.grader) +
     '<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, gradeNum, r.grade) + (r.set ? '<span>' + esc(r.set) + '</span>' : '') + '</div></div>' +
     '<div class="u3-val"><div class="v u3-num"' + (bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + esc(r.payText || (r.pending ? 'Pricing' : '')) + '</div>' + (!hidden && r.pctText && r.marketText && !bad && !wait ? '<div class="p">' + esc(r.pctText) + ' of ' + esc(r.marketText) + ' market</div>' : '') + '</div>' +
@@ -20353,6 +20827,7 @@ RENDER.pile = function (m) {
   var h = header('Pile', { back: 'tab:scan', right: '<button type="button" class="u3-disc" data-u3-act="hide" aria-label="' + (hidden ? 'Numbers are hidden' : 'Hide the numbers') + '">' + icon(hidden ? 'eye-off' : 'eye') + '</button>', sub: 'This visit · ' + n + (n === 1 ? ' card' : ' cards') + (m.sentCount ? ' · ' + m.sentCount + ' on the Sheet' : n ? ' · nothing sent yet' : '') });
   if (!n && !rawLines.length) return h + '<div class="u3-scroll">' + card(empty('Nothing in the pile yet', 'Scan a slab and it lands here with what it pays.', '', { icon: 'box', button: { text: 'Scan a slab', act: 'tab:scan' } })) + '</div>';
   h += '<div class="u3-scroll">';
+  h += '<p class="u3-note u3-pilewhy" data-u3="pile-why"><b>Pile</b>: the cards you are pricing for the seller in front of you right now. <b>Sheet</b>: where cards are saved for the week.</p>';
   if (n) {
     h += '<section class="u3-block" data-u3="pile-total">';
     if (m.payText) {
@@ -20367,7 +20842,7 @@ RENDER.pile = function (m) {
     if (m.checkNote) h += '<p class="u3-note" style="display:flex;gap:8px;align-items:flex-start;color:var(--u3-c-warn)">' + icon('alert', 18) + '<span>' + esc(m.checkNote) + '</span></p>';
   }
   if (rawLines.length) {
-    h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-raw"><h2 style="padding:10px 0 2px">' + icon('box', 16) + 'Raw cards' + (!hidden && m.raw.payText ? '<span style="margin-left:auto;font-weight:700">We pay ' + esc(m.raw.payText) + '</span>' : '') + '</h2>' + rawLines.map(function (s) { return rawLineRow(s, hidden, false, m.raw && m.raw.conditions); }).join('') + '</section>';
+    h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-raw"><h2 style="padding:10px 0 2px">' + icon('box', 16) + 'Raw cards' + (!hidden && m.raw.payText ? '<span style="margin-left:auto;font-weight:700">We pay ' + esc(m.raw.payText) + '</span>' : '') + '</h2>' + rawLines.map(function (s) { return rawLineRow(s, hidden, false, m.raw && m.raw.conditions, true); }).join('') + '</section>';
   }
   h += '</div>';
   return h;
@@ -20377,7 +20852,7 @@ function pileBar(m) {
   m = m || {};
   var n = arr(m.rows).length;
   if (!n && !(m.raw && arr(m.raw.slides).length)) return '';
-  return button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan' }) + (m.canSheet && m.addable ? button('Add ' + m.addable + ' to Sheet', 'psheet', { icon: 'sheet' }) : '');
+  return button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan' }) + (m.canSheet && m.addable ? button('Add all to sheet', 'psheet', { icon: 'sheet' }) : '');
 }
 
 // ── Home, Open and Locks (group 2) ──────────────────────────────────────────
@@ -20715,6 +21190,12 @@ function pctOf(a, b) {
   var p = a / b * 100;
   return (p >= 10 ? Math.round(p) : Math.round(p * 10) / 10) + '%';
 }
+/** "Dec 21, 3:45 PM": when a buy (one Add to Sheet batch) was made. */
+function whenText(ms) {
+  if (!isNum(ms) || ms <= 0) return '';
+  var d = new Date(ms), hr = d.getHours(), mn = d.getMinutes();
+  return MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + (hr % 12 || 12) + ':' + (mn < 10 ? '0' : '') + mn + (hr < 12 ? ' AM' : ' PM');
+}
 function dayText(ms) {
   if (!isNum(ms) || ms <= 0) return '';
   var d = new Date(ms);
@@ -20764,13 +21245,13 @@ function pileCostBlock(p) {
   items.forEach(function (it) {
     var pr = profitOf(it);
     h += '<section class="u3-card u3-pcost" data-u3="pilecost" data-pile="' + esc(it.id) + '">' +
-      '<div class="u3-pchd"><b>Pile ' + esc(it.n) + '</b><span>' + esc(it.count) + (it.count === 1 ? ' card' : ' cards') + '</span>' + (it.review ? chip('Check this cost', { tone: 'warn' }) : '') + '</div>' +
-      '<div class="u3-pcrow">' + cell('Paid for pile', isNum(it.paidCents) ? usd2(it.paidCents) : 'Not entered') + cell('Expected profit', pr === null ? '-' : usd2(pr), pr === null ? '' : pr < 0 ? 'neg' : 'pos') +
+      '<div class="u3-pchd"><b>Buy ' + esc(it.n) + '</b>' + (it.at ? '<span>' + esc(whenText(it.at)) + '</span>' : '') + '<span>' + esc(it.count) + (it.count === 1 ? ' card' : ' cards') + '</span>' + (it.review ? chip('Check this cost', { tone: 'warn' }) : '') + '</div>' +
+      '<div class="u3-pcrow">' + cell('Paid for this buy', isNum(it.paidCents) ? usd2(it.paidCents) : 'Not entered') + cell('Expected profit', pr === null ? '-' : usd2(pr), pr === null ? '' : pr < 0 ? 'neg' : 'pos') +
       (it.editing ? '' : '<button type="button" class="u3-link" data-u3-act="pcost:edit:' + esc(it.id) + '">' + icon('sheet', 16) + (isNum(it.paidCents) ? 'Edit cost' : 'Add cost') + '</button>') + '</div>';
-    if (it.review) h += '<p class="u3-note" data-u3="pcost-review">Cards were taken off this pile. The cost you entered is kept. Check it, then Save.</p>';
+    if (it.review) h += '<p class="u3-note" data-u3="pcost-review">Cards were taken off this buy. The cost you entered is kept. Check it, then Save.</p>';
     if (it.editing) {
-      h += '<div class="u3-pcform"><label class="u3-fl"><span>Paid for pile ($)</span><input class="u3-in" data-pcost="1" data-u3-keep="pilecost" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="490.00" value="' + esc(it.draft || '') + '" aria-label="Paid for this pile, in dollars"></label>' +
-        '<p class="u3-note">Optional. One total for the whole pile. Stays on this phone: never in an export, a copy or the seller view.</p>' +
+      h += '<div class="u3-pcform"><label class="u3-fl"><span>Paid for this buy ($)</span><input class="u3-in" data-pcost="1" data-u3-keep="pilecost" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="490.00" value="' + esc(it.draft || '') + '" aria-label="Paid for this buy, in dollars"></label>' +
+        '<p class="u3-note">Optional. One total for everything you added in this batch. Stays on this phone: never in an export, a copy or the seller view.</p>' +
         (it.err ? '<p class="u3-pcerr" role="alert" data-u3="pcost-err">' + esc(it.err) + '</p>' : '') +
         '<div class="u3-acts">' + button('Save', 'pcost:save:' + it.id, { icon: 'check', grow: true, sm: true }) + button('Cancel', 'pcost:cancel', { kind: 'secondary', grow: true, sm: true }) + '</div></div>';
     }
@@ -20781,7 +21262,7 @@ function pileCostBlock(p) {
     var allOk = costed === items.length && items.every(function (it) { return isNum(it.payoutCents); });
     if (allOk) {
       var paid = items.reduce(function (a, it) { return a + it.paidCents; }, 0), pay = items.reduce(function (a, it) { return a + it.payoutCents; }, 0), net = pay - paid;
-      h += '<section class="u3-card u3-pcost" data-u3="pilecost-all"><div class="u3-pchd"><b>All piles</b></div><div class="u3-pcrow">' + cell('Paid', usd2(paid)) + cell('Expected profit', usd2(net), net < 0 ? 'neg' : 'pos') + '</div></section>';
+      h += '<section class="u3-card u3-pcost" data-u3="pilecost-all"><div class="u3-pchd"><b>All buys</b></div><div class="u3-pcrow">' + cell('Paid', usd2(paid)) + cell('Expected profit', usd2(net), net < 0 ? 'neg' : 'pos') + '</div></section>';
     } else {
       h += '<p class="u3-note" data-u3="pilecost-all">' + esc(costed + ' of ' + items.length + ' costs entered') + '</p>';
     }
@@ -20799,7 +21280,7 @@ function sheetRow(c, hidden, coll, titles, photos) {
   if (c.lockChip && !c.bad) sub += (sub ? ' &middot; ' : '') + esc(c.lockChip);
   var right = '<div class="u3-val"><div class="v u3-num"' + (paid === null || paid === undefined ? ' data-tone="warn"' : '') + '>' + (paid === null || paid === undefined ? (c.payoutReview ? 'Payout under review' : 'No price') : esc(usd(paid))) + '</div>' + (sub ? '<div class="p">' + sub + '</div>' : '') + '</div>';
   return '<button type="button" class="u3-row u3-srow" data-u3-act="detail" data-key="' + esc(c.key) + '" data-u3-row="' + esc(c.key) + '" aria-label="Open ' + esc(nm || 'cert ' + c.cert) + '">' + thumbHtml(photos && photos[String(c.cert).replace(/^0+(?=d)/, '')] || '', c.grader, nm || ((c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert)) +
-    '<div><div class="u3-name">' + title + '</div><div class="u3-meta">' + (c.grader ? chip(String(c.grader).toUpperCase(), { kind: 'quiet' }) : '') + (coll && c.listName ? chip(c.listName, { kind: 'quiet' }) : '') + '<span>Added ' + esc(dayText(c.at)) + '</span></div></div>' + right + '</button>';
+    '<div><div class="u3-name">' + title + '</div><div class="u3-meta">' + (c.grader ? chip(String(c.grader).toUpperCase(), { kind: 'quiet' }) : '') + (coll && c.listName ? chip(c.listName, { kind: 'quiet' }) : '') + '<span>Added ' + esc(dayText(c.at)) + '</span></div></div>' + right + '</button>' + cardTools(c.tools, hidden);
 }
 /** A raw card's row on the Sheet: photo, name, set and number, the printing and condition (x quantity), our payout with its percent of the card's market, and a Remove. r = one row of m.rawSheet.rows. */
 function rawSheetRow(r, hidden) {
@@ -20809,7 +21290,7 @@ function rawSheetRow(r, hidden) {
   return '<div class="u3-row" data-rm="1" data-u3-rawrow="' + esc(r.id) + '"><div class="u3-thumb u3-rthumb">' + (r.imageUrl ? '<img src="' + esc(r.imageUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>' +
     '<div><div class="u3-name">' + esc(r.name) + '</div>' + (sub ? '<div class="u3-note" style="margin:0">' + esc(sub) + '</div>' : '') + '<div class="u3-meta">' + chip('Raw', { kind: 'quiet' }) + chip(r.lang || 'EN', { kind: 'quiet' }) + (r.printing ? chip(r.printing) : '') + chip((r.condition || 'NM') + (r.quantity > 1 ? ' x' + r.quantity : '')) + '</div></div>' +
     '<div class="u3-val"><div class="v u3-num"' + (!r.buying ? ' data-tone="neg"' : r.pick ? ' data-tone="warn"' : '') + '>' + esc(r.payText || '') + '</div>' + ((pct || mk) ? '<div class="p">' + esc([pct, mk].filter(Boolean).join(' · ')) + '</div>' : '') + '</div>' +
-    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(r.id) + '" aria-label="Take ' + esc(r.name) + ' off the Sheet"><span>' + icon('close', 16) + '</span></button>' + rawRejection(r, hidden) + '</div>';
+    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(r.id) + '" aria-label="Take ' + esc(r.name) + ' off the Sheet"><span>' + icon('close', 16) + '</span></button>' + rawRejection(r, hidden) + '</div>' + cardTools(r.tools, hidden);
 }
 /** The raw cards' total (what we pay for the cards we buy, with its percent of their market) and the list. raw = m.rawSheet. */
 function rawSheetBlock(raw, hidden, asking) {
@@ -21183,8 +21664,8 @@ function srw(iconName, title, sub, right, act, o) {
   o = o || {};
   return '<button type="button" class="u3-srw"' + (o.tone ? ' data-tone="' + esc(o.tone) + '"' : '') + ' data-u3-act="' + esc(act) + '"><span class="ic">' + icon(iconName, 20) + '</span><span class="tx"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' + (right ? '<span class="rt">' + esc(right) + '</span>' : '') + (o.noChev ? '' : icon('chevron', 18)) + '</button>';
 }
-function srwToggle(iconName, on, act, title, sub) {
-  return '<button type="button" class="u3-srw u3-togrow" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-u3-act="' + esc(act) + '"><span class="ic">' + icon(iconName, 20) + '</span><span class="tx"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><i class="u3-tog"><u></u></i></button>';
+function srwToggle(iconName, on, act, title, sub, disabled) {
+  return '<button type="button" class="u3-srw u3-togrow" role="switch" aria-checked="' + (on ? 'true' : 'false') + '"' + (disabled ? ' aria-disabled="true" data-off="1"' : '') + ' data-u3-act="' + esc(act) + '"><span class="ic">' + icon(iconName, 20) + '</span><span class="tx"><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><i class="u3-tog"><u></u></i></button>';
 }
 function setGroup(title, inner, id) { return inner ? '<h3 class="u3-gh">' + esc(title) + '</h3><section class="u3-card u3-sgrp" data-u3="' + id + '">' + inner + '</section>' : ''; }
 /** Settings > External scanner (an Eyoyo-style Bluetooth or USB scanner that types like a keyboard). e = { on, last: { text, tone, when } | null }. The switch is per phone. */
@@ -21209,6 +21690,11 @@ RENDER.settings = function (m) {
   h += setGroup('Camera', cam, 'camera');
   // Raw cards (singles) are their own group: Japanese SLABS are bought and price as usual, Japanese RAW cards are not (Josh 12/10)
   var rawRows = '';
+  // the games the Raw camera and name search look at: Pokemon on by default, Magic its own switch, both can be on (Josh 12/21)
+  if (m.games) {
+    rawRows += srwToggle('box', !!m.games.pokemon, 'game:pokemon', 'Pokemon', m.games.pokemon ? 'On: photo matches and name search' : 'Off');
+    rawRows += srwToggle('box', !!m.games.magic, 'game:magic', 'Magic', !m.games.offered ? 'Not available right now' : m.games.magic ? 'On: name search finds Magic cards' : 'Off', !m.games.offered);
+  }
   arr(m.rawScope).forEach(function (s) { rawRows += srwToggle('box', !!s.on, 'rawscope:' + s.id, s.name + ' raw', s.locked ? (s.on ? 'On: the raw cards we buy' : 'Not buying') : 'Photo matches look at these'); });
   if (rawRows) h += setGroup('Raw cards we buy', rawRows + '<p class="u3-note" style="padding:4px 14px 12px">Raw means a card out of a slab. We buy English raw cards. We do not buy Japanese raw cards. Japanese PSA slabs are bought and price as usual.</p>', 'rawscope');
   if (m.ext) h += setGroup('External scanner', extScannerRows(m.ext), 'extscan');
@@ -21226,6 +21712,7 @@ RENDER.settings = function (m) {
   var themes = '<div class="u3-themes" role="group" aria-label="Color theme">' + THEME_DEFS.filter(function (t) { return !t.red; }).map(themeBtn).join('') + '</div>' +
     '<div class="u3-note" style="padding:0 14px">Red themes</div><div class="u3-themes" role="group" aria-label="Red themes">' + THEME_DEFS.filter(function (t) { return t.red; }).map(themeBtn).join('') + '</div>';
   h += setGroup('Theme', themes, 'theme');
+  if (m.testMode) h += setGroup('Practice', srw('lock', 'Test mode', 'Try locks, the Sheet and the 3 AM queue on fake data. Nothing is real and nothing reaches Triumph.', '', 'testmode'), 'testmode'); // owner only (and the Preview app): the page opens ?test=1
   var acct = srw('close', m.armedOut ? 'Tap again to log out' : 'Log out', 'Signs you out on this phone', '', 'signout', { tone: 'neg', noChev: true }) + srw('trash', 'Delete account', 'Opens the account window. You confirm with your password there.', '', 'delete', { tone: 'neg' });
   h += setGroup('Account', acct, 'account');
   return h + '</div>';
@@ -21295,7 +21782,9 @@ var CALC_KEYS = [
 ];
 /** The number and the small line over it (what changes at every key). */
 function calcOutHtml(st) {
-  return '<div class="u3-calcpend">' + esc(Calc.pending(st)) + '</div><div class="u3-calcnum" data-u3="calc-num">' + esc(Calc.display(st)) + '</div>';
+  var res = Calc.result(st), exp = Calc.expression(st);
+  // like a normal calculator: the whole sum on the line over the answer ("5 × 5", "5 × 5 ="), the answer under it, one size per line
+  return '<div class="u3-calcpend" data-u3="calc-expr"' + (exp.length > 24 ? ' data-len="long"' : '') + '>' + esc(exp) + '</div><div class="u3-calcnum" data-u3="calc-num"' + (res.length > 14 ? ' data-len="xl"' : res.length > 9 ? ' data-len="long"' : '') + '>' + esc(res) + '</div>';
 }
 /** The whole panel: a dim backdrop (a tap closes it), the number, and the 4 x 5 keys. */
 function calcPanelHtml(st) {
@@ -24402,6 +24891,28 @@ function sheetHasMagic(settings) {
 }
 /** The game on screen: 'magic' only when it is offered (the Magic book is in and the sheet has a Magic row) and this device chose it; else 'pokemon'. */
 function gameNow(saved, offered) { return offered === true && saved === 'magic' ? 'magic' : 'pokemon'; }
+/** Which games the Raw camera and the typing search (Josh, 12/21: Pokemon is on by default, Magic is its own switch, both can be on).
+    saved is 'pokemon' (also nothing saved), 'magic' (only Magic, the old Magic scope) or 'both'. Magic that is not offered is never on. */
+function gamesNow(saved, offered) {
+  if (offered !== true) return { pokemon: true, magic: false };
+  if (saved === 'magic') return { pokemon: false, magic: true };
+  if (saved === 'both') return { pokemon: true, magic: true };
+  return { pokemon: true, magic: false };
+}
+/** The value to keep after one game is switched on or off. The last game that is on stays on (nothing on would search nothing). Magic cannot be switched on when it is not offered. */
+function gameSet(saved, offered, which, on) {
+  var g = gamesNow(saved, offered);
+  if (which !== 'pokemon' && which !== 'magic') return g.pokemon && g.magic ? 'both' : g.magic ? 'magic' : 'pokemon';
+  if (which === 'magic' && offered !== true) return 'pokemon';
+  g[which] = !!on;
+  if (!g.pokemon && !g.magic) g[which] = true;
+  return g.pokemon && g.magic ? 'both' : g.magic ? 'magic' : 'pokemon';
+}
+/** The other state of one game: gameSet with it flipped. */
+function gameToggle(saved, offered, which) {
+  var g = gamesNow(saved, offered);
+  return gameSet(saved, offered, which, which === 'magic' ? !g.magic : !g.pokemon);
+}
 
 // ── the scan scope: which card languages a photo match may come back as (Josh, 12/1) ───────────────────────────────────────
 // A small control on the Raw and Auto camera: "Pokémon English" and "Pokémon Japanese" checkboxes, kept on this device. A photo match
@@ -25419,6 +25930,11 @@ function createSinglesFlow(deps) {
     return String(Math.round(p * c) / 100) + '%';
   }
   /** "80% of market": the one percent and what it is a percent of ('' when the line has no percent). */
+  /** What the offer pair needs of one priced row: the market it is a percent of and the rate it pays on it (the condition's share included), or null when the row is not a priced one. */
+  function offerFigures(row) {
+    if (!row || row.outcome !== 'priced' || !(row.basisCents > 0)) return null;
+    return { basis: row.basisCents, rate: row.pct * (row.condPct == null ? 100 : row.condPct) / 100, payCents: row.lineCents };
+  }
   function linePctWords(row) {
     var t = linePct(row);
     if (!t) return '';
@@ -25663,14 +26179,14 @@ function createSinglesFlow(deps) {
     CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, reviewStamp: reviewStamp, stampQuery: stampQuery, search: search, photoResult: photoResult, assumedNoStamp: assumedNoStamp, stampTwinsOf: stampTwinsOf, swapLineCard: swapLineCard, preferPlainTwin: preferPlainTwin,
     cardById: cardById, imageUrl: imageUrl, printingsOf: printingsOf, defaultPrinting: defaultPrinting, priceFor: priceFor,
     applyLive: applyLive, newPick: newPick, onlyPrinting: onlyPrinting, lowestPrinting: lowestPrinting, reassume: reassume, hasEdition: hasEdition, autoLowestPrinting: autoLowest, variantQuotes: variantQuotes, upTo: upTo, pickQuote: pickQuote, editPick: editPick, setPickQuantity: setPickQuantity,
-    fmt: fmt, excludedBy: excludedBy, whyText: whyText, rejectionNote: rejectionNote, payView: payView, linePay: linePay, linePct: linePct, linePctWords: linePctWords, totalsView: totalsView,
+    offerFigures: offerFigures, fmt: fmt, excludedBy: excludedBy, whyText: whyText, rejectionNote: rejectionNote, payView: payView, linePay: linePay, linePct: linePct, linePctWords: linePctWords, totalsView: totalsView,
     shareText: shareText, photoOutcome: photoOutcome, typedOutcome: typedOutcome, soleMatchAdds: soleMatchAdds, afterRead: afterRead, languageGate: languageGate, textFirst: textFirst,
     loadPile: loadPile, savePile: savePile, loadToCheck: loadToCheck, saveToCheck: saveToCheck,
     // engine-free
     printingLabel: printingLabel, setTitle: setTitle, plural: plural, matchMeta: matchMeta, lineMeta: lineMeta, shortName: shortName,
     cardLabel: cardLabel, addedNote: addedNote, headerInfo: headerInfo, cameraHint: cameraHint, cameraView: cameraView, isTap: isTap,
     SCOPE_KEY: SCOPE_KEY, readScope: readScope, scanScope: scanScope, scopeToggle: scopeToggle, scopeCandidates: scopeCandidates,
-    GAME_KEY: GAME_KEY, MAGIC_PHOTO_LINE: MAGIC_PHOTO_LINE, MAGIC_MAX_FLIP: MAGIC_MAX_FLIP, isMagicCard: isMagicCard, sheetHasMagic: sheetHasMagic, gameNow: gameNow,
+    GAME_KEY: GAME_KEY, MAGIC_PHOTO_LINE: MAGIC_PHOTO_LINE, MAGIC_MAX_FLIP: MAGIC_MAX_FLIP, isMagicCard: isMagicCard, sheetHasMagic: sheetHasMagic, gameNow: gameNow, gamesNow: gamesNow, gameSet: gameSet, gameToggle: gameToggle,
     LIVE_MAX_AGE_MS: LIVE_MAX_AGE_MS, liveFromLines: liveFromLines, freshLive: freshLive, staleLiveIds: staleLiveIds,
     lineOf: lineOf, pickLine: pickLine, addPick: addPick, undoPick: undoPick, removeCopies: removeCopies,
     CARD_RATIO: CARD_RATIO, guideRect: guideRect, guideCrop: guideCrop,
@@ -25700,6 +26216,9 @@ window.SinglesFlow = {
   isMagicCard: isMagicCard,
   sheetHasMagic: sheetHasMagic,
   gameNow: gameNow,
+  gamesNow: gamesNow,
+  gameSet: gameSet,
+  gameToggle: gameToggle,
   printingLabel: printingLabel,
   setTitle: setTitle,
   plural: plural,
@@ -27233,7 +27752,7 @@ window.SinglesPrice = {
     // the card panel: which card shows (its slide id and place), the ids drawn last time (a new one is a new scan: jump to it), a card to
     // show next no matter what, each unsure card's flip and its condition / how many until it goes on the list
     var deckIds = [], deckAt = 0, deckCur = null, jumpTo = null, deckNoClickUntil = 0;
-    var flips = {}, itemOpts = {};
+    var flips = {}, itemOpts = {}, printSel = {}; // printSel: the printing picked on a Confirm card ("qid:productId" -> "Holofoil"); Holofoil is the default
     var reviewOpen = false, verFor = null; // verFor: the slide id whose Select version sheet is open
     // One scanner, one screen (Penguin, 11/26): this pane's screen is Scan's only screen, for every signed-in Scan (raw cards or not), with
     // the page's ONE camera (host.cameraOn / cameraOff / cameraState) and the Auto | Slab | Raw switch. The raw-card engine (the card list,
@@ -27744,7 +28263,11 @@ window.SinglesPrice = {
     function rawAllowed() { return available(); }
     function sessionStore() { try { return window.sessionStorage || null; } catch (e) { return null; } }
     /** The switch's choice (Auto when none): this page's copy first, else the app session's. */
-    function kindChosen() { return kindMine || window.OneScan.loadKind(sessionStore()); }
+    function kindChosen() {
+      if (kindMine) return kindMine;
+      if (window.IOP_TEST_ALLOW_AUTO) { try { return window.OneScan.normalizeKind(sessionStore().getItem(window.OneScan.KIND_KEY)); } catch (e) { return 'auto'; } } // (a test of the old Auto code: it opens on Auto as it did)
+      return window.OneScan.loadKind(sessionStore()); // Slab or Raw: an old saved Auto, or nothing saved, is Slab
+    }
     /** What the screen does now: the choice, or Slab for a login without raw cards. */
     function kindNow() { return window.OneScan.effectiveKind(kindChosen(), rawAllowed()); }
     function readsBarcodes() { return window.OneScan.readsBarcodes(kindChosen(), rawAllowed()); }
@@ -27821,7 +28344,7 @@ window.SinglesPrice = {
     /** The switch: Auto | Slab | Raw. Kept for the app session. Only the tray, the frame's hint and how the camera reads change: the
         camera, the frame, the buttons, the tray's place, the switch and the tab bar stay exactly where they are. */
     function setKind(k, opts) {
-      var next = window.OneScan.normalizeKind(k);
+      var next = window.IOP_TEST_ALLOW_AUTO ? window.OneScan.normalizeKind(k) : window.OneScan.uiKind(k); // two segments (Slab, Raw): an Auto from an older caller lands on Slab (only a test may still ask for the old Auto code)
       kindMine = next;
       clearShots(); // a tap made in another mode never fires in this one (Raw, Auto, Raw is not the same Raw)
       window.OneScan.saveKind(sessionStore(), next);
@@ -28443,7 +28966,7 @@ window.SinglesPrice = {
     function slabAgain(sid) {
       if (!on) return;
       if (sid) removeSlide(sid);
-      if (kindNow() === 'raw') { try { setKind('auto'); } catch (e) { /* the switch stays */ } }
+      if (kindNow() === 'raw') { try { setKind('slab'); } catch (e) { /* the switch stays */ } }
       var r = null, box = lastTapBox;
       try { r = el.cam.getBoundingClientRect(); } catch (e) { r = null; }
       if (!box && r) box = { x: r.width / 2, y: r.height / 2 };
@@ -28596,14 +29119,32 @@ window.SinglesPrice = {
         if (lab && lab.classList) lab.classList.toggle('sc-sg-scope-off', !p[1].enabled || magic);
       });
       if (el['scope-mtg-l']) el['scope-mtg-l'].hidden = !offered;
-      if (el['scope-mtg']) el['scope-mtg'].checked = magic;
+      if (el['scope-mtg']) el['scope-mtg'].checked = gamesInfo().magic;
       if (el['scope-note']) { el['scope-note'].hidden = !magic; if (magic) el['scope-note'].textContent = flow.MAGIC_PHOTO_LINE; }
     }
     // ── Magic (singles/MAGIC.md): its own card list, typed search only; offered only with BOTH the book and a Magic rate row ───────────
     /** Offered: the Magic book is loaded AND the rate sheet has a row for Magic. Without both, nothing of Magic shows and nothing is fetched. */
     function magicOffered() { try { return !!(flow && mtgIdx && flow.sheetHasMagic(settings)); } catch (e) { return false; } }
-    /** The Magic scope is on: offered, and this device chose it. */
-    function magicOn() { try { return !!flow && flow.gameNow(getKey(GAME_KEY), magicOffered()) === 'magic'; } catch (e) { return false; } }
+    /** Which games are on (Josh, 12/21): { offered, pokemon, magic }. Pokemon is on unless this device turned it off; Magic only when offered and chosen; both can be on. */
+    function gamesInfo() {
+      var offered = magicOffered(), g = { pokemon: true, magic: false };
+      try { if (flow) g = flow.gamesNow(getKey(GAME_KEY), offered); } catch (e) { g = { pokemon: true, magic: false }; }
+      return { offered: offered, pokemon: !!g.pokemon, magic: !!g.magic };
+    }
+    /** Magic ALONE is the scope: no photo is matched and typing searches the Magic list. With Pokemon on too, a photo is a Pokemon photo and typing tries Pokemon first, then Magic. */
+    function magicOn() { try { var g = gamesInfo(); return g.magic && !g.pokemon; } catch (e) { return false; } }
+    /** One game switched on or off; the last one on stays on. */
+    function gameSwitch(which, on) {
+      try {
+        var cur = gamesInfo();
+        if (which === 'magic' && !cur.offered) return; // not offered: nothing changes, nothing is kept
+        var want = on === undefined ? !(which === 'magic' ? cur.magic : cur.pokemon) : !!on;
+        setKey(GAME_KEY, flow.gameSet(getKey(GAME_KEY), cur.offered, which, want));
+      } catch (e) { /* stays */ }
+      clearShots(); // a queued tap was for the other scope
+      render();
+    }
+    /** The old camera pill's Magic box (the v2 screens): it is still the either-or scope switch it always was. The v3 Pokemon / Magic pair is gameSwitch. */
     function gameTap(wantMagic) {
       setKey(GAME_KEY, wantMagic ? 'magic' : 'pokemon');
       clearShots(); // a queued tap was for the other scope
@@ -29612,7 +30153,7 @@ window.SinglesPrice = {
       askLive([line.productId]);
     }
     /** "Add" on an unsure card whose card has ONE priced version: nothing to select, so it goes on the list in that version. */
-    function addOnlyVersion(sid) {
+    function addOnlyVersion(sid, printing) {
       if (!sid || sid.indexOf('q:') !== 0) return;
       var qid = Number(sid.slice(2));
       var item = queued(qid);
@@ -29620,8 +30161,21 @@ window.SinglesPrice = {
       var fo = flipOf(item);
       var card = fo.list[fo.f.at];
       var only = card && !flow.isOffCard(card) ? flow.printingsOf(card) : [];
-      if (only.length !== 1) { openVersions(sid); return; }
-      pickFromCheck(qid, card.productId, only[0]);
+      var chosen = printing && only.indexOf(printing) >= 0 ? printing : only.length === 1 ? only[0] : null;
+      if (!chosen) { openVersions(sid); return; }
+      pickFromCheck(qid, card.productId, chosen);
+      render();
+    }
+    /** A printing tapped on a Confirm card: the offer shows in that one. Nothing is added until Add. */
+    function setPrint(sid, printing) {
+      if (!sid || sid.indexOf('q:') !== 0 || !printing) return;
+      var qid = Number(sid.slice(2));
+      var item = queued(qid);
+      if (!item) return;
+      var fo = flipOf(item);
+      var card = fo.list[fo.f.at];
+      if (!card || flow.isOffCard(card) || flow.printingsOf(card).indexOf(printing) < 0) return;
+      printSel[qid + ':' + card.productId] = printing;
       render();
     }
     /** A version picked on an unsure card: THAT card goes on the list in THAT printing (with the condition and count set on it). */
@@ -29636,7 +30190,7 @@ window.SinglesPrice = {
       var p = flow.addPick(pile, pk, flow.priceFor(card, pk.printing, liveMap), now());
       if (!p.lineKey) { bad(); say("This card has no TCGplayer price, so it can't go on the list."); return; }
       queue = queue.filter(function (q) { return q.id !== qid; });
-      delete flips[qid]; delete itemOpts[qid];
+      delete flips[qid]; delete itemOpts[qid]; delete printSel[qid + ':' + card.productId];
       lastAdded = p;
       lastAddedFrom = item;
       jumpTo = 'l:' + p.lineKey;
@@ -29693,12 +30247,14 @@ window.SinglesPrice = {
         return;
       }
       if (/^\d{7,}$/.test(q.replace(/\s+/g, ''))) { slabScanned(); return; }
-      var magic = magicOn(); // the Magic scope types against the Magic card list; every other case is the Pokemon list, as ever
+      var magic = magicOn(); // Magic alone types against the Magic card list; Pokemon on (alone or with Magic) types against the Pokemon list first, as ever
+      var alsoMagic = !magic && gamesInfo().magic && !!mtgIdx; // both games on: a name the Pokemon list does not know is looked up in Magic
       var book = magic ? mtgIdx : idx;
       if (!book) { say(bookFailed ? "The card list didn't load, so typing can't find cards yet." : 'The card list is still loading…'); ensureData(); return; }
       if (!magic && flow.stampQuery(q)) { bad(); showToast('Not buying stamped or Play! Pokémon cards.', null, true); return; }
       var res = magic ? flow.search(book, q, { limit: flow.MAGIC_MAX_FLIP }) : flow.reviewStamp(book, flow.search(book, q), settings);
       var top = res.candidates[0];
+      if (!top && alsoMagic) { magic = true; book = mtgIdx; res = flow.search(book, q, { limit: flow.MAGIC_MAX_FLIP }); top = res.candidates[0]; }
       if (!top) { bad(); showToast(magic ? 'No Magic card found for "' + q + '". Try the whole card name, like Lightning Bolt.' : 'No card found for "' + q + '". Try the name and the number, like Pikachu 25.', null, true); return; }
       el.search.value = '';
       try { el.search.blur(); } catch (e) { /* fine */ }
@@ -30184,6 +30740,22 @@ window.SinglesPrice = {
             if (card.groupId === 24722 || card.groupId === 24837 || /30th Celebration/i.test(card.name)) o.hint += ' The 30th logo is OK.';
           }
           o.condition = oo.condition; o.quantity = oo.quantity;
+          // Josh 12/21: assume the match. Its offer shows at once, in Holo (the main printing) unless the card has no Holo, with a one-tap switch to its other printings.
+          var plist = !off && flow.buysCard(buyLanguages(), card) ? flow.printingsOf(card) : [];
+          if (plist.length) {
+            var psel = printSel[item.id + ':' + card.productId];
+            if (plist.indexOf(psel) < 0) psel = plist.indexOf('Holofoil') >= 0 ? 'Holofoil' : flow.defaultPrinting(card);
+            o.printing = psel;
+            o.printings = plist.map(function (p) { return { val: p, label: flow.printingLabel(p), on: p === psel }; });
+            if (settings && psel) {
+              var prc = flow.priceFor(card, psel, liveMap);
+              var prow = flow.pickQuote(lines, { card: card, printing: psel, condition: oo.condition, quantity: oo.quantity, lineKey: null }, prc, settings);
+              o.marketCents = prc.market == null ? null : prc.market;
+              var pfig = flow.offerFigures(prow);
+              if (pfig) { o.payCents = pfig.payCents; o.payText = flow.fmt(pfig.payCents); o.offerBasis = pfig.basis; o.offerRate = pfig.rate; }
+              else if (prow) o.notBought = true;
+            }
+          }
           if (settings && !off) { var quotes = flow.variantQuotes(lines, card, { condition: oo.condition, quantity: 1 }, settings, liveMap); var best = quotes ? flow.upTo(quotes) : null; o.upToCents = best; o.upToText = best == null ? '' : flow.fmt(best); o.notBought = !!(quotes && quotes.length && quotes.every(function (q) { return q.outcome === 'rejected'; })); }
         } else if (s.kind === 'failed') {
           var fi = queued(s.qid);
@@ -30203,7 +30775,8 @@ window.SinglesPrice = {
       else if (act === 'remove') removeSlide(sid);
       else if (act === 'flip') flipSlide(sid);
       else if (act === 'ver') openVersions(sid);
-      else if (act === 'addit') addOnlyVersion(sid);
+      else if (act === 'addit') addOnlyVersion(sid, val);
+      else if (act === 'print') setPrint(sid, val);
       else if (act === 'retry') retrySlide(sid);
       else if (act === 'type') openType(null);
       else if (act === 'slab') slabAgain(sid);
@@ -30888,6 +31461,8 @@ window.SinglesPrice = {
       v3: function (sid, act, val) { return act === undefined ? v3Model() : v3Act(sid, act, val); },
       // UX v3 Sheet: the raw list as the Sheet's raw rows, and as words for Copy list / CSV (v3Sheet() -> model, v3Sheet('text', kind) -> { ok, text, name, words })
       rawSheets: rawSheets,
+      // Raw games: games() -> { offered, pokemon, magic }, gameSwitch(which, on?) flips one ('pokemon' | 'magic')
+      games: gamesInfo, gameSwitch: gameSwitch,
       v3Sheet: function (act, kind) { return act === 'text' ? v3SheetText(kind) : v3Sheet(); },
       // UX v3: when the card matcher is in a short load back-off (epoch ms), else null
       backoff: function () { try { return live && live.photoBackoffUntil ? live.photoBackoffUntil() : null; } catch (e) { return null; } },
@@ -37301,6 +37876,7 @@ var CompsPane = (function () {
       trayUp: call('trayUp'), backWanted: call('backWanted', false), back: call('back', false),
       // UX v2: what the raw tray holds, which pile the tray shows, and whether it is pulled up (no pane: nothing)
       rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null), backoff: call('backoff', null),
+      games: call('games', null), gameSwitch: call('gameSwitch', null),
     };
   })(window.SinglesPane);
   // The Sheet tab (rates-portal/sheet-pane.html, its own <script> after the Sheet core): reached the same way, through a guard that
@@ -39096,7 +39672,7 @@ var CompsPane = (function () {
         sport: SportCore.mapSport({ category: lookup.category }, title), year: SportCore.mapYear({ year: lookup.year }, title), language: PriceCore.languageOf(title),
         avgStatus: 'pending', avg3Cents: null, avgReason: null,
         // Triumph's own percent for this card: only an owner's lookup carries it (the function sends it to nobody else); shown on the owner's scan card, never used to price
-        lockRatePct: lookup.lockRatePct !== null && lookup.lockRatePct !== undefined && lookup.lockRatePct !== '' && isFinite(Number(lookup.lockRatePct)) ? Number(lookup.lockRatePct) : null
+        lockRatePct: ux3IsOwner() && lookup.lockRatePct !== null && lookup.lockRatePct !== undefined && lookup.lockRatePct !== '' && isFinite(Number(lookup.lockRatePct)) ? Number(lookup.lockRatePct) : null
       };
       // the function sends the TABLE rate; Triumph pays the overstock rate when the card's range is full (the owner's allocation, when it is loaded, says so)
       try {
@@ -40955,6 +41531,8 @@ var CompsPane = (function () {
       }
       function settle(r) {
         var b = r.body && typeof r.body === 'object' ? r.body : {};
+        // Triumph's own rate, the owner's lane view and our cut are the owner's alone: any other login's answer is dropped of them on arrival (LockMode.scrubOwnerOnly)
+        try { b = LockMode.scrubOwnerOnly(b, roleState() === 'owner'); } catch (eS) { b = {}; }
         // a frozen sourcer: the paused screen, not an error under a card
         if (r.res.status === 403 && b.code === 'FROZEN') { showPaused(); return { ok: false, status: 403, body: b, frozen: true }; }
         if (r.res.status === 403 && session) checkPaused(session.access_token); // a 403 that does not say why: the login's own sourcers row does
@@ -41968,9 +42546,9 @@ var CompsPane = (function () {
       if (lockAdj <= price.payoutCents) return price;
       // Where the account may see Triumph's own percentage (the owner and the test logins), compare on the SAME basis as our row: its percent plus the points
       // we keep (OfferCut, 5 unless the owner changed it in Settings), against the portal's percent, so a lock only wins when the portal's percent is above that.
-      var tri = item.lockRatePct;
+      var tri = ux3IsOwner() ? item.lockRatePct : null;
       if (tri !== null && tri !== undefined && isFinite(Number(tri)) && typeof price.pct === 'number' && Number(tri) <= price.pct + OfferCut.offerCutPoints(ownerOfferCut())) return price;
-      var row = price.row && typeof price.row === 'object' ? Object.assign({}, price.row, { label: 'Triumph lock rate (higher than our rate)' }) : price.row;
+      var row = price.row && typeof price.row === 'object' ? Object.assign({}, price.row, { label: ux3IsOwner() ? 'Triumph lock rate (higher than our rate)' : 'Your lock payout (higher than our rate)' }) : price.row;
       return Object.assign({}, price, { payoutCents: lockAdj, pct: lockPctAdj, basis: 'lock', basisCents: lockMkt > 0 ? lockMkt : price.basisCents, rateName: 'Triumph lock', row: row, lockRate: true, lockCents: cents, lockPct: pct, adjusted: lockAdj !== cents ? adjPts : 0 });
     }
     /** What came in about a card from the function (or a lock) can change which price is higher: price the pile again. */
@@ -42010,7 +42588,7 @@ var CompsPane = (function () {
       var forLine = lk.plKey !== currentKey
         ? '<p class="sc-pl-for">' + esc((parts.card ? parts.card + (parts.number ? ' ' + parts.number : '') : 'Cert ' + item.cert) + (item.grade ? ', ' + String(item.grader || '').toUpperCase() + ' ' + item.grade : '')) + '</p>' : '';
       // Only the owner and the test logins are sent Triumph's own percentage (lockRatePct): their card shows it beside the offer.
-      var lockRate = !st.noRate && item.lockRatePct !== null && item.lockRatePct !== undefined && isFinite(Number(item.lockRatePct))
+      var lockRate = ux3IsOwner() && !st.noRate && item.lockRatePct !== null && item.lockRatePct !== undefined && isFinite(Number(item.lockRatePct))
         ? '<div class="sc-pl-sub sc-pl-rate">' + esc('Lock rate (what we get) ' + (Math.round(Number(LockMode.triumphRateNow(item, lk.alloc).pct) * 100) / 100) + '%' + (LockMode.triumphRateNow(item, lk.alloc).full ? ' (range full: overstock rate)' : '')) + '</div>' : '';
       var you = !showYou ? '' : '<div class="sc-pl-you"' + (st.dim ? ' data-dim' : '') + '><div class="sc-pl-key">' + esc(youKey) + '</div>' +
         '<div class="sc-pl-val">' + esc(st.big) + '</div>' + (st.sub ? '<div class="sc-pl-sub">' + esc('You get ' + st.sub) + '</div>' : '') + lockRate + '</div>';
@@ -42446,11 +43024,13 @@ var CompsPane = (function () {
         var sum = 0, known = true;
         p.certs.forEach(function (ct) { var c = present[ct]; if (c && typeof c.costCents === 'number') sum += c.costCents; else known = false; });
         var ed = ux3.pileEdit && ux3.pileEdit.id === p.id ? ux3.pileEdit : null;
-        return { id: p.id, n: i + 1, count: p.certs.length, payoutCents: known ? sum : null, paidCents: p.cents, review: p.review, editing: !!ed, err: ed ? ed.err || '' : '', draft: ed ? ed.draft : '' };
+        return { id: p.id, n: i + 1, at: p.at || ux3BuyTime(p.id), count: p.certs.length, payoutCents: known ? sum : null, paidCents: p.cents, review: p.review, editing: !!ed, err: ed ? ed.err || '' : '', draft: ed ? ed.draft : '' };
       });
       return items.length ? { sheetId: visit.id, items: items } : null;
     }
     function arr0(a) { return Array.isArray(a) ? a : []; }
+    /** A buy saved before it carried a time still has one in its id ('p' + the time in base 36). */
+    function ux3BuyTime(id) { var n = parseInt(String(id || '').slice(1, 9), 36); return n > 1.5e12 && n < 4e12 ? n : null; }
     function ux3PileAct(act) {
       var pb = ux3Piles(), rest = act.slice(6), sid = null;
       if (!pb) return;
@@ -42476,6 +43056,69 @@ var CompsPane = (function () {
       try { setAdjust(gap ? -gap : 0); } catch (e) { /* this device keeps it */ }
       return ok;
     }
+    // What the buyer actually PAID for one card (Josh 12/21): this phone only, per signed-in user. Never a payout, a lock, an export or the seller view.
+    var ux3PaidStore = null;
+    function ux3Paid() {
+      if (typeof PreviewOffer === 'undefined' || typeof PreviewOffer.createPaid !== 'function') return null;
+      var id = viewer().id;
+      if (!id) return null;
+      if (typeof IOPDemo !== 'undefined' && IOPDemo.state && IOPDemo.state.active) id = 'demo:' + id;
+      if (!ux3PaidStore || ux3PaidStore.uid !== id) {
+        var st = null;
+        try { st = window.localStorage; } catch (err) { /* session only */ }
+        ux3PaidStore = PreviewOffer.createPaid(st, id);
+      }
+      return ux3PaidStore;
+    }
+    function ux3PaidModel(pkey) {
+      var pb = ux3Paid();
+      if (!pb || sellerMode) return null;
+      var t = ux3.tool, open = !!(t && t.kind === 'paid' && t.key === pkey);
+      return { cents: pb.get(pkey), open: open, err: open ? t.err || '' : '', draft: open ? t.draft || '' : '' };
+    }
+    function ux3PaidAct(act, a) {
+      var pb = ux3Paid(), key = a.getAttribute('data-key') || '';
+      if (act === 'paid:cancel') { ux3.tool = null; ux3.peditKey = null; ux3.peditErr = ''; ux3Render(); return; }
+      if (!pb || !key) return;
+      if (act === 'paid:on') { var cur = pb.get(key); ux3.tool = { kind: 'paid', key: key, err: '', draft: typeof cur === 'number' ? (cur / 100).toFixed(2) : '' }; ux3.peditKey = null; ux3Render(); return; }
+      if (act === 'paid:clear') { if (!pb.set(key, null)) ux3Toast('Saved for this session only'); ux3.tool = null; ux3Render(); return; }
+    }
+    function ux3PaidSave(key, text) {
+      var pb = ux3Paid();
+      if (!pb || !key) return;
+      var r = PreviewOffer.parseCost(text);
+      if (r.error) { ux3.tool = { kind: 'paid', key: key, err: r.error, draft: String(text || '') }; ux3Render(); return; }
+      if (!pb.set(key, r.empty ? null : r.cents)) ux3Toast('Saved for this session only');
+      ux3.tool = null; ux3Render();
+    }
+    /** A Sheet row's own price (the price this card is on the sheet at): the same call the card's detail editor makes. */
+    function ux3RowPriceSave(key, text) {
+      var cp = null;
+      try { cp = SheetPane.v3('setcost', key, text); } catch (e) { cp = null; }
+      Promise.resolve(cp).then(function (r) {
+        if (r && r.ok) { ux3.tool = null; ux3Render(); return; }
+        ux3.tool = { kind: 'rowprice', key: key, err: (r && r.words) || 'Type the price in dollars, like 45 or 45.50.' }; ux3Render();
+      });
+    }
+    /** The buttons under one Pile row for a slab: Edit offer, Change price, Paid. */
+    function ux3PileTools(r) {
+      if (sellerMode || !r || !r.key) return null;
+      var e = pileEntry(r.key);
+      if (!e) return null;
+      var t = { id: r.key, pv: null, pvOpen: false, price: null, paid: ux3PaidModel('c:' + (r.grader || '') + ':' + r.cert) };
+      if (t.paid) t.paid.id = 'c:' + (r.grader || '') + ':' + r.cert;
+      var ovr = pileAdjust.overrides[r.key] || null, book = ux3PvBook();
+      if (book && !ovr && !r.payKind && !r.pending && e.price) {
+        var pm = ux3PvModel(book, PreviewOffer.slab(r.key, e.price, null));
+        if (pm) { t.pv = pm; t.pvOpen = pm.quote.key === ux3PvRawOpen; pm.of = ''; pm.routeWord = ''; }
+      }
+      if (!lkOn()) {
+        var mk = null;
+        try { mk = compedOf(e); } catch (eM) { mk = null; }
+        t.price = { open: ux3.peditKey === r.key, has: !!ovr, marketText: mk != null ? money(mk) : '', err: ux3.peditKey === r.key ? (ux3.peditErr || '') : '' };
+      }
+      return t;
+    }
     function ux3PvModel(book, quote, prefKey) {
       if (!book || !quote) return null;
       return ux3PvRows[quote.key] = { quote: quote, prefKey: prefKey || quote.key, pref: book.read(prefKey || quote.key) };
@@ -42486,6 +43129,12 @@ var CompsPane = (function () {
       if (!book) return;
       var keys = [];
       raw.slides.forEach(function (s) {
+        if (s.kind === 'check') { // a match waiting for Add: its offer pair is on the card at once (Josh 12/21)
+          if (s.payCents == null || s.off) return;
+          var cq = PreviewOffer.raw({ id: s.id, kind: 'line', buying: true, pick: false, offerAddedAt: 'c:' + (s.printing || ''), offerBasis: s.offerBasis, offerPct: s.offerRate, payCents: s.payCents, quantity: s.quantity });
+          if (cq) { keys.push(cq.key); s.pv = ux3PvModel(book, cq); }
+          return;
+        }
         if (s.kind !== 'line') return;
         keys.push('r:' + s.id + ':' + s.offerAddedAt);
         s.pv = ux3PvModel(book, PreviewOffer.raw(s));
@@ -42497,7 +43146,7 @@ var CompsPane = (function () {
       var box = el && el.closest ? el.closest('[data-pv-key]') : null;
       if (!box || sellerMode || !ux3PvBook()) return null;
       var key = decodeURIComponent(box.getAttribute('data-pv-key'));
-      if (key.slice(0, 2) === 's:' && key.replace(/~p$/, '') !== 's:' + currentKey) return null;
+      if (key.slice(0, 2) === 's:' && ux3.tab !== 'pile' && key.replace(/~p$/, '') !== 's:' + currentKey) return null; // (a Pile row's offer pair is for that row's card, not the one on Scan)
       return ux3PvRows[key] || null;
     }
     function ux3PvRange(ev) {
@@ -42531,10 +43180,11 @@ var CompsPane = (function () {
       ev.preventDefault(); ev.stopPropagation();
       var book = ux3PvBook(), model = ux3PvOf(f);
       if (!book || !model) return;
-      var cut = PreviewOffer.cutForOffer(model.quote, (f.querySelector('input') || {}).value);
-      if (cut === null) { ux3Toast('Type the offer in dollars, like 435'); return; }
-      window.__pvPriceOpen = '';
-      if (!book.set(model.prefKey || model.quote.key, cut)) ux3Toast('Offer saved for this session only');
+      // "Edit offer": the dollars agreed with the seller, shown exactly as typed in What They Offer. It never changes What We Pay Them.
+      var typed = PreviewOffer.exactForOffer(model.quote, (f.querySelector('input') || {}).value);
+      if (typed.error) { window.__pvPriceErr = typed.error; ux3Render(); var pin2 = ux3.root && ux3.root.querySelector('[data-pv-priceform] input'); if (pin2) pin2.focus(); return; }
+      window.__pvPriceOpen = ''; window.__pvPriceErr = '';
+      if (!book.setExact(model.prefKey || model.quote.key, typed.cents)) ux3Toast('Offer saved for this session only');
       ux3Render();
     }
     function ux3PvAct(act, el) {
@@ -42554,9 +43204,10 @@ var CompsPane = (function () {
           if (!PreviewOffer.points(val)) return;
           saved = book.set(model.prefKey || key, val);
         }
-        if (act === 'pv:price') { window.__pvPriceOpen = window.__pvPriceOpen === key ? '' : key; ux3Render(); var pin = ux3.root && ux3.root.querySelector('[data-pv-priceform] input'); if (pin) pin.focus(); return; }
-        if (act === 'pv:seller') { // Josh 12/20 (design "Show seller"): a full screen for the seller: the card and what they are offered, never our payout
-          var cmp = PreviewOffer.comparison(model.quote, model.pref.cut);
+        if (act === 'pv:price') { window.__pvPriceOpen = window.__pvPriceOpen === key ? '' : key; window.__pvPriceErr = ''; ux3Render(); var pin = ux3.root && ux3.root.querySelector('[data-pv-priceform] input'); if (pin) pin.focus(); return; }
+        if (act === 'pv:seller') { try { setSellerMode(true); } catch (eS) { /* stays */ } ux3Render(); return; } // Josh 12/21: the card's Show seller is the same switch as the one in Scan's header
+        if (act === 'pv:seller-old') { // (the 12/20 overlay, kept off: Show seller is the whole screen now)
+          var cmp = PreviewOffer.comparison(model.quote, model.pref.cut, model.pref.exact);
           var pvBox = el.closest('[data-u3-slide]'), pvTh = ux3.root.querySelector('.u3-sbody .u3-thumb'); var nm = ((pvBox && pvBox.querySelector('.u3-name')) || (pvTh && pvTh.parentElement && pvTh.parentElement.querySelector('b')) || {}).textContent || '';
           var sv = document.createElement('div'); sv.id = 'pv-sellerview'; sv.setAttribute('role', 'dialog'); sv.setAttribute('aria-label', 'Offer for the seller');
           sv.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#050a12;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center';
@@ -42587,6 +43238,7 @@ var CompsPane = (function () {
       c.conf = c.status && c.status.stars != null ? Ux2.confNumber(c.status.stars) : null;
       c.verdict = Ux2.verdictOf(c);
       c.destPick = ux3Dest[currentKey] || '';
+      try { c.inPile = !!pileEntry(currentKey); } catch (eIP) { c.inPile = true; }
       if (c.offer) c.offer.cents = Number(String(c.offer.dollars).replace(/[^\d]/g, '')) || 0;
       var meta = currentKey && pileMeta[currentKey];
       var f = !lkOn() && meta && meta.facts ? meta.facts : null;
@@ -42663,13 +43315,13 @@ var CompsPane = (function () {
       c.pvs = null;
       try {
         var pvb = ux3PvBook(), lb0 = c.lock && c.lock.buttons && c.lock.buttons[0] ? c.lock.buttons[0] : null;
-        if (pvb && !sellerMode && li && lb0 && (lb0.act === 'lock' || lb0.act === 'queue') && !lb0.disabled && hasNumber(li.youGetPct) && Number(li.marketValue) > 0) {
+        if (pvb && li && lb0 && (lb0.act === 'lock' || lb0.act === 'queue') && !lb0.disabled && hasNumber(li.youGetPct) && Number(li.marketValue) > 0) {
           var pbasis = Math.round(Number(li.marketValue) * 100), ppaid = hasNumber(li.youGetDollars) ? Math.round(Number(li.youGetDollars) * 100) : null;
           var pmod = ux3PvModel(pvb, PreviewOffer.portal('s:' + currentKey + '~p', pbasis, Number(li.youGetPct), ppaid), 's:' + currentKey);
           if (pmod) { pmod.of = 'of ' + money(pbasis).replace(/\.00$/, '') + ' Triumph market'; pmod.routeWord = 'Portal rate'; c.pvs = { portal: pmod, sheet: null }; }
         }
         // an owner with no lock item: the portal figure is Triumph's lane rate on the card's Triumph market, so he can see what it pays him (selecting it only ever opens the Open screen)
-        else if (pvb && !sellerMode && !li && c.ownerRoute && c.ownerRoute.kind === 'open' && ofx && typeof ofx.lockRatePct === 'number' && isFinite(ofx.lockRatePct)) {
+        else if (pvb && !li && c.ownerRoute && c.ownerRoute.kind === 'open' && ofx && typeof ofx.lockRatePct === 'number' && isFinite(ofx.lockRatePct)) {
           var tv = triumphValue(f);
           if (typeof tv === 'number' && tv > 0) {
             var omod = ux3PvModel(pvb, PreviewOffer.portal('s:' + currentKey + '~p', tv, ofx.lockRatePct, null), 's:' + currentKey);
@@ -42683,11 +43335,11 @@ var CompsPane = (function () {
       // the old screen's editor), typed as dollars or a percent of market. Pricing screens only (never a lock-only sourcer), never in hide mode.
       try {
         var pe = !lkOn() && currentKey ? pileEntry(currentKey) : null;
-        if (pe && !sellerMode) {
+        if (pe) {
           var ovr = pileAdjust.overrides[currentKey] || null, mkt = compedOf(pe);
           c.edit = { key: currentKey, open: ux3.peditKey === currentKey, has: !!ovr, marketText: mkt != null ? money(mkt) : '', err: ux3.peditKey === currentKey ? (ux3.peditErr || '') : '' };
           var book = ux3PvBook();
-          if (book && !ovr && c.offer && c.verdict && c.verdict.kind === 'yes') {
+          if (book && !ovr && c.offer && c.verdict && (c.verdict.kind === 'yes' || (c.verdict.kind === 'check' && c.avgPending))) { // a card still waiting for its average is priced already (Card Ladder value): show the pair; a provisional price is refused in PreviewOffer.slab
             var lockBasis = li && Number(li.marketValue) > 0 ? Math.round(Number(li.marketValue) * 100) : cl;
             c.pv = ux3PvModel(book, PreviewOffer.slab(currentKey, pe.price, lockBasis));
             if (c.pv) {
@@ -42701,7 +43353,11 @@ var CompsPane = (function () {
         }
       } catch (e) { /* no editor on this card */ }
       var bd = c.breakdown && Array.isArray(c.breakdown.rows) ? c.breakdown : null;
-      c.breakdown = bd ? { rows: bd.rows.map(function (r) { return { label: r.k || '', value: r.v || '', note: r.sub || '' }; }).filter(function (r) { return r.label && r.value; }), notes: Array.isArray(bd.notes) ? bd.notes : [] } : null;
+      c.breakdown = bd ? { rows: bd.rows.map(function (r) { return { label: r.k || '', value: r.v || '', note: r.sub || '' }; }).filter(function (r) { return r.label && r.value; }), notes: Array.isArray(bd.notes) ? bd.notes : [], words: Array.isArray(bd.words) ? bd.words : [] } : null;
+    }
+    /** The camera is on (running or starting) and was not turned off: what the Camera on / off switch on Scan says. */
+    function ux3CamOn() {
+      try { if (cameraTurnedOff || camChoiceNow() === false) return false; return !!(cam || cameraStarting || surfBusy()); } catch (e) { return true; }
     }
     function ux3ScanModel() {
       var m = ux2ScanModel();
@@ -42714,13 +43370,15 @@ var CompsPane = (function () {
       // The shared camera pane is on even for a slabs-only login. Match the scanner's actual mode permissions.
       try { m.rawAllowed = !!(singlesOn() && oneScreen() && SinglesPane.rawAllowed()); } catch (e) { m.rawAllowed = false; }
       m.kind = m.rawAllowed ? (rs.kind || 'slab') : 'slab';
-      m.rawPanel = rs.panel;
+      m.rawPanel = rs.panel && (m.kind === 'raw' || !ux3SlabPinned(currentKey)); // a Pile card was tapped: its slab card shows, not the raw tray, until another card is read
       m.noPile = !!m.noBatch;
       m.typedWords = Ux2.typedWords(m.kind);
       m.canSheet = false;
       try { m.canSheet = !!SheetPane.canAdd(); } catch (e) { m.canSheet = false; }
       m.added = ux3.added && ux3.added === currentKey;
       m.hiddenChip = !!sellerMode;
+      m.camOn = ux3CamOn();
+      try { m.games = SinglesPane.rawAllowed() ? SinglesPane.games() : null; } catch (eG) { m.games = null; }
       try { var smi = window.IOPAccount && typeof window.IOPAccount.scanModes === 'function' ? window.IOPAccount.scanModes() : null; m.scanModes = smi && smi.supported ? smi : null; } catch (e) { m.scanModes = null; } // Scan says "Scanning automatically" / "Tap to scan" (the Settings switch)
       try { var ze = document.getElementById('sc-sg-zoom'); m.zoom = ze && !ze.hidden ? String(ze.textContent || '').trim() : ''; } catch (e) { m.zoom = ''; }
       if (m.kind === 'raw' || m.rawPanel) { m.raw = SinglesPane.v3(); if (m.raw) m.raw.hidden = !!sellerMode || !!m.raw.hidden; m.noPile = true; }
@@ -42779,6 +43437,7 @@ var CompsPane = (function () {
       var raw = null;
       try { raw = SinglesPane.v3(); } catch (e) { raw = null; }
       ux3PvRaw(raw);
+      try { (raw && raw.slides || []).forEach(function (s) { if (s.kind === 'line') { var pd = ux3PaidModel('r:' + s.id); if (pd) { pd.id = 'r:' + s.id; s.tools = { id: 'r:' + s.id, paid: pd }; } } }); } catch (eT) { /* no Paid on raw lines */ }
       return {
         count: pm.count, payText: hasPrice ? pm.total || money(pay) : '', payLabel: ux2PayLabel() === 'We pay' ? 'You pay' : 'Your offer', hidden: !!sellerMode,
         marketText: mk > 0 ? money(mk).replace(/\.00$/, '') : '', pctText: mk > 0 && pay > 0 ? Ux2.pctText(Math.round(pay / mk * 1000) / 10) : '', underText: mk > pay && pay > 0 ? money(mk - pay).replace(/\.00$/, '') : '',
@@ -42788,7 +43447,8 @@ var CompsPane = (function () {
           return {
             key: r.key, name: r.name, number: r.number, set: r.set, grade: r.grade, cert: r.cert, grader: r.grader, imageUrl: r.imageUrl,
             payText: st && st.text ? String(st.text).replace(/^(Your offer|We pay)\s+/, '') : '', payKind: st && (st.kind === 'chk' || st.kind === 'no') ? st.kind : '',
-            marketText: r.market || (per[r.key] ? per[r.key].market : ''), pctText: r.pct || (per[r.key] ? per[r.key].pct : ''), pending: r.pending
+            marketText: r.market || (per[r.key] ? per[r.key].market : ''), pctText: r.pct || (per[r.key] ? per[r.key].pct : ''), pending: r.pending,
+            tools: ux3PileTools({ key: r.key, grader: r.grader, cert: r.cert, payKind: st && (st.kind === 'chk' || st.kind === 'no') ? st.kind : '', pending: r.pending })
           };
         })
       };
@@ -42834,6 +43494,14 @@ var CompsPane = (function () {
     }
     // The owner's "offer the seller" cut (Triumph minus N points). Per phone, owner only; display only. Default 5 (OfferCut.OFFER_CUT_POINTS_DEFAULT).
     function ux3IsOwner() { try { return barRole() === 'owner'; } catch (e) { return false; } }
+    /** Test mode may be entered by the owner, and from the Preview app's practice world (a demo session); never from inside test mode itself, never by a real sourcer. */
+    function ux3TestAllowed() {
+      try {
+        var st = typeof IOPDemo !== 'undefined' && IOPDemo.state ? IOPDemo.state : null;
+        if (st && st.test) return false;
+        return ux3IsOwner() || !!(st && st.active);
+      } catch (e) { return false; }
+    }
     function ownerOfferCut() {
       var raw = null;
       try { raw = localStorage.getItem(OfferCut.OFFER_CUT_KEY); } catch (e) { raw = null; }
@@ -42852,7 +43520,7 @@ var CompsPane = (function () {
       return o === null ? '' : (Math.round(o * 100) / 100) + '%';
     }
     function ux3OpenGroups() {
-      var v = Ux2.openView(lk.alloc, { cat: ux3.cat, expanded: ux3.exp, fullsOpen: {}, owner: !!(lk.alloc && lk.alloc.ownerView === true), offerCut: ownerOfferCut() });
+      var v = Ux2.openView(lk.alloc, { cat: ux3.cat, expanded: ux3.exp, fullsOpen: {}, owner: !!(ux3IsOwner() && lk.alloc && lk.alloc.ownerView === true), offerCut: ownerOfferCut() });
       ux3.cat = v.cat;
       var fixRow = function (r) { return { range: r.range.replace('-', ' to '), rules: r.rules, usedPct: r.usedPct, leftText: r.leftText, pct: r.pct, rateOnScan: r.rateOnScan, scanText: r.scanText, state: r.state, stateText: r.stateText, note: r.note, room: r.room, offer: r.offer }; };
       v.groups = v.groups.map(function (g) {
@@ -42875,7 +43543,7 @@ var CompsPane = (function () {
       if (m.unavailable) return m;
       m.loading = lk.mode === 'check' || (lk.allocBusy && !lk.alloc);
       m.hasAlloc = !!lk.alloc; m.err = lk.allocErr || '';
-      m.ownerView = !!(lk.alloc && lk.alloc.ownerView === true); // the owner's read-only view: the percent is what Triumph pays us, before any cut
+      m.ownerView = !!(ux3IsOwner() && lk.alloc && lk.alloc.ownerView === true); // the owner's read-only view: the percent is what Triumph pays us, before any cut
       if (lk.alloc && lk.alloc.ownLookupsCounted) m.notes.push(LockMode.ALLOC_NOTES.counted);
       // the owner reads the same lanes read-only, at Triumph's own percent: sourcers see their cut less (the function says how many points)
       // the owner set an overstock (backfill) rate of their own for a category: say so, and warn when it is above Triumph's number (locks still record the lower one)
@@ -42886,7 +43554,7 @@ var CompsPane = (function () {
           m.notes.unshift('Backfill for ' + label + ' is set by us to match what the Triumph rep confirmed: ' + o.override + '%' + (o.triumph === null || o.triumph === undefined || Number(o.triumph) === Number(o.override) ? '' : ' (Triumph\'s page still shows ' + o.triumph + '%)') + '. Sourcers see it minus their cut.');
         });
       } catch (eO) { /* the note is optional */ }
-      if (lk.alloc && lk.alloc.ownerView === true) m.notes.unshift('You are looking at this as the owner: the percents are what we are paid, and nothing here can be locked. Sourcers see ' + (Number(lk.alloc.sourcerCutPoints) > 0 ? lk.alloc.sourcerCutPoints + ' points' : 'a little') + ' less.');
+      if (ux3IsOwner() && lk.alloc && lk.alloc.ownerView === true) m.notes.unshift('You are looking at this as the owner: the percents are what we are paid, and nothing here can be locked. Sourcers see ' + (Number(lk.alloc.sourcerCutPoints) > 0 ? lk.alloc.sourcerCutPoints + ' points' : 'a little') + ' less.');
       var v = ux3OpenGroups();
       m.cats = v.cats; m.label = v.label; m.groups = v.groups; m.pots = v.pots; m.empty = v.empty;
       m.overstock = v.overstock || null; // the Overstock row under the lanes (the owner's carries paid and offer; the render drops it with Hide staff numbers)
@@ -43250,6 +43918,16 @@ var CompsPane = (function () {
       try { pile.list().forEach(function (c) { var mt = pileMeta[pileMetaKey(c.grader, c.certKey)]; var u = mt && mt.facts ? CardView.photoSrc(mt.facts.imageUrl) : ''; if (u) lkPhotoNote({ cert: c.cert != null ? c.cert : c.certKey, imageUrl: u }); }); } catch (e) { /* the map below is what there is */ }
       m.photos = lkPhotos.map;
       try { m.piles = ux3PilesModel(m.visit, raw.sheets); } catch (e) { m.piles = null; }
+      try {
+        if (!sellerMode) {
+          arr0(m.visit && m.visit.cards).forEach(function (c) {
+            var pkey = 'c:' + (c.grader || '') + ':' + c.cert, pd = ux3PaidModel(pkey), tl = ux3.tool;
+            var canPrice = !c.lockChip && !c.lot && !c.bad;
+            c.tools = { id: c.key, paid: pd ? Object.assign(pd, { id: pkey }) : null, sheetPrice: canPrice ? { open: !!(tl && tl.kind === 'rowprice' && tl.key === c.key), err: tl && tl.kind === 'rowprice' && tl.key === c.key ? tl.err || '' : '' } : null };
+          });
+          if (m.rawSheet) arr0(m.rawSheet.rows).forEach(function (r) { var pd = ux3PaidModel('r:' + r.id); if (pd) r.tools = { id: 'r:' + r.id, paid: Object.assign(pd, { id: 'r:' + r.id }) }; });
+        }
+      } catch (eS) { /* the plain rows stand */ }
       return m;
     }
     /** The pile's card for a Sheet row's cert (the sales and the photo live there while the card is on this phone's pile). */
@@ -43357,6 +44035,9 @@ var CompsPane = (function () {
         adjust: base.adjust, adjustText: base.adjust === null || base.adjust === undefined ? '' : Ux2.adjustText(base.adjust), version: ux3VersionText(), armedOut: ux3.armedOut, sync: null, ext: extModel(),
         offerCut: null /* the seller-offer row is gone (12/11); ownerOfferCut() still feeds the price+lock comparison */ };
       if (pvBook) m.pvBase = pvBook.read().base;
+      m.testMode = ux3TestAllowed();
+      try { m.games = SinglesPane.rawAllowed() ? SinglesPane.games() : null; } catch (eG) { m.games = null; }
+      if (m.games && Array.isArray(m.rawScope)) m.rawScope = m.rawScope.filter(function (r) { return r.id !== 'mtg'; }); // Magic is a game switch now, not a language box
       try { var sh = SheetPane.v3(); if (sh && sh.owner && sh.sync) m.sync = { words: !sh.sync.setUp ? 'Not connected' : sh.sync.words, tone: sh.sync.tone === 'bad' ? 'bad' : sh.sync.tone === 'good' ? 'good' : '', setUp: sh.sync.setUp, linked: sh.sync.linked }; } catch (e) { m.sync = null; }
       return m;
     }
@@ -43427,7 +44108,7 @@ var CompsPane = (function () {
       if (m && tab !== 'pile') { if (m.offline === undefined) m.offline = ux3Offline(); m.notices = ux3Notices(); }
       var out = Ux3.render(tab, m, { active: tab === 'card-detail' && ux3.detail ? ux3.detail.back : tab });
       ux3.lastDetail = tab === 'card-detail' ? m : null;
-      try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); var th = ux3Theme(); if (th !== 'ice') ux3.root.setAttribute('data-theme', th); else ux3.root.removeAttribute('data-theme'); } catch (e) { /* attributes are cosmetic */ }
+      try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (sellerMode && tab === 'scan') ux3.root.setAttribute('data-seller', '1'); else ux3.root.removeAttribute('data-seller'); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); var th = ux3Theme(); if (th !== 'ice') ux3.root.setAttribute('data-theme', th); else ux3.root.removeAttribute('data-theme'); } catch (e) { /* attributes are cosmetic */ }
       var typed = null, mainDrawn = false;
       try { var ti = ux3.parts.sheet && ux3.parts.sheet.querySelector ? ux3.parts.sheet.querySelector('.u3-in') : null; typed = ti ? { v: ti.value, f: document.activeElement === ti } : null; } catch (e) { typed = null; }
       if (out.scan) {
@@ -43808,6 +44489,7 @@ var CompsPane = (function () {
       if (act === 'smore') { ux3.slimit += 40; ux3Render(); return true; }
       if (act === 'search-retry') { try { SearchPane.v3('retry'); } catch (e) { /* the next read asks again */ } ux3Render(); return true; }
       if (act.indexOf('scanmode:') === 0) { try { window.IOPAccount.setScanMode(act.slice(9)); } catch (e) { /* stays */ } ux2.last = ''; ux3Render(); return true; }
+      if (act.indexOf('game:') === 0) { try { SinglesPane.gameSwitch(act.slice(5)); } catch (e) { /* stays */ } ux2.last = ''; ux3Render(); return true; } // Raw games: Pokemon and Magic, each its own switch (both can be on)
       if (act.indexOf('rawscope:') === 0) { try { var rcb = document.getElementById('sc-sg-scope-' + act.slice(9)); if (rcb && rcb.click) rcb.click(); } catch (e) { /* stays */ } ux2.last = ''; ux3Render(); return true; }
       if (act === 'sound') { try { var sb = document.getElementById('sc-sound'); if (sb && sb.click) sb.click(); } catch (e) { /* stays */ } ux3Render(); return true; }
       if (act.indexOf('adj:') === 0) {
@@ -43828,6 +44510,8 @@ var CompsPane = (function () {
         return true;
       }
       if (act === 'signin') { try { location.reload(); } catch (e) { /* stays */ } return true; }
+      // Test mode (owner and the Preview app): reopens the page as ?test=1, a fake world in its own storage. Nothing real is read, written or sent.
+      if (act === 'testmode') { try { if (ux3TestAllowed() && typeof IOPDemo !== 'undefined' && IOPDemo.enterTest) IOPDemo.enterTest(window); } catch (e) { /* stays */ } return true; }
       return false;
     }
     function ux3Click(ev) {
@@ -43873,6 +44557,7 @@ var CompsPane = (function () {
       if (act.indexOf('kind:') === 0) {
         try {
           var kind = act.slice(5);
+          ux3.slabPin = null;
           if (kind === SinglesPane.kind() || (kind !== 'slab' && !SinglesPane.rawAllowed())) return;
           SinglesPane.setKind(kind, { tap: true });
           if (ux3.stop === 'full' || ux3.stop === 'half') ux3.stop = 'peek';
@@ -43881,9 +44566,13 @@ var CompsPane = (function () {
       }
       if (act === 'flash') { var tb2 = document.getElementById('sc-sg-torch'); if (tb2 && tb2.click && !tb2.hidden) tb2.click(); else ux3Toast('This camera has no flashlight'); return; }
       if (act === 'zoom') { try { var zb = document.getElementById('sc-sg-zoom'); if (zb && zb.click) zb.click(); } catch (e) { /* stays */ } setTimeout(ux3Render, 160); return; }
+      if (act === 'camtoggle') { // the one camera switch on Scan: off releases the camera and is remembered for the visit, on brings it back (same pane buttons as the old ones)
+        try { var ctb = document.getElementById(ux3CamOn() ? 'sc-sg-cam-stop' : 'sc-sg-cam-on'); if (ctb && ctb.click) ctb.click(); } catch (e) { /* stays */ }
+        ux3Render(); setTimeout(ux3Render, 250); return;
+      }
       if (act === 'camon') { try { var cb = document.getElementById('sc-sg-cam-on'); if (cb && cb.click) cb.click(); } catch (e) { /* stays */ } ux3Render(); return; }
       if (act === 'manual') { ux2.manual = !ux2.manual; if (ux2.manual) ux3.stop = 'peek'; ux3Render(); if (ux2.manual) { try { var ti = ux3.parts.sheet && ux3.parts.sheet.querySelector ? ux3.parts.sheet.querySelector('.u3-in') : null; if (ti) ti.focus(); } catch (e) { /* no keypad */ } } return; }
-      if (act === 'next') { ux2.dismissed = currentKey; ux3.stop = 'peek'; ux3.added = null; ux3Render(); return; }
+      if (act === 'next') { ux3.slabPin = null; ux2.dismissed = currentKey; ux3.stop = 'peek'; ux3.added = null; ux3Render(); return; }
       if (act === 'retry') { try { retryPending(a.getAttribute('data-key')); } catch (e) { /* stays */ } ux3Render(); return; }
       if (act === 'grader') { try { var gb = dom.graderPick.querySelector('[data-grader="' + a.getAttribute('data-grader') + '"]'); if (gb) gb.click(); } catch (e) { /* stays */ } ux3Render(); return; }
       if (act.indexOf('bmode:') === 0) { ux2SetBatch(act.slice(6) === 'batch'); return; }
@@ -43895,6 +44584,9 @@ var CompsPane = (function () {
       if (act === 'rm') { try { removePileRow(a); } catch (e) { /* stays on the pile */ } ux3Render(); return; }
       if (act === 'pick') {
         var pk = a.getAttribute('data-key');
+        // a slab in the Pile opens ITS card: if the last thing scanned was a raw card the Scan screen would show the raw tray instead (Josh 12/21, Tim Howard)
+        try { if (SinglesPane.kind() === 'raw') SinglesPane.setKind('slab', { tap: true }); } catch (eK) { /* the page reads the mode next frame */ }
+        try { ux3.slabPin = pk ? { key: pk, n: SinglesPane.rawCount() } : null; } catch (eP) { ux3.slabPin = null; } // (Auto with raw cards in the tray: the slab's card shows, the raw tray comes back with the next card read)
         if (pk && pileMeta[pk] && pileMeta[pk].facts) { currentKey = pk; ux2.dismissed = null; ux3.stop = 'peek'; ux3.seenKey = pk; try { renderCurrent(); } catch (e) { /* redrawn below */ } }
         ux3SetTab('scan');
         return;
@@ -43909,9 +44601,14 @@ var CompsPane = (function () {
       if (act === 'refresh-locks') { lkAct('locks-refresh'); ux3Render(); return; }
       if (act === 'sheet1') { ux3AddToSheet(currentKey, 'single'); return; }
       // Change price on the card on screen (ux3PriceSave saves; the form is the card's own)
-      if (act === 'pedit') { ux3.peditKey = currentKey; ux3.peditErr = ''; ux3Render(); return; }
+      if (act === 'pedit') { ux3.peditKey = currentKey; ux3.peditErr = ''; ux3.tool = null; ux3Render(); return; }
+      if (act === 'pedit:on') { ux3.peditKey = a.getAttribute('data-key') || currentKey; ux3.peditErr = ''; ux3.tool = null; ux3Render(); return; } // Change price on a Pile row
       if (act === 'pedit:cancel') { ux3.peditKey = null; ux3.peditErr = ''; ux3Render(); return; }
-      if (act === 'pedit:reset') { if (currentKey) { pileAdjust = PileRates.setOverride(pileAdjust, currentKey, null); pileChanged(); } ux3.peditKey = null; ux3.peditErr = ''; ux3Render(); return; }
+      if (act === 'pedit:reset') { var prk = a.getAttribute('data-key') || currentKey; if (prk) { pileAdjust = PileRates.setOverride(pileAdjust, prk, null); pileChanged(); } ux3.peditKey = null; ux3.peditErr = ''; ux3Render(); return; }
+      if (act.indexOf('paid:') === 0) { ux3PaidAct(act, a); return; }
+      if (act === 'rowprice:on') { ux3.tool = { kind: 'rowprice', key: a.getAttribute('data-key') || '', err: '' }; ux3.peditKey = null; ux3Render(); return; }
+      if (act === 'topile') { ux3AddToPile(); return; }
+      if (act === 'rawpick') { ux3RawPick(a.getAttribute('data-sid')); return; }
       if (act === 'psheet') { ux3AddToSheet(null); return; }
       if (act === 'pnewsheet') { ux3AddToSheet(null, 'new'); return; }
     }
@@ -43986,6 +44683,8 @@ var CompsPane = (function () {
       if (kind === 'gmail' || kind === 'gmailchange') { ux3ProvSubmit(kind, f('gmail')); return; }
       if (kind === 'link') { ux3SyncRun('link', f('synclink'), null, 'Linking...'); return; }
       if (kind === 'pedit') { ux3PriceSave(form.getAttribute('data-key'), f('pay')); return; }
+      if (kind === 'paid') { ux3PaidSave(form.getAttribute('data-key'), f('paid')); return; }
+      if (kind === 'rowprice') { ux3RowPriceSave(form.getAttribute('data-key'), f('cost')); return; }
       if (kind === 'cost') {
         var ck = form.getAttribute('data-key'), cp = null;
         try { cp = SheetPane.v3('setcost', ck, f('cost')); } catch (e) { cp = null; }
@@ -44002,6 +44701,30 @@ var CompsPane = (function () {
       return base && base > 0 ? Math.round(shown.payoutCents / base * 1000) / 10 : null;
     }
     /** Change price on one card: "45" or "$45.50" is the payout in dollars, "80%" is that percent of the card's market value. Blank or 0 is refused. */
+    /** A Pile card was tapped: while that card is the one on screen and no raw card has been added since, Scan shows its slab card instead of the raw tray. */
+    function ux3SlabPinned(key) {
+      var pn = ux3.slabPin;
+      if (!pn || !key || pn.key !== key) return false;
+      try { return SinglesPane.rawCount() === pn.n; } catch (e) { return false; }
+    }
+    /** Add to pile: a card on screen that is not in this visit's pile goes back in, priced as before. */
+    function ux3AddToPile() {
+      var meta = currentKey && pileMeta[currentKey];
+      if (!meta || !meta.facts || pileEntry(currentKey)) { ux3Toast('It is in the pile'); ux3Render(); return; }
+      try { var pf = meta.facts; takeCard(pf.cert, String(pf.grader || '').toLowerCase(), pf); ux3Toast('Added to the pile'); } catch (e) { ux3Toast('Could not add it to the pile'); }
+      ux3Render();
+    }
+    /** A raw card tapped in the Pile: its raw card opens on Scan, with its offer pair open. */
+    function ux3RawPick(sid) {
+      try {
+        var rr = SinglesPane.v3();
+        var sl = rr && rr.slides ? rr.slides.filter(function (s) { return s.id === sid; })[0] : null;
+        if (SinglesPane.kind() !== 'raw') SinglesPane.setKind('raw', { tap: true });
+        if (sl) ux3PvRawOpen = 'r:' + sl.id + ':' + sl.offerAddedAt;
+      } catch (e) { /* the tray opens without it */ }
+      ux3.stop = 'full'; ux2.last = '';
+      ux3SetTab('scan');
+    }
     function ux3PriceSave(key, typed) {
       var e = key ? pileEntry(key) : null;
       if (!e) { ux3.peditKey = null; ux3Render(); return; }
@@ -44529,7 +45252,10 @@ var CompsPane = (function () {
     function ux2Breakdown(f, price, shown, fig) {
       try {
         var sales = ux2Sales(f);
-        return Ux2.breakdownRows({ conf: f.confidence, clv: triumphValue(f), avg3: f.avg3Cents, avgStatus: f.avgStatus, last: sales.length ? sales[0] : null, rule: shown && typeof shown.payoutCents === 'number' ? pileMath(price, fig) : '', notes: f && price ? OfferRules.avgNotes(f, price, money) : [], money: money });
+        var bdOut = Ux2.breakdownRows({ conf: f.confidence, clv: triumphValue(f), avg3: f.avg3Cents, avgStatus: f.avgStatus, last: sales.length ? sales[0] : null, rule: shown && typeof shown.payoutCents === 'number' ? pileMath(price, fig) : '', notes: f && price ? OfferRules.avgNotes(f, price, money) : [], money: money });
+        // the same price in plain words: which number it came from and why (the engine's own basis, never a guess)
+        try { if (price && shown && typeof shown.payoutCents === 'number') bdOut.words = OfferRules.pricedWords({ clvCents: triumphValue(f), avg3Cents: f.avg3Cents }, price, money, { payEdited: !!(fig && fig.payEdited), payFromMarket: !!(fig && fig.payFromMarket) }); } catch (eW) { bdOut.words = []; }
+        return bdOut;
       } catch (e) { return null; }
     }
     /** The line under the market number: the confidence stars and what the card is paid on (the engine's own rule line, e.g. 'Paid on Avg of 3 at 90%'). */
@@ -47445,11 +48171,11 @@ var CompsPane = (function () {
       sw.hidden = !show;
       if (!show) return;
       sw.setAttribute('data-mode', kind); // the pill slides to the segment (CSS transform)
-      sw.setAttribute('data-kinds', '3');
+      sw.setAttribute('data-kinds', '2');
       var opts = typeof sw.querySelectorAll === 'function' ? sw.querySelectorAll('[data-scan-kind]') : null;
-      if (sw.getAttribute('data-drawn') !== 'kinds' || !opts || opts.length !== OneScan.KINDS.length) {
+      if (sw.getAttribute('data-drawn') !== 'kinds' || !opts || opts.length !== OneScan.UI_KINDS.length) {
         sw.setAttribute('data-drawn', 'kinds');
-        sw.innerHTML = '<span class="sc-scanside-track"><i class="sc-scanside-pill" aria-hidden="true"></i>' + OneScan.KINDS.map(function (k) {
+        sw.innerHTML = '<span class="sc-scanside-track"><i class="sc-scanside-pill" aria-hidden="true"></i>' + OneScan.UI_KINDS.map(function (k) {
           return '<button type="button" class="sc-scanside-opt" data-scan-kind="' + k + '" aria-pressed="' + (k === kind ? 'true' : 'false') + '">' + esc(OneScan.KIND_LABEL[k]) + '</button>';
         }).join('') + '</span>';
         return;
