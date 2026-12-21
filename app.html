@@ -43148,6 +43148,12 @@ var CompsPane = (function () {
               (li.reasonCode === 'allocation_full' || li.reasonCode === 'range_full' || Ux2.statusOf(li.allocation) === 'FULL')) c.needs = null;
         } catch (e) { /* the card just has no requirement line */ }
       }
+      // 12/21: a card with no sheet band that the portal can still take says so, not 'Not taking this'
+      if (c.verdict && c.verdict.kind !== 'yes' && !c.offer && c.lock && Array.isArray(c.lock.buttons)) {
+        var vActs = c.lock.buttons.map(function (b) { return b && b.act; });
+        if (vActs.indexOf('lock') >= 0) c.verdict = { kind: 'yes', text: 'Lock it on the portal' };
+        else if (vActs.indexOf('queue') >= 0) c.verdict = { kind: 'yes', text: 'Queue it for 3 AM' };
+      }
       // Josh 12/20 (owner, Psyduck live): an owner has no lock item, so the destination block is built from the facts the Triumph line reads: the portal is full, open at a table rate,
       // or unverified, and the weekly sheet price is what the card is offered at. The portal row is disabled with its state in words; a lock offered through c.lock (above) still wins.
       try {
