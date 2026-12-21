@@ -18790,6 +18790,443 @@ window.Calc = {
 
 (function () {
 'use strict';
+// The blue APK's buyer-side worksheet. Only points are stored here. The quoted payout,
+// lock request, market, permission checks, server preferences and sheet are read-only.
+const DEFAULT = 5;
+const MAX = 20;
+const SCALE = 1000000; // 100%, including fractional condition adjustments on singles
+
+function points(value) {
+  return Number.isFinite(value) && value >= 0 && value <= MAX && Number.isInteger(value * 2);
+}
+function positive(cents) { return Number.isSafeInteger(cents) && cents > 0; }
+function scopeKey(uid) { return 'iop.preview.offers.v1:' + encodeURIComponent(uid); }
+
+// Each account gets an independent default. Only store overrides for this user's
+// actual cards, never the scan position, name, or amount. Zero is a real selection.
+function create(storage, uid) {
+  if (typeof uid !== 'string' || !uid.trim()) return null;
+  const name = scopeKey(uid);
+  let saved;
+  try { saved = JSON.parse(storage.getItem(name)); } catch (_) { /* local session only */ }
+  let base = saved && points(saved.base) ? saved.base : DEFAULT;
+  const edits = Object.create(null);
+  if (saved && saved.edits && typeof saved.edits === 'object') {
+    Object.keys(saved.edits).forEach(k => {
+      if (/^[sr]:./.test(k) && points(saved.edits[k])) edits[k] = saved.edits[k];
+    });
+  }
+  function save() {
+    try { storage.setItem(name, JSON.stringify({ base, edits })); return true; }
+    catch (_) { return false; }
+  }
+  function read(key) { return { base, cut: points(edits[key]) ? edits[key] : base, custom: points(edits[key]) }; }
+  function set(key, cut) {
+    if (!/^[sr]:./.test(key) || !points(cut)) return false;
+    if (cut === base) delete edits[key];
+    else edits[key] = cut;
+    return save();
+  }
+  function reset(key) {
+    if (!(key in edits)) return true;
+    delete edits[key];
+    return save();
+  }
+  function setDefault(cut, key) {
+    if (!points(cut)) return false;
+    base = cut;
+    if (key) delete edits[key]; // the card used to choose the new default follows it
+    return save();
+  }
+  function keep(prefix, keys) {
+    const live = new Set(keys);
+    let changed = false;
+    Object.keys(edits).forEach(k => {
+      if (k.startsWith(prefix) && !live.has(k)) { delete edits[k]; changed = true; }
+    });
+    if (changed) save();
+  }
+  return { uid, read, set, setDefault, reset, keep };
+}
+
+// For an actual portal offer the basis is Triumph's market, never the previous
+// sheet's average-of-three basis, which can still be present on the merged price.
+function slab(key, price, lockMarketCents) {
+  if (!key || !price || price.rejected || price.awaitingAverage || price.weeklyBuyingClosed ||
+      price.edited || price.payoutStatus === 'awaiting_approval') return null;
+  const lock = price.lockRate || price.basis === 'lock';
+  const basis = lock ? lockMarketCents : price.basisCents;
+  const rate = typeof price.pct === 'string' ? Number(price.pct) : price.pct;
+  return quote('s:' + key, basis, rate, price.payoutCents, 1);
+}
+/** A portal lock's own quote (what the lock pays at its rate): the basis, the rate and, when the lock model has it, its payout in cents (checked against the rate; null when it does not agree). */
+function portal(key, basis, rate, paid) {
+  if (!positive(basis) || !Number.isFinite(rate) || rate <= 0 || rate > 100) return null;
+  const p = positive(paid) ? paid : Math.floor((basis * Math.round(rate * 10000) + SCALE / 2) / SCALE);
+  return quote(key, basis, rate, p, 1);
+}
+function raw(line) {
+  if (!line || !line.id || !line.buying || line.pick || line.kind !== 'line') return null;
+  return quote('r:' + line.id + ':' + line.offerAddedAt, line.offerBasis, line.offerPct, line.payCents, line.quantity);
+}
+function quote(key, basis, rate, paid, qty) {
+  if (!positive(basis) || !positive(paid) || !positive(qty) || !Number.isFinite(rate) || rate <= 0 || rate > 100) return null;
+  const rateUnits = Math.round(rate * 10000);
+  const exact = basis * rateUnits;
+  if (!Number.isSafeInteger(exact + SCALE / 2)) return null;
+  // Fail closed on an edited/stale basis. Never invent a percent from a rounded payout.
+  if (Math.floor((exact + SCALE / 2) / SCALE) * qty !== paid) return null;
+  return { key, basis, rateUnits, paid, qty };
+}
+function comparison(q, cut) {
+  if (!q || !points(cut)) return null;
+  const units = Math.max(0, q.rateUnits - Math.round(cut * 10000));
+  // Subtract percentage points from the rate, round ONCE per card, then extend by quantity.
+  const each = Math.floor((q.basis * units + SCALE / 2) / SCALE);
+  return { paid: q.paid, payPct: q.rateUnits / 10000, offer: each * q.qty, offerPct: units / 10000 };
+}
+/** Josh 12/20 (design C/D "Enter price"): a typed offer in dollars becomes the gap in points, to the nearest half point. */
+function cutForOffer(q, text) {
+  const v = Number(String(text || '').replace(/[$,s]/g, ''));
+  if (!q || !Number.isFinite(v) || v <= 0) return null;
+  const offerEach = Math.round(v * 100) / q.qty;
+  const offerPct = offerEach / q.basis * 100;
+  const cut = Math.round((q.rateUnits / 10000 - offerPct) * 2) / 2;
+  return Math.max(0, Math.min(MAX, cut === 0 ? 0 : cut));
+}
+function dollars(n) {
+  return '$' + Math.floor(n / 100).toLocaleString('en-US') + '.' + String(n % 100).padStart(2, '0');
+}
+function pct(n) { return n + '%'; }
+function under(n) { return n ? '−' + n + (n === 1 ? ' pt' : ' pts') : 'Even'; }
+function aria(n) { return n === 0 ? 'Same rate' : n + ' percentage ' + (n === 1 ? 'point' : 'points') + ' below payout'; }
+function encoded(s) { return encodeURIComponent(s).replace(/'/g, '%27'); }
+function cell(label, amount, rate, live) {
+  return '<div class="pv-cell"' + (live ? ' aria-live="polite" aria-atomic="true"' : '') + '><span>' + label +
+    '</span><strong class="u3-num" data-pv-amount>' + dollars(amount) + '</strong><b data-pv-rate>' + pct(rate) + '</b></div>';
+}
+function html(model, basisLabel) {
+  const q = model.quote, p = model.pref, c = comparison(q, p.cut);
+  const qty = q.qty > 1 ? ' · ×' + q.qty : '';
+  return '<section class="pv-offer" data-u3="offer" data-u3-cents="' + q.paid + '" data-pv-key="' + encoded(q.key) + '" aria-label="Offer calculator">' +
+    '<div class="pv-pair">' + cell('What We Pay Them', c.paid, c.payPct, false) + cell('What They Offer', c.offer, c.offerPct, true) + '</div>' +
+    (basisLabel ? '<div class="pv-basis">' + (c.payPct + '% ' + String(basisLabel)).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</div>' : '') +
+    '<div class="pv-adjust"><div class="pv-label"><span>Adjust Per Card' + qty + '</span><button type="button" class="pv-enter" data-u3-act="pv:price">Enter price</button><output>' + under(p.cut) + '</output>' +
+    ((typeof window !== 'undefined' && window.__pvPriceOpen === q.key) ? '</div><form class="pv-priceform" data-pv-priceform="1"><input class="u3-in" name="offer" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="' + dollars(c.offer) + '" aria-label="What they offer, in dollars"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Set</button></form><div>' : '') +
+    '</div><div class="pv-slider"><button type="button" data-u3-act="pv:down" aria-label="Reduce this gap by half a point">−</button><input class="pv-range" type="range" min="0" max="' + MAX + '" step=".5" value="' + p.cut +
+    '" aria-label="Adjust Per Card" aria-valuetext="' + aria(p.cut) + '" style="--pv-pos:' + p.cut / MAX * 100 + '%"><button type="button" data-u3-act="pv:up" aria-label="Increase this gap by half a point">+</button></div>' +
+    '<div class="pv-actions" aria-live="polite"><button type="button" data-u3-act="pv:reset"' + (!p.custom ? ' disabled' : '') +
+    '>Reset to ' + under(p.base) + '</button><button type="button" data-u3-act="pv:default"' +
+    (p.base === p.cut ? ' disabled' : '') + '>Set as default</button><button type="button" data-u3-act="pv:seller" class="pv-seller">Show seller</button></div></div></section>';
+}
+function settings(base) {
+  return '<div class="u3-srw u3-adj pv-default"><span class="tx"><b>Default offer</b><small>Points below payout on this device</small></span>' +
+    '<span class="u3-step"><button type="button" data-u3-act="pv:less" aria-label="Reduce the default gap by half a point"' +
+    (base <= 0 ? ' disabled' : '') + '>−</button><b class="u3-num">' + under(base) + '</b>' +
+    '<button type="button" data-u3-act="pv:more" aria-label="Increase the default gap by half a point"' +
+    (base >= MAX ? ' disabled' : '') + '>+</button></span></div>';
+}
+// Settings > Default offer (Josh 12/20, design "Settings"): the gap in points under our rate, shown on a fixed EXAMPLE, a $500 card at 92%.
+// Nothing here is a real card or a real payout: it only shows what a gap of N points does to the two figures.
+const EX_BASIS = 50000, EX_RATE = 92, EX_PAID = 46000;
+function exampleOf(base) { return comparison(quote('ex', EX_BASIS, EX_RATE, EX_PAID, 1), base); }
+function pointsText(n) { return n + (n === 1 ? ' point' : ' points'); }
+function exampleLine(c, base) { return c.payPct + '% \u2212 ' + pointsText(base) + ' = ' + c.offerPct + '%'; }
+function defaultCard(base) {
+  const c = exampleOf(base);
+  if (!c) return '';
+  return '<section class="u3-card pv-defcard" data-u3="pv-default" data-pv-default="1" aria-label="Default offer">' +
+    '<div class="pv-dhead"><b>Default offer</b><output>' + under(base) + '</output></div>' +
+    '<p class="pv-dtext">Start this many points below our rate. You can adjust each card separately.</p>' +
+    '<div class="pv-slider"><button type="button" data-u3-act="pv:less" aria-label="Reduce the default gap by half a point"' + (base <= 0 ? ' disabled' : '') + '>\u2212</button>' +
+    '<input class="pv-range" data-pv-defrange="1" type="range" min="0" max="' + MAX + '" step=".5" value="' + base + '" aria-label="Default offer, points below our rate" aria-valuetext="' + aria(base) + '" style="--pv-pos:' + base / MAX * 100 + '%">' +
+    '<button type="button" data-u3-act="pv:more" aria-label="Increase the default gap by half a point"' + (base >= MAX ? ' disabled' : '') + '>+</button></div>' +
+    '<div class="pv-dex"><span>Example \u00b7 $500</span><span data-pv-exline>' + exampleLine(c, base) + '</span></div>' +
+    '<div class="pv-dpair"><div class="pv-dbox"><span>What we offer</span><strong class="u3-num" data-pv-exwe>' + dollars(c.paid) + '</strong><b>' + pct(c.payPct) + '</b></div>' +
+    '<div class="pv-dbox" data-ice="1"><span>What you offer</span><strong class="u3-num" data-pv-exyou aria-live="polite" aria-atomic="true">' + dollars(c.offer) + '</strong><b data-pv-exrate>' + pct(c.offerPct) + '</b></div></div>' +
+    '<p class="pv-dnote">Example only. Real offers use each card\u2019s own price.</p></section>';
+}
+// Repaint the example while the thumb moves (the saved default only changes on release).
+function paintDefault(input) {
+  const box = input.closest('.pv-defcard');
+  const cut = Number(input.value);
+  const c = exampleOf(cut);
+  if (!c || !box) return;
+  box.querySelector('[data-pv-exwe]').textContent = dollars(c.paid);
+  box.querySelector('[data-pv-exyou]').textContent = dollars(c.offer);
+  box.querySelector('[data-pv-exrate]').textContent = pct(c.offerPct);
+  box.querySelector('[data-pv-exline]').textContent = exampleLine(c, cut);
+  box.querySelector('output').textContent = under(cut);
+  input.setAttribute('aria-valuetext', aria(cut));
+  input.style.setProperty('--pv-pos', cut / MAX * 100 + '%');
+}
+// ── Buyer cost per pile (Josh 12/20, design "Edit cost"): what the buyer PAID for a pile of cards, kept on this device only, per signed-in user, sheet and pile.
+// Integer cents, optional (null is unknown, 0 is a real cost), never read from a quote and never part of a payout, lock, export or seller view. ──
+const COST_MAX = 100000000; // $1,000,000.00
+/** "490", "490.00", "$1,250.5" -> { cents } | { empty: true } (unknown) | { error } in plain words. */
+function parseCost(text) {
+  const t = String(text === null || text === undefined ? '' : text).trim().replace(/^\$\s*/, '').replace(/,/g, '');
+  if (!t) return { empty: true };
+  if (/^-/.test(t)) return { error: 'The amount paid cannot be negative.' };
+  if (!/^\d+(\.\d*)?$|^\.\d+$/.test(t)) return { error: 'Type the amount in dollars, like 490.00.' };
+  const parts = t.split('.');
+  if ((parts[1] || '').length > 2) return { error: 'Use at most two digits after the dot, like 490.25.' };
+  const cents = Number(parts[0] || '0') * 100 + Number((parts[1] || '').padEnd(2, '0') || 0);
+  if (!Number.isSafeInteger(cents) || cents > COST_MAX) return { error: 'That amount is too large. Check it and try again.' };
+  return { cents };
+}
+function costKey(uid) { return 'iop.preview.pilecost.v1:' + encodeURIComponent(uid); }
+function createPiles(storage, uid) {
+  if (typeof uid !== 'string' || !uid.trim()) return null;
+  const name = costKey(uid);
+  let sheets = Object.create(null);
+  try {
+    const saved = JSON.parse(storage.getItem(name));
+    if (saved && saved.sheets && typeof saved.sheets === 'object') {
+      Object.keys(saved.sheets).forEach(sid => {
+        const list = Array.isArray(saved.sheets[sid]) ? saved.sheets[sid] : [];
+        const clean = list.filter(p => p && typeof p.id === 'string' && Array.isArray(p.certs) && p.certs.length).map(p => ({
+          id: p.id, certs: p.certs.map(String), cents: Number.isSafeInteger(p.cents) && p.cents >= 0 ? p.cents : null, review: p.review === true }));
+        if (clean.length) sheets[sid] = clean;
+      });
+    }
+  } catch (_) { /* local session only */ }
+  let seq = 0;
+  function save() { try { storage.setItem(name, JSON.stringify({ v: 1, sheets })); return true; } catch (_) { return false; } }
+  function list(sid) { return (sheets[sid] || []).map(p => ({ id: p.id, certs: p.certs.slice(), cents: p.cents, review: p.review })); }
+  // One pile per "Add to sheet" batch: the certs that really landed on the sheet and are not already in one of its piles.
+  function addPile(sid, certs) {
+    if (!sid) return null;
+    const taken = new Set((sheets[sid] || []).reduce((a, p) => a.concat(p.certs), []));
+    const mine = Array.from(new Set((certs || []).map(String))).filter(c => c && !taken.has(c));
+    if (!mine.length) return null;
+    const id = 'p' + Date.now().toString(36) + (seq++).toString(36);
+    (sheets[sid] = sheets[sid] || []).push({ id, certs: mine, cents: null, review: false });
+    save();
+    return id;
+  }
+  function setCost(sid, id, cents) {
+    const p = (sheets[sid] || []).find(x => x.id === id);
+    if (!p || !(cents === null || (Number.isSafeInteger(cents) && cents >= 0 && cents <= COST_MAX))) return false;
+    p.cents = cents; p.review = false;
+    return save();
+  }
+  // Cards that left the sheet: the pile keeps its cost and is flagged "check this"; a pile with no card left is dropped with its cost.
+  function sync(sid, present) {
+    const piles = sheets[sid];
+    if (!piles) return false;
+    let changed = false;
+    sheets[sid] = piles.filter(p => {
+      const left = p.certs.filter(c => present[c]);
+      if (!left.length) { changed = true; return false; }
+      if (left.length !== p.certs.length) { p.certs = left; p.review = true; changed = true; }
+      return true;
+    });
+    if (!sheets[sid].length) delete sheets[sid];
+    if (changed) save();
+    return changed;
+  }
+  function keepSheets(ids) {
+    const live = new Set(ids || []);
+    let changed = false;
+    Object.keys(sheets).forEach(sid => { if (!live.has(sid)) { delete sheets[sid]; changed = true; } });
+    if (changed) save();
+    return changed;
+  }
+  return { uid, list, addPile, setCost, sync, keepSheets };
+}
+function rawToggle(model, open) {
+  const c = comparison(model.quote, model.pref.cut);
+  return '<button class="pv-raw" type="button" data-u3-act="pv:raw" data-pv-key="' + encoded(model.quote.key) +
+    '" aria-expanded="' + !!open + '">' + (open ? 'Close offer' : 'Offer ' + dollars(c.offer)) + '</button>';
+}
+// Do not replace the sheet DOM while the user's finger is on the range input.
+function paint(input, model) {
+  const box = input.closest('.pv-offer');
+  const cut = Number(input.value);
+  const c = comparison(model.quote, cut);
+  if (!c || !box) return;
+  const right = box.querySelector('.pv-cell:last-child');
+  right.querySelector('[data-pv-amount]').textContent = dollars(c.offer);
+  right.querySelector('[data-pv-rate]').textContent = pct(c.offerPct);
+  box.querySelector('output').textContent = under(cut);
+  input.setAttribute('aria-valuetext', aria(cut));
+  input.style.setProperty('--pv-pos', cut / MAX * 100 + '%');
+  box.querySelector('[data-u3-act="pv:reset"]').disabled = !model.pref.custom && cut === model.pref.base;
+  box.querySelector('[data-u3-act="pv:default"]').disabled = cut === model.pref.base;
+}
+function css() {
+  return [
+    '.pv-offer{margin:9px 0 4px;border-radius:17px;overflow:hidden;background:var(--u3-c-surface);border:1px solid var(--u3-c-line2);font-size:13px;container-type:inline-size}',
+    '.pv-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--u3-c-surface2);border-bottom:1px solid var(--u3-c-line2)}',
+    '.pv-cell{display:grid;grid-template-rows:auto 1fr auto;gap:2px;align-items:center;padding:10px 5px 8px;text-align:center}',
+    '.pv-cell:last-child{background:var(--u3-c-ice-bg);border-left:1px solid var(--u3-c-line2);color:var(--u3-c-ice)}',
+    '.pv-cell span{font-weight:650;color:var(--u3-c-text);font-size:clamp(11px,3.8cqw,14px)}',
+    '.pv-cell strong{font-weight:800;line-height:1.07;font-size:clamp(18px,7.4cqw,32px);overflow-wrap:anywhere}',
+    '.pv-cell b{font-size:13px}.pv-cell:first-child b{color:var(--u3-c-text2)}',
+    '.pv-adjust{padding:9px 13px 0}.pv-adjust .pv-label{display:grid;grid-template-columns:1fr auto;align-items:center;line-height:1.2;font-weight:650}',
+    '.pv-adjust output{color:var(--u3-c-ice);font-size:15px;font-weight:750}.pv-adjust input.pv-range{grid-column:1/-1;appearance:none;-webkit-appearance:none;width:100%;height:40px;margin:0;touch-action:none;cursor:pointer;border:0;padding:0;box-shadow:none;background:linear-gradient(to right,var(--u3-c-ice) var(--pv-pos),var(--u3-c-line2) var(--pv-pos)) center/100% 5px no-repeat}',
+    '.pv-range::-webkit-slider-thumb{appearance:none;width:22px;height:22px;border-radius:50%;background:var(--u3-c-ice);border:3px solid var(--u3-c-text)}',
+    '.pv-range::-moz-range-thumb{width:17px;height:17px;border-radius:50%;background:var(--u3-c-ice);border:3px solid var(--u3-c-text)}',
+    '.pv-actions{display:flex;justify-content:space-between;margin-top:-4px;gap:6px}.pv-actions button,.pv-raw{font-size:13px;min-height:40px;font-weight:700;color:var(--u3-c-ice)}',
+    '.pv-actions button:disabled,.pv-default button:disabled{color:var(--u3-c-text2);cursor:default}.pv-raw{display:block;margin-left:auto;font-size:12px;min-height:34px}',
+    '@media(max-width:380px){.u3-row[data-rm] .u3-val.pv-raw-value .p{grid-column:2}.pv-raw{grid-column:3;grid-row:2;white-space:nowrap}.u3-root .u3-acts.pv-find button.u3-btn{font-size:13px;gap:5px;padding-inline:6px}}',
+    '.pv-enter{margin-left:auto;margin-right:10px;background:none;border:0;color:var(--u3-c-ice,#57bfff);font:inherit;font-size:13px;font-weight:700}.pv-priceform{display:flex;gap:8px;margin:8px 0}.pv-priceform .u3-in{flex:1;height:40px}.pv-seller{margin-left:auto}',
+    '.pv-defcard{padding:16px 16px 14px;margin-bottom:12px}.pv-dhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.pv-dhead b{font-size:19px;font-weight:750}.pv-dhead output{color:var(--u3-c-ice);font-weight:750;font-size:18px}',
+    '.pv-dtext{margin:6px 0 10px;font-size:14px;line-height:1.4;color:var(--u3-c-text2)}.pv-defcard .pv-slider{display:flex;align-items:center;gap:10px}.pv-defcard .pv-slider button{flex:none;width:44px;height:44px;border-radius:12px;background:var(--u3-c-surface2);border:1px solid var(--u3-c-line2);color:var(--u3-c-text);font-size:22px}.pv-defcard .pv-slider button:disabled{opacity:.45}.pv-defcard input.pv-range{flex:1;min-width:0;appearance:none;-webkit-appearance:none;height:40px;margin:0;touch-action:none;border:0;padding:0;background:linear-gradient(to right,var(--u3-c-ice) var(--pv-pos),var(--u3-c-line2) var(--pv-pos)) center/100% 5px no-repeat}',
+    '.pv-dex{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:12px 0 10px;font-size:13.5px;color:var(--u3-c-text2)}.pv-dex span:last-child{color:var(--u3-c-text);font-weight:650}',
+    '.pv-dpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.pv-dbox{display:grid;gap:4px;padding:14px 14px 12px;border-radius:14px;background:var(--u3-c-surface2);border:1px solid var(--u3-c-line2);min-width:0}.pv-dbox[data-ice]{background:var(--u3-c-ice-bg);border-color:var(--u3-c-ice-line)}',
+    '.pv-dbox span{font-weight:650;font-size:13.5px}.pv-dbox strong{font-size:clamp(20px,6.4vw,28px);font-weight:800;line-height:1.1;overflow-wrap:anywhere}.pv-dbox[data-ice] strong{color:var(--u3-c-ice)}.pv-dbox b{font-size:13px;color:var(--u3-c-text2)}.pv-dnote{margin:8px 0 0;font-size:12px;color:var(--u3-c-text3)}',
+    '#ux3-root .pv-defcard .pv-slider button{flex:0 0 44px;width:44px;height:44px}#ux3-root .pv-defcard input.pv-range{height:44px}#ux3-root .pv-defcard .pv-slider{margin:6px 0}',
+    '.pv-default .u3-step b{min-width:7ch}.pv-default .u3-step button{font-size:20px}'
+  ].join('\n') + '\n' + designCss();
+}
+
+// The new design's look (Josh 12/20, design "One app"): a blue-black theme and the Scan, Home, Sheet and Settings rules it needs. It belongs to the normal build now.
+function designCss() {
+  return [
+    "#ux3-root:not([data-theme]):not([data-hall=\"bright\"]){",
+    " --u3-c-bg:#050b11;--u3-c-surface:#0a121c;--u3-c-surface2:#101e2b;--u3-c-surface3:#17293a;",
+    " --u3-c-line:#203245;--u3-c-line2:#2b445b;--u3-c-ice:#57bfff;--u3-c-ice-deep:#279de8;",
+    " --u3-c-ice-ink:#031625;--u3-c-ice-bg:#0b2b43;--u3-c-ice-line:#185480;--u3-c-text:#f4f8fe;--u3-c-text2:#a1b6ca;",
+    " --u3-c-text3:#8199af;--u3-c-primary-a:#64c7ff;--u3-c-primary-b:#3eaefa;--u3-c-glass:rgba(9,20,32,.93);",
+    " --u3-c-block-a:#14344e;--u3-c-block-b:#0f2940;--u3-c-block-c:#0a1f34;",
+    " --u3-r-lg:18px;--u3-r-md:13px;--u3-r-sm:9px",
+    "}",
+    "#ux3-root .u3-ctl{gap:8px;left:12px;right:12px;top:calc(9px + env(safe-area-inset-top,0px))}",
+    "#ux3-root .u3-seg{border-radius:13px;padding:3px}",
+    "#ux3-root .u3-seg button{border-radius:10px;font-size:14px;min-width:0}",
+    "#ux3-root .u3-seg button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--u3-c-ice-line);background:var(--u3-c-ice-bg);color:var(--u3-c-ice)}",
+    "#ux3-root .u3-disc,#ux3-root .u3-btn,#ux3-root .u3-in,#ux3-root .u3-sales-open{border-radius:12px}",
+    "#ux3-root .u3-tabs{padding:8px 5px 0;background:var(--u3-c-bg)}",
+    "#ux3-root .u3-tab{font-size:11px;font-weight:620;color:var(--u3-c-text2);justify-content:flex-start;gap:5px;padding-top:5px;letter-spacing:.12px}",
+    "#ux3-root .u3-tab[aria-current=page]{color:var(--u3-c-ice)}",
+    "#ux3-root .u3-tab[data-scan] .ring{width:46px;height:34px;border-radius:11px;box-shadow:none;margin-top:-5px}",
+    "#ux3-root .u3-tab[data-scan]{gap:0}",
+    "#ux3-root .u3-tab[data-scan] .ring .u3-ic{width:23px;height:23px}",
+    "#ux3-root .u3-tab[data-scan]:not([aria-current=page]) .ring{box-shadow:inset 0 0 0 1.5px rgba(150,180,220,.35)}",
+    "#ux3-root .u3-sbody{padding:0 13px 16px;gap:9px}",
+    "#ux3-root .u3-sheet{border-color:var(--u3-c-line2);border-radius:20px 20px 0 0;box-shadow:0 -6px 30px #0003}",
+    "#ux3-root .u3-grab{height:23px}",
+    "#ux3-root .u3-grab i{height:4px;width:39px}",
+    "#ux3-root .u3-id .t b{font-size:16px;line-height:1.25;letter-spacing:-.28px}",
+    "#ux3-root .u3-id .t small{color:var(--u3-c-text2);font-size:13px}",
+    "#ux3-root .u3-id .u3-sales-open{padding:0 10px;font-size:13px;gap:5px;background:var(--u3-c-ice-bg);border:1px solid var(--u3-c-ice-line)}",
+    "#ux3-root .pv-status{display:flex;flex-wrap:wrap;gap:5px;align-items:center}",
+    "#ux3-root .pv-status .u3-pill{font-size:12px;gap:4px;height:auto;min-height:25px;max-width:100%;padding:3px 7px;border-radius:8px;white-space:normal;line-height:1.2}",
+    "#ux3-root .pv-status .u3-pill svg{width:14px;height:14px}",
+    "#ux3-root .pv-conf{font-size:12px;font-weight:650;color:var(--u3-c-text2);white-space:nowrap;padding:0 2px}",
+    "#ux3-root .pv-status .u3-needs{min-width:0;max-width:100%}",
+    "#ux3-root .u3-lock{padding:10px;border:1px solid var(--u3-c-line);gap:5px}",
+    "#ux3-root .u3-lock .u3-eyebrow{letter-spacing:1.1px;font-size:10px}",
+    "#ux3-root .u3-lock .u3-btn{min-height:41px}",
+    "#ux3-root .pv-offer{border:none;border-radius:0;background:transparent;overflow:visible}",
+    "#ux3-root .pv-pair{gap:8px;background:transparent;border:0}",
+    "#ux3-root .pv-cell{background:var(--u3-c-surface2);text-align:left;padding:10px 11px;gap:4px;border:1px solid var(--u3-c-line);border-radius:13px}",
+    "#ux3-root .pv-cell:last-child{background:var(--u3-c-ice-bg);border-color:var(--u3-c-ice-line)}",
+    "#ux3-root .pv-cell span{font-size:clamp(11px,3.7cqw,14px);font-weight:620}",
+    "#ux3-root .pv-cell strong{font-size:clamp(19px,7.9cqw,33px);letter-spacing:-.8px;line-height:1.08;font-weight:720}",
+    "#ux3-root .pv-cell b{font-size:12px;font-weight:600}",
+    "#ux3-root .u3-sbody[data-pv-scroll]{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}",
+    "#ux3-root .u3-sheet:has(.u3-sbody[data-pv-scroll]){touch-action:pan-y}",
+    "#ux3-root .u3-sheet:has(.u3-sbody[data-pv-scroll]) .u3-grab{touch-action:none}",
+    "#ux3-root .pv-cell b{letter-spacing:.12px}",
+    "#ux3-root .pv-adjust{border:1px solid var(--u3-c-line);background:var(--u3-c-surface2);border-radius:13px;margin-top:8px;padding:9px 11px 1px;font-size:13px}",
+    "#ux3-root .pv-adjust output{background:var(--u3-c-ice-bg);padding:4px 9px;border-radius:7px;font-size:13px}",
+    "#ux3-root .pv-basis{font-size:12px;color:var(--u3-c-text2);text-align:center;margin:5px 0 -3px}",
+    "#ux3-root .pv-slider{display:flex;align-items:center;gap:10px}",
+    "#ux3-root .pv-slider button{flex:0 0 36px;height:36px;border:1px solid var(--u3-c-line2);border-radius:10px;background:var(--u3-c-surface3);font-size:22px;line-height:1;font-weight:500;color:var(--u3-c-text)}",
+    "#ux3-root .pv-slider button:active{background:var(--u3-c-ice-bg)}",
+    "#ux3-root .pv-slider input.pv-range{min-width:0;flex:1;width:0;touch-action:pan-y}",
+    "#ux3-root .pv-slider{margin:4px 0}",
+    "#ux3-root .pv-actions{margin-top:-4px}",
+    "#ux3-root .pv-actions button{min-height:36px;font-size:12px}",
+    "#ux3-root .u3-avg5{padding:9px 0}",
+    "#ux3-root .u3-card{border-radius:14px}",
+    "#ux3-root .u3-camoff{top:calc(151px + env(safe-area-inset-top,0px));padding:12px;max-width:430px;margin:auto}",
+    "#ux3-root .u3-sbody:has(.pv-offer) .u3-pile{min-height:40px}",
+    "#ux3-root .u3-sbody:has(.u3-id .u3-sales-open) [data-u3-peekend]{gap:8px}",
+    "@media(max-width:365px){",
+    " #ux3-root .u3-ctl{left:7px;right:7px;gap:4px}",
+    " #ux3-root .u3-seg button{font-size:12px;padding-inline:3px}",
+    " #ux3-root .u3-sbody{padding-inline:10px;gap:7px}",
+    " #ux3-root .pv-cell{padding:9px 7px}",
+    " #ux3-root .pv-cell strong{font-size:7.2cqw}",
+    " #ux3-root .u3-pill{font-size:11px}",
+    " #ux3-root .u3-id .t b{font-size:14px}",
+    " #ux3-root .u3-id .t small{font-size:12px}",
+    " #ux3-root .pv-samples b{font-size:12px}",
+    "}"
+  ].join('\n');
+}
+// A native WebView can cancel a range drag when the scanner tray is movable. Capture one thumb, retain keyboard handling, and commit once on release.
+function installRange() {
+  if (typeof document === 'undefined' || typeof window === 'undefined' || window.__pvRangeInstalled) return;
+  window.__pvRangeInstalled = true;
+    // A native WebView can cancel a range drag when the scanner tray is movable.
+  // Capture one thumb, retain keyboard handling, and commit once on release.
+  document.addEventListener('pointerdown',function(e){
+    const range=e.target;
+    if(!range.matches('input.pv-range') || !e.isPrimary || e.button!==0) return;
+    const r=range.getBoundingClientRect(), id=e.pointerId, original=range.value;
+    if(r.width<=22 || !range.setPointerCapture) return;
+    try{range.setPointerCapture(id)}catch(_){return}
+    e.preventDefault();
+    let direction='';
+    const apply=ev=>{
+      if(ev.pointerId!==id)return;
+      const dx=Math.abs(ev.clientX-e.clientX),dy=Math.abs(ev.clientY-e.clientY);
+      if(!direction && Math.max(dx,dy)>5)direction=dy>dx?'scroll':'adjust';
+      if(direction==='scroll'||(!direction && ev.type!=='pointerup'))return;
+      const progress=Math.min(1,Math.max(0,(ev.clientX-r.left-11)/(r.width-22)));
+      range.value=String(Math.round(progress*Number(range.max)*2)/2);
+      range.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    const end=ev=>{
+      if(ev.pointerId!==id)return;
+      range.removeEventListener('pointermove',apply);
+      range.removeEventListener('pointerup',end);
+      range.removeEventListener('pointercancel',end);
+      range.removeEventListener('lostpointercapture',end);
+      if(ev.type==='pointerup')apply(ev);
+      else {range.value=original;range.dispatchEvent(new Event('input',{bubbles:true}))}
+      if(range.value!==original)range.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    range.addEventListener('pointermove',apply);
+    for(const t of ['pointerup','pointercancel','lostpointercapture'])range.addEventListener(t,end);
+    // A tap is applied at release. A vertical pan does not set an offer.
+  },true);
+
+}
+installRange();
+
+window.PreviewOffer = {
+  designCss: designCss,
+  parseCost: parseCost,
+  createPiles: createPiles,
+  COST_MAX: COST_MAX,
+  portal: portal,
+  defaultCard: defaultCard,
+  paintDefault: paintDefault,
+  exampleOf: exampleOf,
+  cutForOffer: cutForOffer,
+  DEFAULT: DEFAULT,
+  MAX: MAX,
+  points: points,
+  create: create,
+  slab: slab,
+  raw: raw,
+  comparison: comparison,
+  html: html,
+  settings: settings,
+  rawToggle: rawToggle,
+  paint: paint,
+  css: css,
+};
+})();
+
+(function () {
+'use strict';
 // UX v3 "Ice Floor": the clean-slate front end, shipped HIDDEN behind ?ux=3. It shares NO styling, layout or markup with UX v2 (scanner/ux2.js): every class here
 // starts u3-, every colour is a token, and the module only reads what the page's UX3 block hands it as plain view models (the card on screen, its offer, the
 // pile, the batch, the raw tray). Everything in this file is pure (strings in, strings out), so a screen is rebuilt by editing one function and one token.
@@ -18937,6 +19374,7 @@ function baseCss() {
   var PRIMARY = 'linear-gradient(180deg,' + C('primary-a') + ',' + C('primary-b') + ')';
   var BLOCK = 'linear-gradient(145deg,' + C('block-a') + ' 0%,' + C('block-b') + ' 38%,' + C('block-c') + ' 100%)';
   return [
+    typeof PreviewOffer !== 'undefined' ? PreviewOffer.css() : '',
     // user-select none + no touch callout: a drag, a long press or a tap on the sheet, a label or a button never selects text or opens the phone's Copy / Share / Translate menu (only the typing box is selectable)
     '.u3-root{position:fixed;left:0;right:0;top:var(--u3-vtop,0px);height:var(--u3-vh,100%);z-index:9100;overflow:hidden;color:' + C('text') + ';font:400 15px/1.35 var(--u3-body);font-variant-numeric:tabular-nums lining-nums;-webkit-font-smoothing:antialiased;pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}',
     '.u3-root *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}.u3-root input{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}',
@@ -18998,6 +19436,7 @@ function baseCss() {
     // rows
     '.u3-brk{height:20px}.u3-val{max-width:46vw}.u3-val .v[data-tone]{font-size:13.5px;line-height:1.2;overflow-wrap:anywhere}',
     // the plain calculator: a button on Scan (under the avatar) and a bottom panel with big keys, reachable from every main screen
+    '.u3-disc.u3-flashfloat{position:absolute;right:max(16px,env(safe-area-inset-right,0px));left:auto;top:calc(174px + env(safe-area-inset-top,0px));z-index:3}',
     '.u3-disc.u3-calcfloat{position:absolute;right:max(16px,env(safe-area-inset-right,0px));left:auto;top:calc(122px + env(safe-area-inset-top,0px));z-index:3}',
     '.u3-root .u3-calcp,.u3-root .u3-calcp *{pointer-events:auto}.u3-calcp{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;justify-content:flex-end}',
     '.u3-calcback{position:absolute;inset:0;background:rgba(0,0,0,.55);border:0;width:100%}',
@@ -19062,6 +19501,9 @@ function baseCss() {
     // sales + empty states
     '.u3-sales h2{margin-bottom:6px}.u3-spark{display:block;width:100%;height:42px;color:' + C('ice') + '}.u3-spark .area{fill:url(#u3-fill)}.u3-spark .ln{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0;animation:u3-draw 420ms ease-out both}.u3-spark .base{stroke:' + C('line2') + ';stroke-width:1;stroke-dasharray:3 3}',
     '.u3-sale{display:grid;grid-template-columns:58px 1fr auto;gap:8px;align-items:center;min-height:28px;font-size:13px}.u3-sale .d{font-size:12px;color:' + C('text2') + ';font-weight:500}.u3-sale .p{font:700 16px var(--u3-display);letter-spacing:-.02em}',
+    '.u3-id>button.u3-sales-open[data-u3-act]{display:flex;align-items:center;gap:4px;flex:none;width:auto;margin:0;min-height:44px;padding:0 10px;border:1px solid ' + C('line2') + ';border-radius:var(--u3-r-md);font-size:14px;font-weight:650;background:' + C('surface2') + ';color:' + C('ice') + '}.u3-root[data-stop=full] .u3-id>button.u3-sales-open[data-u3-act] .u3-ic{transform:none}.u3-id .u3-clv{white-space:nowrap;color:' + C('text') + ';font-weight:650}',
+    '.u3-sales .u3-avg5{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin:6px 0;font-size:14px;color:' + C('text2') + '}.u3-avg5 strong{font:700 24px var(--u3-display);color:' + C('ice') + '}.u3-sales .u3-sales-back{margin-left:auto;min-height:44px;min-width:44px;color:' + C('ice') + ';font-size:14px;font-weight:600}',
+    '.u3-sales .u3-sale{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px 0;border-bottom:1px solid ' + C('line') + '}.u3-sale-date{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}.u3-sales .u3-sale .p{text-align:right}.u3-sale-date small{font-size:12px;color:' + C('text2') + '}.u3-sale-date em{font-style:normal;font-size:12px;color:' + C('warn') + '}.u3-sale-basis summary{cursor:pointer;padding:12px 0}',
     '.u3-empty{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:20px 16px}.u3-empty .t{width:44px;height:44px;border-radius:var(--u3-r-md);background:' + C('surface3') + ';color:' + C('ice') + ';display:grid;place-items:center;margin-bottom:4px}.u3-empty .t .u3-ic{width:20px;height:20px}',
     '.u3-empty b{font-size:15px;font-weight:600}.u3-empty p{font-size:13px;color:' + C('text2') + ';max-width:30ch}.u3-empty small{font-size:11.5px;color:' + C('text3') + '}.u3-empty small[data-u3-src]{display:none}.u3-empty .u3-btn{margin-top:8px}',
     '.u3-empty[data-inline]{padding:6px 0;gap:2px;text-align:left;align-items:flex-start}.u3-empty[data-inline] .t{display:none}.u3-empty[data-inline] p{max-width:none}',
@@ -19104,6 +19546,11 @@ function baseCss() {
     '.u3-hl{padding:7px 0 8px;border-top:1px solid ' + C('line') + ';display:flex;flex-direction:column;gap:5px}.u3-hl:first-of-type{border-top:0}.u3-hl .top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.u3-hl .rg{font:700 17px/1.1 var(--u3-display);letter-spacing:-.02em}.u3-hl .rg em{font:500 13px var(--u3-body);font-style:normal;color:' + C('text2') + ';margin-left:4px}',
     '.u3-hl .top b{font:800 20px/1 var(--u3-display);color:' + C('ice') + '}.u3-hl[data-tone=warn] .top b{color:' + C('warn') + '}.u3-hl[data-tone=full] .top b{color:' + C('neg') + '}.u3-hl[data-tone=full]{opacity:.6}.u3-hl .u3-track{height:8px;border-radius:4px}.u3-hl .st{display:flex;justify-content:space-between;font-size:12.5px;color:' + C('text2') + '}',
     '.u3-rc{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid ' + C('line') + '}.u3-rc:first-of-type{border-top:0}.u3-rc i{width:9px;height:9px;border-radius:50%;background:' + C('pos') + ';flex:none}.u3-rc .l{flex:1;min-width:0}.u3-rc .u3-name{font-size:14.5px}.u3-rc>b{font:700 17px var(--u3-display);letter-spacing:-.02em}',
+    '.u3-buyhd{margin:2px 2px 6px}.u3-buyhd h2{font-size:19px;font-weight:750}.u3-buys{margin-bottom:10px}.u3-split{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:var(--u3-bw) solid ' + C('line') + ';font-size:14.5px;color:' + C('text2') + '}.u3-split span{display:inline-flex;align-items:center;gap:7px}.u3-split b{color:' + C('text') + ';font-size:15.5px}.u3-split .u3-ic{color:' + C('ice') + '}',
+    '.u3-top .u3-pen{width:44px;height:44px}',
+    '.u3-pcost{padding:12px 14px;margin:0 0 10px}.u3-pchd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}.u3-pchd b{font-size:15.5px;font-weight:750}.u3-pchd span{font-size:13px;color:' + C('text2') + '}',
+    '.u3-pcrow{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}.u3-pcrow .c{display:grid;gap:2px;min-width:0}.u3-pcrow small{font-size:12.5px;color:' + C('text2') + '}.u3-pcrow b{font-size:19px;font-weight:800}.u3-pcrow b[data-tone=pos]{color:' + C('pos') + '}.u3-pcrow b[data-tone=neg]{color:' + C('neg') + '}.u3-pcrow .u3-link{margin-left:auto}',
+    '.u3-pcform{margin-top:10px}.u3-pcform .u3-fl{display:grid;gap:4px}.u3-pcerr{margin:6px 0;color:' + C('neg') + ';font-size:13.5px;font-weight:600}',
     '.u3-statrow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-height:32px}.u3-statrow .t{font-size:13.5px;color:' + C('text2') + ';min-width:0;flex:1 1 220px}',
     '.u3-seg[data-scroll]{overflow-x:auto;scrollbar-width:none}.u3-seg[data-scroll]::-webkit-scrollbar{display:none}.u3-seg[data-scroll] button{flex:none;padding:7px 14px}',
     '.u3-ln{width:100%;text-align:left;display:flex;flex-direction:column;gap:8px;padding:14px 12px 12px}.u3-ln[data-tone=warn]{border-color:' + C('warn-line') + '}.u3-ln[data-tone=full]{opacity:.6}',
@@ -19125,6 +19572,7 @@ function baseCss() {
     '.u3-pot .nl .nc{font-size:12px;color:' + C('text2') + ';font-weight:600;padding:8px 0 4px;position:sticky;top:0;background:' + C('surface') + '}.u3-pot .nl ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:0 12px}.u3-pot .nl li{font-size:13px;padding:7px 0;overflow-wrap:anywhere;border-top:1px solid ' + C('line') + '}',
     '.u3-ov{display:flex;flex-direction:column;gap:2px;padding:10px 12px;margin:0;border:1px solid ' + C('line') + ';border-radius:14px;background:' + C('surface') + '}.u3-ov .l{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:14px;color:' + C('text') + '}.u3-ov .l b{font-weight:700}.u3-ov .l span{font-size:12.5px;color:' + C('text2') + '}.u3-ov .r{font-size:12.5px;line-height:1.35;color:' + C('text2') + '}.u3-ov[data-tone=warn]{border-color:' + C('warn') + '}',
     '.u3-fresh{font-size:12.5px;color:' + C('text2') + ';font-weight:600;min-height:20px;padding:0 2px}.u3-fresh[data-stale]{color:' + C('warn') + '}.u3-fresh[data-state=refreshing]{color:' + C('ice') + '}',
+    '.u3-opt[aria-disabled=true]{opacity:.62;cursor:default}.u3-dest{gap:8px}.u3-dest .u3-opts{display:flex;flex-direction:column;gap:8px;border:0;margin:0;padding:0}.u3-opt{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:center;text-align:left;width:100%;min-height:44px;padding:10px 12px;border-radius:var(--u3-r-md);border:2px solid ' + C('line') + ';background:' + C('surface') + ';color:' + C('text') + ';font:inherit;cursor:pointer}.u3-opt[data-solo]{cursor:default}.u3-opt .t{display:flex;align-items:center;gap:6px;font-weight:700;font-size:14.5px}.u3-opt .st{display:flex;align-items:center;gap:8px;justify-self:end;font-size:13px;font-weight:700}.u3-opt .sub{font-size:12.5px;color:' + C('text2') + '}.u3-opt .sub2{justify-self:end;font-size:12.5px;color:' + C('text2') + ';font-weight:600}.u3-opt .rd{width:20px;height:20px;border-radius:50%;border:2px solid ' + C('text3') + ';flex:none;display:inline-block}.u3-opt[aria-checked=true] .rd{border-color:currentColor;box-shadow:inset 0 0 0 4px ' + C('surface') + ';background:currentColor}.u3-opt[data-dest=portal]{color:' + C('ice') + '}.u3-opt[data-dest=portal][aria-checked=true],.u3-opt[data-dest=portal][data-solo]{border-color:' + C('ice') + ';background:' + C('ice-bg') + '}.u3-opt[data-dest=sheet]{color:' + C('neg') + '}.u3-opt[data-dest=sheet][aria-checked=true],.u3-opt[data-dest=sheet][data-solo]{border-color:' + C('neg') + ';background:' + C('neg-bg') + '}.u3-dest .u3-btn[data-tone=unl]{background:' + C('neg') + ';color:' + C('bg') + ';border-color:transparent}',
     '.u3-lock .u3-lkwarn{display:flex;gap:8px;align-items:flex-start;color:' + C('warn') + ';background:' + C('warn-bg') + ';border-radius:var(--u3-r-sm);padding:8px 10px;font-size:12.5px;font-weight:600}.u3-lkwarn .u3-ic{flex:none;margin-top:1px}',
     '.u3-tools .u3-btn[data-kind=secondary]{flex:0 0 34%}.u3-lsec{padding:6px 12px}.u3-lsec h2{padding:8px 0 4px;font-size:15px}.u3-lsec h2 .n{margin-left:auto;font-size:12.5px;font-weight:700;color:' + C('text2') + '}',
     '.u3-lr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid ' + C('line') + '}.u3-lsec h2+.u3-lr{border-top:0}.u3-lr .l{min-width:0}.u3-lr .set{font-weight:500;color:' + C('text2') + '}.u3-lr .u3-val{max-width:none}.u3-cert{font-size:11.5px;color:' + C('text3') + ';margin-top:4px}',
@@ -19188,6 +19636,7 @@ var ICON_PATHS = {
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   scan: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path d="M7 12h10"/>',
   sheet: '<path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  infinity: '<path d="M12 12c-2-2.5-3.5-4-5.5-4a4 4 0 000 8c2 0 3.5-1.5 5.5-4zm0 0c2 2.5 3.5 4 5.5 4a4 4 0 000-8c-2 0-3.5 1.5-5.5 4z"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7a4 4 0 018 0v4"/>',
   open: '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11V7a4 4 0 017.5-2"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
@@ -19378,9 +19827,12 @@ var RENDER = {};
 /** The gear in a screen's header: Settings from every main screen. */
 var CALC_DISC = '<button type="button" class="u3-disc" data-u3-act="k2:open" aria-label="Calculator">' + icon('calc') + '</button>';
 var SETTINGS_DISC = CALC_DISC + '<button type="button" class="u3-disc" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button>';
+var LOGO_SRC = 'vendor/brand/crown-penguin-256.webp';
+/** The penguin in a header (Josh 12/20: the same header on every tab): the page hands its own logo path in m.logo. */
+function penHtml(src) { return '<span class="u3-pen" data-u3="pen"><img src="' + esc(src || LOGO_SRC) + '" alt="" onerror="this.style.display=\'none\'"></span>'; }
 function header(title, o) {
   o = o || {};
-  return '<header class="u3-top">' + (o.back ? '<button type="button" class="u3-disc" data-u3-act="' + esc(o.back) + '" aria-label="Back">' + icon('back') + '</button>' : '') +
+  return '<header class="u3-top">' + (o.logo ? penHtml(o.logo === true ? '' : o.logo) : '') + (o.back ? '<button type="button" class="u3-disc" data-u3-act="' + esc(o.back) + '" aria-label="Back">' + icon('back') + '</button>' : '') +
     '<div style="flex:1;min-width:0"><h1>' + esc(title) + '</h1>' + (o.sub ? '<div class="u3-sub">' + esc(o.sub) + '</div>' : '') + '</div>' + (o.right || '') + '</header>';
 }
 
@@ -19416,33 +19868,55 @@ function thumbHtml(url, grader, name) {
   return '<div class="u3-thumb" data-grader="' + esc(String(grader || '').toLowerCase()) + '">' + (url ? '<img src="' + esc(url) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '<span class="lab"><i></i></span><span class="art">' + (name ? '<em>' + esc(name) + '</em>' : '') + '</span></div>';
 }
 
-function offerBlock(c, hidden) {
-  var o = c.offer;
+function offerBlock(c, hidden, m) {
+  var o = c.offer || {};
+  var pvm = m ? pvOf(m) : c.pv;
+  if (pvm && !hidden) return PreviewOffer.html(pvm, pvm.of || o.of);
+  if (!c.offer) return '';
   return '<div class="u3-hero" data-u3="offer">' + heroNumber(o.dollars, { cents: o.cents }) +
     (hidden ? '' : '<div class="u3-pctcol">' + (o.pct ? '<div class="u3-pct u3-num" data-u3-pct="1">' + esc(o.pct) + '</div>' : '') + (o.of ? '<div class="u3-of">' + esc(o.of) + '</div>' : '') + '</div>') + '</div>';
 }
 
-function statsStrip(c) {
-  var s = c.stats || {};
-  var cell = function (label, v) {
-    if (v && v.pending) return '<div><div class="l">' + esc(label) + '</div><div class="v"><div class="u3-shim" style="width:44px;height:14px;margin:4px 0"></div></div><div class="d">arriving</div></div>';
-    return '<div><div class="l">' + esc(label) + '</div><div class="v">' + esc(v && v.value ? v.value : 'None') + '</div><div class="d">' + esc(v && v.sub ? v.sub : (v && v.value ? '' : 'no value')) + '</div></div>';
-  };
-  if (s.lite) return '<div class="u3-stats" data-u3="stats" style="grid-template-columns:1fr">' + cell('Card Ladder', s.cl) + '</div>';
-  return '<div class="u3-stats" data-u3="stats">' + cell('Card Ladder', s.cl) + cell('Avg of 3', s.avg3) + cell('Last sold', s.last) + '</div>';
+// Display only. The scanner keeps its own offer basis, outliers and original sale order.
+function saleSummary(rows) {
+  var usable = arr(rows).filter(function (s) {
+    return s && !s.out && !s.future && Number.isSafeInteger(s.cents) && s.cents > 0;
+  }).map(function (s, i) { return { s: s, i: i }; }).sort(function (a, b) {
+    // newest first when both have a date; an undated sale keeps the order it arrived in (live sales come without dates)
+    var da = Number.isInteger(a.s.days) && a.s.days >= 0 ? a.s.days : null, db = Number.isInteger(b.s.days) && b.s.days >= 0 ? b.s.days : null;
+    return da !== null && db !== null ? da - db || a.i - b.i : a.i - b.i;
+  }).map(function (x) { return x.s; }).slice(0, 5);
+  var total = usable.reduce(function (sum, s) { return sum + s.cents; }, 0);
+  var value = usable.length === 5 && Number.isSafeInteger(total) ? Math.round(total / 5) : null;
+  return '<div class="u3-avg5" data-u3="avg5"><span>Average of 5</span>' +
+    (value === null ? '<span class="u3-note">' + usable.length + ' of 5 valid sales</span>' : '<strong class="u3-num">' + esc(usd(value)) + '</strong>') + '</div>';
+}
+
+function saleRows(rows) {
+  return rows.map(function (s) {
+    var known = s.date && Number.isInteger(s.days) && s.days >= 0 && !s.future;
+    var age = s.future ? 'Check date' : !known ? 'Date unknown' : s.days === 0 ? 'Today' : s.days === 1 ? 'Yesterday' : s.days + ' days ago';
+    var excluded = s.out || s.future || !(Number.isSafeInteger(s.cents) && s.cents > 0);
+    return '<div class="u3-sale" data-u3-sale="' + (s.out ? 'out' : s.avg ? 'in' : 'older') + '"><span class="u3-sale-date"><b>' + esc(age) + '</b>' +
+      (s.date ? '<small>' + esc(s.date) + '</small>' : '') + (excluded ? '<em>Excluded</em>' : '') + '</span><span class="p u3-num">' + esc(s.price) + '</span></div>';
+  }).join('');
+}
+
+function saleBasis(rows, amount) {
+  var used = rows.filter(function (s) { return s.avg && !s.out; });
+  if (!used.length) return '';
+  var older = rows.filter(function (s) { return !s.avg && !s.out; });
+  var prices = function (list) { return list.map(function (s) { return esc(s.price); }).join(' · '); };
+  return '<details class="u3-sale-basis u3-note"><summary>3-sale reference' + (amount ? ' · ' + esc(amount) : '') + '</summary>' +
+    '<div>In average of 3 · ' + prices(used) + '</div>' + (older.length ? '<div>Older sales · ' + prices(older) + '</div>' : '') + '</details>';
 }
 
 function salesCard(c) {
   var rows = arr(c.sales);
-  var inner = '<h2>' + icon('sales', 16) + 'Recent sales' + (rows.length ? '<span style="margin-left:auto;font-weight:600;font-size:12.5px;color:var(--u3-c-text2)">' + rows.length + ' on record</span>' : '') + '</h2>';
+  var inner = '<h2>' + icon('sales', 16) + 'Recent sales<button type="button" class="u3-sales-back" data-u3-act="sales-close" aria-label="Close sales">Done</button></h2>';
   if (!rows.length) return card(inner + empty('No sales to show yet', c.salesPending ? 'The sales are still arriving.' : 'No verified sales came back for this card.', c.salesPending ? '' : 'Card Ladder recent sales', { bare: false, icon: 'sales' }).replace('class="u3-empty"', 'class="u3-empty" data-inline="1"'), { id: 'sales' }).replace('class="u3-card"', 'class="u3-card u3-sales"');
   var sp = c.spark && arr(c.spark.line).length >= 2 ? spark(c.spark.line, { clvY: c.spark.clvY, label: 'Trend of the ' + rows.length + ' recent sales' }) : '';
-  // every row says its date (newest first, as Card Ladder sent them) and whether it is in the average: In average, Left out (an outlier the average skips) or Older (not one of the newest three)
-  inner += sp + rows.map(function (r) {
-    var tag = r.out ? chip('Left out', { tone: 'warn' }) : r.avg ? chip('In average', { tone: 'pos' }) : chip('Older', { kind: 'quiet' });
-    return '<div class="u3-sale" data-u3-sale="' + (r.out ? 'out' : r.avg ? 'in' : 'older') + '"><span class="d">' + esc(r.date || 'No date') + '</span><span>' + tag + '</span><span class="p u3-num">' + esc(r.price) + '</span></div>';
-  }).join('');
-  if (c.avg3Text) inner += '<div class="u3-note" data-u3="avgline" style="margin-top:6px">Average of the ' + (c.avgCount || 3) + ' newest sales: <b>' + esc(c.avg3Text) + '</b></div>';
+  inner += saleSummary(rows) + sp + saleRows(rows) + saleBasis(rows, c.avg3Text);
   return card(inner, { id: 'sales' }).replace('class="u3-card"', 'class="u3-card u3-sales"');
 }
 
@@ -19476,6 +19950,102 @@ function lockBlock(k) {
   if (k.buttons && k.buttons.length) h += '<div class="u3-acts">' + k.buttons.map(function (b, i) { return '<button type="button" class="u3-btn" data-kind="' + (b.primary ? 'primary' : 'secondary') + '" data-sm="1" data-grow="1"' + (b.disabled ? ' disabled' : '') + ' data-u3-lk="' + esc(b.act) + '"' + (k.cert ? ' data-cert="' + esc(k.cert) + '"' : '') + '>' + esc(b.label) + '</button>'; }).join('') + '</div>';
   return h + '</div>';
 }
+
+/** The destination block of a slab card (Josh 12/20): ONE choice between a portal lock (blue, lock icon) and the weekly Unlimited sheet (red, infinity icon), each only
+    when the page's own models offer it, and ONE primary button for the pick. m.card.lock is the page's lock model (buttons keep their data-u3-lk), c.lane its range,
+    c.fullOffer 'sheet' says the weekly price is real, c.sheetRange its band, c.destPick the choice remembered for this session. Returns { html, sheetIn }:
+    sheetIn is true when the weekly sheet is one of the choices (the Add to Sheet button then lives in this block, never in the actions row too). */
+/** Which destination is selected: 'portal' | 'sheet' | '' (no block). The offer pair follows it. */
+function destPickOf(m) {
+  var c = m.card, k = c.lock;
+  if (!k && c.ownerRoute) k = { kind: c.ownerRoute.kind, ownerRoute: true, buttons: [] };
+  var b0 = k && k.buttons && k.buttons[0] ? k.buttons[0] : null;
+  var portalSel = !!(b0 && (b0.act === 'lock' || b0.act === 'queue') && !b0.disabled) || !!(k && k.ownerRoute && k.kind === 'open');
+  var sheetOk = !!(c.fullOffer === 'sheet' && c.offer && c.verdict && c.verdict.kind === 'yes' && m.canSheet);
+  if (!portalSel && !sheetOk) return '';
+  return pickFor(c, portalSel, sheetOk);
+}
+/** The selected destination: the buyer's own pick when there is one, else the one that PAYS MORE (the larger What We Pay Them of the two offer pairs); a tie, or no figure to compare, is the portal. */
+function pickFor(c, portalSel, sheetOk) {
+  if (!portalSel) return 'sheet';
+  if (!sheetOk) return 'portal';
+  if (c.destPick === 'sheet' || c.destPick === 'portal') return c.destPick;
+  if (c.edit && c.edit.has) return 'sheet'; // the buyer typed this card's own price: that is the weekly sheet price, so the sheet is the destination until they pick the portal
+  var pp = c.pvs && c.pvs.portal && c.pvs.portal.quote ? c.pvs.portal.quote.paid : null, sp = c.pvs && c.pvs.sheet && c.pvs.sheet.quote ? c.pvs.sheet.quote.paid : null;
+  return typeof pp === 'number' && typeof sp === 'number' && sp > pp ? 'sheet' : 'portal';
+}
+/** The offer pair's model for the selected destination: the portal's (its payout and rate) or the weekly sheet's. c.pvs holds both; c.pv is the weekly sheet's alone. */
+function pvOf(m) {
+  var c = m.card;
+  if (!c.pvs) return c.pv || null;
+  var pick = destPickOf(m);
+  return pick === 'portal' ? c.pvs.portal || null : (c.pvs.sheet || (pick ? null : c.pv)) || null;
+}
+function destParts(m) {
+  var c = m.card, k = c.lock, hidden = !!m.hidden;
+  // an owner's card has no lock item: the page hands the portal facts it reads for the Triumph line (full, open at a table rate, unverified) and the row is shown, disabled
+  if (!k && c.ownerRoute) k = { kind: c.ownerRoute.kind, status: c.ownerRoute.status, pct: c.ownerRoute.pct || '', ownerRoute: true, buttons: [] };
+  var b0 = k && k.buttons && k.buttons[0] ? k.buttons[0] : null;
+  var portalOk = !!(b0 && (b0.act === 'lock' || b0.act === 'queue') && !b0.disabled);
+  // an owner with no in-app lock still sees what the portal pays (the row is selectable); its button only opens the Open screen, it never locks
+  var ownerOpen = !portalOk && !!(k && k.ownerRoute && k.kind === 'open');
+  var portalSel = portalOk || ownerOpen;
+  var sheetOk = !!(c.fullOffer === 'sheet' && c.offer && c.verdict && c.verdict.kind === 'yes' && m.canSheet);
+  if (!portalSel && !sheetOk) return { html: k ? lockBlock(k) : '', sheetIn: false };
+  // confirming, working, locked, queued: the page's own lock card says it. A full, paused, taken or unverified portal is NOT one of these: the block still shows (Josh 12/20, Psyduck live test).
+  var busy = !!(k && (k.kind === 'locked' || k.kind === 'queued' || k.phase === 'confirm' || k.phase === 'working' || k.phase === 'done' || (b0 && b0.act === 'confirm-yes')));
+  if (!portalSel && k && busy) return { html: lockBlock(k), sheetIn: false };
+  var portalRow = portalOk || !!k; // a route that exists but cannot be used is a disabled row with its status in words
+  var both = portalRow && sheetOk;
+  var pick = pickFor(c, portalSel, sheetOk);
+  var downWords = !k ? '' : k.kind === 'open' ? 'Open' : k.kind === 'full' || (c.lane && c.lane.status === 'FULL') ? 'Full' : k.kind === 'paused' ? 'Paused' : k.kind === 'error' || (b0 && b0.act === 'recheck') ? 'Unverified' : 'Unavailable';
+  var pctP = !hidden && k && k.pct ? ' &middot; ' + esc(k.pct) : '';
+  var pctS = !hidden && c.offer && c.offer.pct ? ' &middot; ' + esc(c.offer.pct) : '';
+  var lane = c.lane || null;
+  var laneWords = lane ? ({ ROOM: 'Open', TIGHT: 'Nearly full', FULL: 'Full' }[lane.status] || '') : '';
+  var h = '<div class="u3-lock u3-dest" data-u3="dest" data-pick="' + pick + '"><div class="u3-eyebrow" id="u3-dest-h">' + (both ? 'Choose a destination' : 'Destination') + '</div>';
+  var opts = '';
+  function opt(kind, inner) {
+    var on = pick === kind;
+    if (kind === 'portal' && !portalSel) return '<div class="u3-opt" role="radio" aria-checked="false" aria-disabled="true" data-dest="portal" data-down="1">' + inner + '</div>';
+    return both
+      ? '<button type="button" class="u3-opt" role="radio" aria-checked="' + (on ? 'true' : 'false') + '" data-dest="' + kind + '" data-u3-act="dest:' + kind + '">' + inner + '</button>'
+      : '<div class="u3-opt" data-dest="' + kind + '" data-solo="1" aria-checked="true">' + inner + '</div>';
+  }
+  var rd = both ? '<span class="rd" aria-hidden="true"></span>' : '';
+  if (portalSel) {
+    var state = ownerOpen ? 'Open' : b0.act === 'queue' ? (k.status || 'Queue for 3 AM') : (laneWords || k.status || 'Lockable');
+    opts += opt('portal', '<span class="t">' + icon('lock', 16) + 'Portal lock' + pctP + '</span><span class="st">' + esc(state) + rd + '</span>' +
+      '<span class="sub">' + esc(lane && lane.range ? lane.range.replace(' to ', '-') : '') + '</span><span class="sub2">' + (lane && lane.left && !hidden ? esc(lane.left) + ' left' : '') + '</span>');
+  }
+  if (sheetOk) {
+    opts += opt('sheet', '<span class="t">' + icon('infinity', 16) + 'Unlimited' + pctS + '</span><span class="st">' + (both ? '' : 'Weekly sheet') + rd + '</span>' +
+      '<span class="sub">' + esc(c.sheetRange || '') + '</span><span class="sub2">No lock needed</span>');
+  }
+  if (!portalSel && portalRow) {
+    opts = opt('portal', '<span class="t">' + icon('lock', 16) + 'Portal lock' + (!hidden && k.ownerRoute && k.pct ? ' &middot; ' + esc(k.pct) : '') + '</span><span class="st">' + esc(downWords) + rd + '</span>' +
+      '<span class="sub">' + esc(c.lane && c.lane.range ? c.lane.range.replace(' to ', '-') : '') + '</span><span class="sub2">' + (k.ownerRoute ? 'Lock from the portal' : 'Not available right now') + '</span>') + opts;
+  }
+  h += both ? '<div class="u3-opts" role="radiogroup" aria-labelledby="u3-dest-h">' + opts + '</div>' : '<div class="u3-opts">' + opts + '</div>';
+  if (!portalSel && k) h += '<p class="s" data-tone="warn" role="status">Portal: ' + esc(downWords.toLowerCase() === 'full' ? 'full, so this card goes on the weekly sheet' : k.status || 'not available') + '</p>';
+  if (pick === 'portal') {
+    if (k.note) h += '<p>' + esc(k.note) + '</p>';
+    if (k.warn && k.warn.text) h += '<p class="u3-lkwarn" data-u3="rangewarn" data-tone="' + esc(k.warn.tone || 'warn') + '" role="status">' + icon('alert', 16) + '<span>' + esc(k.warn.text) + '</span></p>';
+    /*PV-LIVE-DEST*/
+    if (ownerOpen) h += '<div class="u3-acts">' + button('Lock from the portal' + (!hidden && k.pct ? ' \u00b7 ' + k.pct : ''), 'tab:open', { icon: 'lock', grow: true }) + '</div>';
+    else h += '<div class="u3-acts">' + k.buttons.map(function (b, i) {
+      var label = i === 0 ? (b.act === 'queue' ? 'Queue lock' : 'Lock in portal') + (!hidden && k.pct ? ' · ' + k.pct : '') : b.label;
+      return '<button type="button" class="u3-btn" data-kind="' + (i === 0 ? 'primary' : 'secondary') + '" data-sm="1" data-grow="1"' + (b.disabled ? ' disabled' : '') + ' data-u3-lk="' + esc(b.act) + '"' + (k.cert ? ' data-cert="' + esc(k.cert) + '"' : '') + '>' + (i === 0 ? icon('lock', 20) : '') + esc(label) + '</button>';
+    }).join('') + '</div>';
+  } else {
+    h += '<p>No cap. Add it to your sheet without a lock.</p>';
+    h += '<div class="u3-acts">' + button('Add to Sheet' + (!hidden && c.offer && c.offer.pct ? ' · ' + c.offer.pct : ''), 'sheet1', { icon: 'plus', ok: !!m.added, grow: true, data: { tone: 'unl' } });
+    if (k && b0 && b0.act === 'recheck') h += '<button type="button" class="u3-btn" data-kind="secondary" data-sm="1" data-u3-lk="recheck"' + (k.cert ? ' data-cert="' + esc(k.cert) + '"' : '') + '>' + esc(b0.label) + '</button>';
+    h += '</div>';
+  }
+  return { html: h + '</div>', sheetIn: sheetOk };
+}
+function destBlock(m) { return destParts(m).html; }
 
 function notesCard(c) {
   var b = c.breakdown;
@@ -19521,27 +20091,34 @@ function priceEditBlock(e, hidden) {
 function cardPeek(m) {
   var c = m.card, hidden = !!m.hidden;
   var v = verdictView(c);
-  var h = '<div class="u3-peekrow">' + pill(v.text, v.tone, v.icon) + gradeChip(c.grader, c.grade, c.gradeText) + (confNumber(c.conf) !== null && confNumber(c.conf) <= 2 ? chip('Check comps', { tone: 'warn' }) : '') + '</div>';
-  if (confNumber(c.conf) !== null) h += confidenceHtml(c.conf, { text: true }); // shown ONCE, as plain text
+  var h = '';
+  var picture = thumbHtml(c.imageUrl, '', c.name);
+  var clv = !hidden && c.stats && c.stats.cl && c.stats.cl.value;
+  h += '<div class="u3-id">' + (c.imageUrl ? photoButton(picture) : picture) + '<div class="t"><b>' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') +
+    '</b><small>' + (clv ? '<span class="u3-clv">CLV ' + esc(clv) + '</span>' + (c.set ? ' · ' : '') : '') + esc(c.set || '') + '</small></div>' +
+    '<button type="button" class="u3-sales-open" data-u3-act="sales-open">' + icon('sales', 16) + 'Sales</button></div>';
+  h += '<div class="pv-status">' + pill(v.text, v.tone, v.icon) + gradeChip(c.grader, c.grade, c.gradeText);
+  if (confNumber(c.conf) !== null) h += '<span class="pv-conf" data-u3-conf="' + confNumber(c.conf) + '">Confidence: ' + confNumber(c.conf) + '/5</span>';
+  if (confNumber(c.conf) !== null && confNumber(c.conf) <= 2) h += chip('Check comps', { tone: 'warn' });
   if (c.needs) h += needsBlock(c.needs, c.conf);
+  h += '</div>';
   if (v.reason) h += '<div class="u3-reason">' + esc(v.reason) + '</div>';
-  if (c.offer && v.tone !== 'neg') h += offerBlock(c, hidden);
+  if ((c.offer || pvOf(m)) && v.tone !== 'neg') h += offerBlock(c, hidden, m);
   else if (c.wait || c.avgPending) h += '<div class="u3-hero"><div class="u3-shim" style="width:200px;height:56px"></div></div>';
   if (c.triumphLine && !hidden) h += '<div class="u3-note" data-u3="triumphline">' + esc(c.triumphLine) + '</div>';
-  var picture = thumbHtml(c.imageUrl, '', c.name);
-  h += '<div class="u3-id">' + (c.imageUrl ? photoButton(picture) : picture) + '<div class="t"><b>' + esc(c.name) + (c.number ? ' ' + esc(c.number) : '') + '</b><small>' + esc(c.set || '') + (c.set && m.stop === 'peek' ? ' &middot; ' : '') + (m.stop === 'peek' ? 'Drag up for sales' : '') + '</small></div><button type="button" data-u3-act="sheet" aria-label="' + (m.stop === 'full' ? 'Show less' : 'Show more') + '">' + icon('chevron-up', 22) + '</button></div>';
-  if (c.lock) h += lockBlock(c.lock);
+  var dest = destParts(m);
+  h += dest.html;
+  var destPrimary = dest.html.indexOf('data-kind="primary"') >= 0; // the destination block holds the one primary button: the actions row is quiet
   h += priceEditBlock(c.edit, hidden);
   h += typingRow(m) + pileStrip(m);
   var pe = c.edit && !hidden && !c.edit.open ? button(c.edit.has ? 'Price (edited)' : 'Change price', 'pedit', { kind: 'secondary', sm: true }) : ''; // in the same row: no extra height on a small phone
-  h += '<div class="u3-acts" data-u3-peekend="1">' + (v.tone === 'pos' && m.canSheet ? button('Add to Sheet', 'sheet1', { icon: 'plus', ok: !!m.added }) : button('Scan next', 'next', { icon: 'scan', kind: v.tone === 'pos' ? 'primary' : 'secondary', grow: true })) + pe + '</div><div class="u3-brk" aria-hidden="true"></div>';
+  h += '<div class="u3-acts" data-u3-peekend="1">' + (v.tone === 'pos' && m.canSheet && !dest.sheetIn ? button('Add to Sheet', 'sheet1', { icon: 'plus', ok: !!m.added, kind: destPrimary ? 'secondary' : 'primary' }) : button('Scan next', 'next', { icon: 'scan', kind: v.tone === 'pos' && !destPrimary ? 'primary' : 'secondary', grow: true })) + pe + '</div><div class="u3-brk" aria-hidden="true"></div>';
   return h;
 }
 
 function cardMore(m) {
   var c = m.card, hidden = !!m.hidden;
   var h = '';
-  if (!hidden) h += statsStrip(c);
   h += '<div data-u3-halfend="1"></div>';
   h += salesCard(c);
   h += laneCard(c.lane, hidden);
@@ -19630,9 +20207,11 @@ function rawRejection(s, hidden) {
   return !hidden && !s.buying && s.rejectionNote ? '<div class="u3-note u3-raw-why">' + esc(s.rejectionNote) + '</div>' : '';
 }
 function rawLineRow(s, hidden, first, conds) {
+  var pv = !hidden && s.pv, open = !!(pv && s.pvOpen);
   return '<div class="u3-row"' + (first ? ' data-u3-peekend="1"' : '') + ' data-rm="1" data-u3-slide="' + esc(s.id) + '"><div class="u3-thumb">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div><div><div class="u3-name">' + esc(s.name) + '</div><div class="u3-meta">' + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.printing ? chip(s.printing) : '') + (arr(conds).length > 1 ? '<select class="u3-condmini" data-u3-rawsel="cond" data-sid="' + esc(s.id) + '" aria-label="Condition">' + arr(conds).map(function (c) { return '<option value="' + esc(c) + '"' + (c === (s.condition || 'NM') ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' + (s.quantity > 1 ? chip('x' + s.quantity) : '') : chip(s.condition + (s.quantity > 1 ? ' x' + s.quantity : ''))) + '</div></div>' +
-    '<div class="u3-val"><div class="v u3-num"' + (!s.buying ? ' data-tone="neg"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? '' : s.payText) + '</div>' + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + '</div>' +
-    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button>' + rawRejection(s, hidden) + '</div>';
+    '<div class="u3-val' + (pv ? ' pv-raw-value' : '') + '"><div class="v u3-num"' + (!s.buying ? ' data-tone="neg"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? '' : s.payText) + '</div>' + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + (pv ? PreviewOffer.rawToggle(pv, open) : '') + '</div>' +
+    '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button>' + rawRejection(s, hidden) + '</div>' +
+    (open ? PreviewOffer.html(pv) : '');
 }
 function rawBody(m) {
   var r = m.raw || { slides: [] };
@@ -19643,14 +20222,18 @@ function rawBody(m) {
   var failed = sl.filter(function (s) { return s.kind === 'failed'; })[0];
   var loading = sl.filter(function (s) { return s.kind === 'loading'; })[0];
   var lines = sl.filter(function (s) { return s.kind === 'line'; });
+  // Keep the name field above long card lists and inside the visible tray. On an
+  // empty scan the Search button itself must also be above the bottom navigation.
+  var find = '<div class="u3-acts pv-find"><button type="button" class="u3-btn" data-kind="secondary" data-grow="1" data-u3-act="manual">' + icon('keyboard', 20) + (m.manualOpen ? 'Close typing' : 'Search by name') + '</button>' + (lines.length && m.canSheet ? button('Open Sheet', 'tab:sheet', { kind: 'secondary', icon: 'sheet', grow: true }) : '') + '</div>' + typingRow(m);
+  if (m.manualOpen) h += '<div data-u3-peekend="1">' + find + '</div>';
   if (check) h += confirmCard(check, hidden, r.conditions);
   else if (failed) h += '<section class="u3-confirm" data-u3="nomatch" data-u3-slide="' + esc(failed.id) + '">' + pill('No match', 'warn', 'alert') + '<div class="u3-reason">' + esc(failed.reason || 'Try again, or search by name.') + '</div><div class="u3-acts" data-u3-peekend="1">' + (failed.retryable ? button('Retry', 'raw', { data: { 'u3-raw': 'retry', sid: failed.id }, grow: true }) : '') + button('Search by name', 'raw', { kind: 'secondary', grow: !failed.retryable, data: { 'u3-raw': 'type', sid: failed.id } }) + button('Remove', 'raw', { kind: 'ghost', sm: true, data: { 'u3-raw': 'remove', sid: failed.id } }) + '</div></section>';
   else if (loading) h += '<section class="u3-confirm" aria-busy="true" data-u3="matching">' + pill('Finding the card', 'ice', 'clock') + '<div class="u3-cm"><div class="pic u3-shim"></div><div class="w">' + skeleton(3) + '</div></div><div data-u3-peekend="1"></div></section>';
-  else if (!lines.length) h += '<div data-u3-peekend="1">' + empty('Nothing scanned yet', 'Fill the frame with one card and tap the camera. Each card shows up here.', '', { icon: 'camera' }) + '</div>';
+  else if (!lines.length && !m.manualOpen) h += empty('Nothing scanned yet', 'Fill the frame with one card and tap the camera. Each card shows up here.', '', { icon: 'camera' });
   else h += '';
   h += '<div data-u3-halfend="1"></div>';
   if (lines.length) h += '<div class="u3-card" style="padding:2px 12px" data-u3="rawlist">' + lines.map(function (s, i) { return rawLineRow(s, hidden, i === 0 && !check && !failed && !loading, r.conditions); }).join('') + '</div>';
-  h += '<div class="u3-acts"><button type="button" class="u3-btn" data-kind="secondary" data-grow="1" data-u3-act="manual">' + icon('keyboard', 20) + (m.manualOpen ? 'Close typing' : 'Search by name') + '</button>' + (lines.length && m.canSheet ? button('Open Sheet', 'tab:sheet', { kind: 'secondary', icon: 'sheet', grow: true }) : '') + '</div>' + typingRow(m);
+  if (!m.manualOpen) h += '<div data-u3-peekend="1">' + find + '</div>';
   return h;
 }
 
@@ -19662,13 +20245,14 @@ function camHtml(m) {
   var kind = m.kind || 'slab';
   var h = '<div class="u3-ctl"><button type="button" class="u3-disc" data-glass="1" data-u3-tab="home" aria-label="Home"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></button>' +
     '<div class="u3-seg" data-glass="1" role="group" aria-label="What are you scanning">' + ['auto', 'slab', 'raw'].filter(function (k) { return m.rawAllowed !== false || k === 'slab'; }).map(function (k) { return '<button type="button" data-u3-act="kind:' + k + '" aria-pressed="' + (kind === k ? 'true' : 'false') + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>'; }).join('') + '</div>' +
-    '<button type="button" class="u3-disc" data-glass="1" data-u3-act="flash" aria-label="Flashlight">' + icon('flash') + '</button>' +
-    '<button type="button" class="u3-disc" data-glass="1" data-u3-act="manual" aria-label="Type a cert" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '">' + icon('keyboard') + '</button></div>';
+    '<button type="button" class="u3-disc" data-glass="1" data-u3-act="manual" aria-label="' + (kind === 'raw' ? 'Search by card name' : 'Type a cert') + '" aria-expanded="' + (m.manualOpen ? 'true' : 'false') + '">' + icon('keyboard') + '</button>' +
+    '<button type="button" class="u3-disc" data-glass="1" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button></div>';
   h += '<button type="button" class="u3-disc u3-calcfloat" data-glass="1" data-u3-act="k2:open" aria-label="Calculator">' + icon('calc') + '</button>';
+  h += '<button type="button" class="u3-disc u3-flashfloat" data-glass="1" data-u3-act="flash" aria-label="Flashlight">' + icon('flash') + '</button>';
   if (m.zoom) h += '<button type="button" class="u3-disc u3-zoom" data-glass="1" data-u3-act="zoom" aria-label="Zoom ' + esc(m.zoom) + ', tap for the next">' + esc(m.zoom) + '</button>';
   if (m.hiddenChip) h += '<button type="button" class="u3-hiddenchip" data-u3-act="unhide" aria-label="Numbers are hidden. Tap to show them">' + icon('eye-off', 16) + 'Hidden. Tap to show</button>';
   if (m.camera && m.camera.off) {
-    h += '<div class="u3-camoff" data-u3="camoff">' + empty('Camera is off for this app', m.camera.text || 'Turn it on, or type the cert number.', '', { icon: 'camera', bare: true }) + '<div class="u3-acts">' + button('Turn camera on', 'camon', { kind: 'secondary', sm: true }) + button('Type a cert', 'manual', { sm: true }) + '</div></div>';
+    h += '<div class="u3-camoff" data-u3="camoff">' + empty('Camera is off for this app', kind === 'raw' ? 'Search by name or turn on the camera.' : m.camera.text || 'Turn it on, or type the cert number.', '', { icon: 'camera', bare: true }) + '<div class="u3-acts">' + button('Turn camera on', 'camon', { kind: 'secondary', sm: true }) + button(kind === 'raw' ? 'Find a card' : 'Type a cert', 'manual', { sm: true }) + '</div></div>';
     return h;
   }
   var found = m.phase === 'checking';
@@ -19957,7 +20541,7 @@ function openStatusRow(m, groups) {
 RENDER.open = function (m) {
   m = m || {};
   var info = '<button type="button" class="u3-disc" data-u3-act="info" aria-label="What these numbers mean" aria-expanded="' + (m.info ? 'true' : 'false') + '">' + icon('info') + '</button>';
-  var h = header('Open', { sub: (m.ownerView ? 'What Triumph pays us, by lane' : 'Lanes with room this week') + (m.age && !m.fresh ? ' · ' + m.age : ''), right: info + SETTINGS_DISC });
+  var h = header('Open', { logo: m.logo || true, sub: (m.ownerView ? 'What Triumph pays us, by lane' : 'Lanes with room this week') + (m.age && !m.fresh ? ' · ' + m.age : ''), right: info + SETTINGS_DISC });
   h += strips(m);
   h += '<div class="u3-scroll" data-u3="open">';
   if (m.unavailable) return h + lockOnly('Open ranges') + '</div>';
@@ -20000,7 +20584,7 @@ function lockSection(title, rows, kind, hidden, id) {
 
 RENDER.locks = function (m) {
   m = m || {};
-  var h = header('Locks', { sub: m.sub || 'This week, since Friday 8 PM ET', right: SETTINGS_DISC });
+  var h = header('Locks', { logo: m.logo || true, sub: m.sub || 'This week, since Friday 8 PM ET', right: SETTINGS_DISC });
   h += strips(m);
   h += '<div class="u3-scroll" data-u3="locks">';
   if (m.unavailable) return h + lockOnly('Your locks') + '</div>';
@@ -20039,27 +20623,40 @@ function homeTile(label, iconName, t, act) {
   var body;
   if (!t || t.state === 'loading') body = '<div class="n"><div class="u3-shim" style="height:28px;width:60px"></div></div><div class="u3-shim" style="height:6px;width:100%"></div>';
   else if (t.state === 'error') body = '<div class="n">-</div><div class="u3-note">Could not load</div>';
-  else body = '<div class="n u3-num">' + esc(t.big) + '<small>' + esc(t.of || '') + '</small></div>' + (t.pct !== null && t.pct !== undefined ? meter(t.pct, t.tone || undefined) : '<div class="u3-note">' + esc(t.note || '') + '</div>');
+  else body = '<div class="n u3-num">' + esc(t.big) + '<small>' + esc(t.of || '') + '</small></div>' + (t.confirmed ? '<div class="u3-note">' + esc(t.confirmed) + '</div>' : '') + (t.pct !== null && t.pct !== undefined ? meter(t.pct, t.tone || undefined) : '<div class="u3-note">' + esc(t.note || '') + '</div>');
   return '<button type="button" class="u3-tile" data-u3-act="' + esc(act) + '"><span class="k">' + icon(iconName, 17) + esc(label) + '</span>' + body + '</button>';
 }
 
+/** Home's "Show buys": what the open Sheet pays (slabs and raw cards, from the Sheet's own figures). A figure the page does not have yet is "-", never a guess. b = { total, count, market, slabs, raw } (text, '' when unknown) | null. */
+function buysCard(b, hidden) {
+  b = b || {};
+  var dash = function (t) { return t || '-'; };
+  var n = isNum(b.count) ? b.count : null;
+  return '<div class="u3-hd u3-buyhd"><h2>Show buys</h2>' + linkBtn('View sheet', 'tab:sheet') + '</div>' +
+    '<section class="u3-block u3-buys" data-u3="buys"><div class="u3-hero" style="align-items:flex-start"><div><div class="u3-eyebrow">Total payout</div>' + heroNumber(b.total || '-', { size: 'md' }) + '</div><div class="u3-side">' +
+    '<div><b data-u3-buycount="1">' + (n === null ? '-' : esc(n)) + '</b> ' + (n === 1 ? 'card' : 'cards') + '</div>' + (!hidden ? '<div>' + esc(dash(b.market)) + ' market</div>' : '') + '</div></div>' +
+    '<div class="u3-split"><span>' + icon('box', 17) + 'Slabs <b class="u3-num">' + esc(dash(b.slabs)) + '</b></span><span>' + icon('sheet', 17) + 'Raw <b class="u3-num">' + esc(dash(b.raw)) + '</b></span></div></section>';
+}
+/** Home's second small card: this account's default offer, in points under our rate. o.text is what the page read from PreviewOffer ('' when this build has none). */
+function offerTile(o) {
+  var t = o && o.text ? o.text : '-';
+  return '<button type="button" class="u3-tile" data-u3="offertile" data-u3-act="tab:settings"><span class="k">' + icon('gear', 17) + 'Default offer</span><div class="n u3-num">' + esc(t) + '</div><div class="u3-note">Adjust in Settings</div></button>';
+}
 RENDER.home = function (m) {
   m = m || {};
   var hidden = !!m.hidden;
-  var h = '<header class="u3-top u3-home"><span class="u3-pen"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></span><div style="flex:1 1 150px;min-width:0"><h1>' + esc(m.greeting || 'Welcome back') + '</h1><div class="u3-sub">' + esc(m.sub || '') + '</div></div>' +
+  var h = '<header class="u3-top u3-home">' + penHtml(m.logo) + '<div style="flex:1 1 90px;min-width:0"><h1>Home</h1><div class="u3-sub">' + esc([m.greeting || 'Welcome back', m.sub || ''].filter(Boolean).join(' \u00b7 ')) + '</div></div>' +
     '<button type="button" class="u3-disc" data-u3-act="tab:search" aria-label="Search cards by name">' + icon('search') + '</button>' + CALC_DISC +
-    button('Settings', 'tab:settings', { kind: 'secondary', icon: 'gear', sm: true }) + '</header>';
+    '<button type="button" class="u3-disc" data-u3-act="tab:settings" aria-label="Settings">' + icon('gear') + '</button></header>';
   h += strips(m);
   h += '<div class="u3-scroll" data-u3="home">';
   var p = m.pile;
-  var total = p ? p.payText : '$0.00';
-  h += '<section class="u3-block" data-u3="visit"><div class="u3-eyebrow">This visit</div><div class="u3-hero">' + (total ? heroNumber(total, { size: 'md' }) : '') + '<div class="u3-side">' +
-    (p ? '<div><b>' + esc(p.count) + '</b> ' + (p.count === 1 ? 'card' : 'cards') + ' in the pile</div>' + (!hidden && p.pctText ? '<div><b>' + esc(p.pctText) + '</b> of market</div>' : '') : '<div>Nothing in the pile yet</div>') +
-    linkBtn(p ? 'Open pile' : 'Scan a slab', p ? 'pile' : 'tab:scan', { noIcon: true }) + '</div></div></section>';
+  h += buysCard(m.buys, hidden);
+  if (p) h += '<div class="u3-statrow" data-u3="visit"><span class="t">' + (p.payText ? '<b class="u3-num">' + esc(p.payText) + '</b> ' : '') + '<b>' + esc(p.count) + '</b> ' + (p.count === 1 ? 'card' : 'cards') + ' in the pile</span>' + linkBtn('Open pile', 'pile', { noIcon: true }) + '</div>';
   if (m.unavailable) return h + lockOnly('Locks and open ranges') + '</div>';
-  h += '<div class="u3-tiles" data-u3="tiles">' + homeTile(m.ownerHome ? 'On your Sheet' : 'Locks this week', m.ownerHome ? 'sheet' : 'lock', m.locks, m.ownerHome ? 'tab:sheet' : 'tab:locks') + homeTile('Lanes with room', 'open', m.lanes, 'tab:open') + '</div>';
+  h += '<div class="u3-tiles" data-u3="tiles">' + homeTile(m.ownerHome ? 'On your Sheet' : 'Weekly locks', m.ownerHome ? 'sheet' : 'lock', m.locks, m.ownerHome ? 'tab:sheet' : 'tab:locks') + offerTile(m.offerDefault) + '</div>';
   var o = m.open || { state: 'loading' };
-  var oh = '<div class="u3-hd"><h2>' + icon('open', 18) + 'Open now' + (o.label ? ' &middot; ' + esc(o.label) : '') + '</h2>' + linkBtn('All lanes', 'tab:open') + '</div>';
+  var oh = '<div class="u3-hd"><h2>' + icon('open', 18) + 'Open now' + (o.label ? ' &middot; ' + esc(o.label) : '') + '</h2>' + linkBtn('All ranges', 'tab:open') + '</div>';
   if (o.state === 'loading') oh += skeleton(3);
   else if (o.state === 'error') oh += '<p class="u3-note">' + esc(o.err || 'Could not load what is open.') + '</p><div class="u3-acts" style="margin-top:6px">' + button('Try again', 'refresh-alloc', { kind: 'secondary', sm: true }) + '</div>';
   else if (o.state === 'none') oh += '<p class="u3-note">Nothing has room right now.</p>';
@@ -20074,7 +20671,9 @@ RENDER.home = function (m) {
   h += '<section class="u3-card u3-hcard" data-u3="recent">' + rh + '</section>';
   return h + '</div>';
 };
-function homeBar() { return button('Scan a slab', 'tab:scan', { icon: 'scan' }); }
+/** Settings' bottom bar: Save settings keeps what is set (each setting already applies as it is changed) and Cancel puts the default offer back to what it was when Settings opened; both return to the tab the gear was pressed on. */
+function settingsBar() { return button('Save settings', 'settings:save', { icon: 'check', grow: true }) + button('Cancel', 'settings:cancel', { kind: 'secondary', grow: true }); }
+function homeBar() { return button('Scan a card', 'tab:scan', { icon: 'scan', grow: true }) + button('Type a cert', 'home:type', { kind: 'secondary', icon: 'keyboard', grow: true }); }
 
 // ── group 3: Sheet (the collection and its Google sync), Settings, Search, Card detail and the system states ───────────────────────────────────────────
 //   Every number comes from the page's own data (the Sheet book, the collection, the sync engine's status, the singles search, the card the pile holds); a thing with no
@@ -20126,6 +20725,46 @@ function sheetBlock(v, hidden, label) {
   var h = '<section class="u3-block" data-u3="sheet-total"><div class="u3-eyebrow">' + esc(label) + '</div><div class="u3-hero">' + heroNumber(usd(t.costed ? t.costCents : 0) || '$0', { size: 'md', label: 'Offers total ' + (usd(t.costCents) || '$0') }) +
     (!hidden && (pct || t.bothMarketCents) ? '<div class="u3-pctcol">' + (pct ? '<div class="u3-pct u3-num" data-u3-pct="1" style="font-size:26px">' + esc(pct) + '</div>' : '') + (t.bothMarketCents ? '<div class="u3-of">of ' + esc(usd(t.bothMarketCents)) + ' market value</div>' : '') + '</div>' : '') + '</div>' +
     '<div class="u3-sline"><span><b>' + t.count + '</b> ' + (t.count === 1 ? 'card' : 'cards') + '</span><span><b>' + t.costed + '</b> with a price</span>' + (!hidden && t.marketCents ? '<span>market <b class="u3-num">' + esc(usd(t.marketCents)) + '</b></span>' : '') + '</div></section>';
+  return h;
+}
+/** Whole dollars and cents, always two digits ("$490.00", "-$40.40"): a pile cost is read to the cent. */
+function usd2(c) {
+  if (!isNum(c)) return '';
+  var a = Math.abs(Math.round(c)), d = Math.floor(a / 100), r = a % 100;
+  return (c < 0 ? '-' : '') + '$' + String(d).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + (r < 10 ? '0' : '') + r;
+}
+/** The buyer's cost per pile (local, never in an export or the seller view; the page hands nothing in Hide mode). p = { items: [{ id, n, count, payoutCents|null, paidCents|null, review, editing, err, draft }] }. */
+function pileCostBlock(p) {
+  if (!p || !arr(p.items).length) return '';
+  var items = arr(p.items), many = items.length > 1;
+  var profitOf = function (it) { return isNum(it.paidCents) && isNum(it.payoutCents) ? it.payoutCents - it.paidCents : null; };
+  var cell = function (label, text, tone) { return '<div class="c"><small>' + esc(label) + '</small><b class="u3-num"' + (tone ? ' data-tone="' + tone + '"' : '') + '>' + esc(text) + '</b></div>'; };
+  var h = '';
+  items.forEach(function (it) {
+    var pr = profitOf(it);
+    h += '<section class="u3-card u3-pcost" data-u3="pilecost" data-pile="' + esc(it.id) + '">' +
+      '<div class="u3-pchd"><b>Pile ' + esc(it.n) + '</b><span>' + esc(it.count) + (it.count === 1 ? ' card' : ' cards') + '</span>' + (it.review ? chip('Check this cost', { tone: 'warn' }) : '') + '</div>' +
+      '<div class="u3-pcrow">' + cell('Paid for pile', isNum(it.paidCents) ? usd2(it.paidCents) : 'Not entered') + cell('Expected profit', pr === null ? '-' : usd2(pr), pr === null ? '' : pr < 0 ? 'neg' : 'pos') +
+      (it.editing ? '' : '<button type="button" class="u3-link" data-u3-act="pcost:edit:' + esc(it.id) + '">' + icon('sheet', 16) + (isNum(it.paidCents) ? 'Edit cost' : 'Add cost') + '</button>') + '</div>';
+    if (it.review) h += '<p class="u3-note" data-u3="pcost-review">Cards were taken off this pile. The cost you entered is kept. Check it, then Save.</p>';
+    if (it.editing) {
+      h += '<div class="u3-pcform"><label class="u3-fl"><span>Paid for pile ($)</span><input class="u3-in" data-pcost="1" data-u3-keep="pilecost" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="490.00" value="' + esc(it.draft || '') + '" aria-label="Paid for this pile, in dollars"></label>' +
+        '<p class="u3-note">Optional. One total for the whole pile. Stays on this phone: never in an export, a copy or the seller view.</p>' +
+        (it.err ? '<p class="u3-pcerr" role="alert" data-u3="pcost-err">' + esc(it.err) + '</p>' : '') +
+        '<div class="u3-acts">' + button('Save', 'pcost:save:' + it.id, { icon: 'check', grow: true, sm: true }) + button('Cancel', 'pcost:cancel', { kind: 'secondary', grow: true, sm: true }) + '</div></div>';
+    }
+    h += '</section>';
+  });
+  if (many) {
+    var costed = items.filter(function (it) { return isNum(it.paidCents); }).length;
+    var allOk = costed === items.length && items.every(function (it) { return isNum(it.payoutCents); });
+    if (allOk) {
+      var paid = items.reduce(function (a, it) { return a + it.paidCents; }, 0), pay = items.reduce(function (a, it) { return a + it.payoutCents; }, 0), net = pay - paid;
+      h += '<section class="u3-card u3-pcost" data-u3="pilecost-all"><div class="u3-pchd"><b>All piles</b></div><div class="u3-pcrow">' + cell('Paid', usd2(paid)) + cell('Expected profit', usd2(net), net < 0 ? 'neg' : 'pos') + '</div></section>';
+    } else {
+      h += '<p class="u3-note" data-u3="pilecost-all">' + esc(costed + ' of ' + items.length + ' costs entered') + '</p>';
+    }
+  }
   return h;
 }
 function sheetRow(c, hidden, coll, titles, photos) {
@@ -20306,7 +20945,7 @@ function sheetTools(m, nCardsHere) {
 RENDER.sheet = function (m) {
   m = m || {};
   var hidden = !!m.hidden;
-  var h = header('Sheet', { sub: 'The cards you added or locked, one sheet at a time', right: '<button type="button" class="u3-disc" data-u3-act="tab:search" aria-label="Search cards by name">' + icon('search') + '</button>' + SETTINGS_DISC });
+  var h = header('Sheet', { logo: m.logo || true, sub: 'The cards you added or locked, one sheet at a time', right: '<button type="button" class="u3-disc" data-u3-act="tab:search" aria-label="Search cards by name">' + icon('search') + '</button>' + SETTINGS_DISC });
   h += strips(m);
   h += '<div class="u3-scroll" data-u3="sheet">';
   if (m.unavailable) return h + card(empty('The Sheet is not on for this login', 'Ask the owner to turn the Sheet on for this account.', 'the Sheet switch on the account', { icon: 'sheet', button: { text: 'Scan a slab', act: 'tab:scan', kind: 'secondary' } }), { id: 'off' }) + '</div>';
@@ -20334,6 +20973,7 @@ RENDER.sheet = function (m) {
   }
   if (cards.length) {
     h += sheetBlock(v, hidden, 'On this sheet' + (v.name ? ' · ' + v.name : '')); // (12/13: it said "This visit", but a sheet stays open for days)
+    if (!hidden && m.piles) h += pileCostBlock(m.piles);
     h += '<section class="u3-card" style="padding:2px 12px" data-u3="sheet-list">' + cards.map(function (c) { return sheetRow(c, hidden, false, m.titles, m.photos); }).join('') + '</section>';
   }
   if (rawRows.length) h += rawSheetBlock(m.rawSheet, hidden, !!m.ask);
@@ -20407,12 +21047,9 @@ function salesRangeCard(m) {
   var r = salesInRange(m.sales, key);
   var t = trendOf(r.rows, m.clvCents);
   var summary = r.rows.length ? r.rows.length + (r.rows.length === 1 ? ' sale' : ' sales') + ' in the last ' + r.label + (trendWords(r.rows) ? ', ' + trendWords(r.rows) : '') : 'No sales in the last ' + r.label + '. Try a longer range.';
-  var inner = head + chips + '<div class="u3-note" data-u3="salesummary">' + esc(summary) + (r.undated ? ' ' + r.undated + ' with no date are not counted.' : '') + '</div>' +
+  var inner = head + chips + saleSummary(r.rows) + '<div class="u3-note" data-u3="salesummary">' + esc(summary) + (r.undated ? ' ' + r.undated + ' with no date are not counted.' : '') + '</div>' +
     spark(t.line, { clvY: t.clvY, label: 'Trend of ' + r.rows.length + ' sales in the last ' + r.label + (trendWords(r.rows) ? ', ' + trendWords(r.rows) : ''), empty: r.rows.length ? 'Too few sales to draw a trend' : '', src: '' }) +
-    r.rows.map(function (s) {
-      var tag = s.out ? chip('Left out', { tone: 'warn' }) : s.avg ? chip('In average', { tone: 'pos' }) : chip('Older', { kind: 'quiet' });
-      return '<div class="u3-sale" data-u3-sale="' + (s.out ? 'out' : s.avg ? 'in' : 'older') + '"><span class="d">' + esc(s.date || 'No date') + '</span><span>' + tag + '</span><span class="p u3-num">' + esc(s.price) + '</span></div>';
-    }).join('');
+    saleRows(r.rows) + saleBasis(r.rows);
   return card(inner, { id: 'sales' }).replace('class="u3-card"', 'class="u3-card u3-sales"');
 }
 function historyCard(m) {
@@ -20539,7 +21176,8 @@ function extScannerRows(e) {
 }
 RENDER.settings = function (m) {
   m = m || {};
-  var h = header('Settings', { back: 'tab:scan', right: CALC_DISC }) + strips(m) + '<div class="u3-scroll" data-u3="settings">';
+  var h = header('Settings', { logo: m.logo || true, right: CALC_DISC + '<button type="button" class="u3-disc" data-u3-act="settings:cancel" aria-label="Close settings and go back">' + icon('close') + '</button>' }) + strips(m) + '<div class="u3-scroll" data-u3="settings">';
+  if (isNum(m.pvBase) && !m.hidden) h += PreviewOffer.defaultCard(m.pvBase);
   h += '<button type="button" class="u3-card u3-prof" data-u3-act="account" data-u3="profile"><span class="u3-pen"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></span><span class="tx"><b>' + esc(m.name || 'Your account') + '</b><small>' + esc(m.role || 'Signed in') + '</small></span>' + icon('chevron', 18) + '</button>';
   var cam = '';
   if (m.scanModes && arr(m.scanModes.list).length) {
@@ -20555,7 +21193,6 @@ RENDER.settings = function (m) {
   if (m.ext) h += setGroup('External scanner', extScannerRows(m.ext), 'extscan');
   var pr = srwToggle('eye-off', !!m.hidden, 'hide', 'Hide staff numbers', 'Market value and percent leave the screen');
   if (m.adjust !== null && m.adjust !== undefined) pr += '<div class="u3-srw u3-adj" data-u3="adjust"><span class="ic">' + icon('up', 20) + '</span><span class="tx"><b>Adjust payouts</b><small>Half a point of market per tap</small></span><span class="u3-step"><button type="button" data-u3-act="adj:-0.5" aria-label="Lower every payout by half a point">' + icon('minus', 18) + '</button><b class="u3-num" data-u3="adjv">' + esc(m.adjustText || 'No change') + '</b><button type="button" data-u3-act="adj:0.5" aria-label="Raise every payout by half a point">' + icon('plus', 18) + '</button></span></div>';
-  // the seller-offer stepper row was removed 12/11 (m.offerCut and the 'offercut:' action stay dormant, never drawn)
   h += setGroup('Pricing', pr, 'pricing');
   h += setGroup('Screen', srwToggle('sun', !!m.hall, 'hall', 'Bright hall', 'Whiter text, lighter panels, bigger numbers'), 'screen');
   var more = '';
@@ -20623,6 +21260,7 @@ function render(tab, m, o) {
   out.main = screenHtml(tab, m);
   if (tab === 'pile') out.bar = pileBar(m);
   if (tab === 'home') out.bar = homeBar();
+  if (tab === 'settings') out.bar = settingsBar();
   return out;
 }
 
@@ -20770,6 +21408,8 @@ window.Ux3 = {
   sheet: sheet,
   empty: empty,
   skeleton: skeleton,
+  usd2: usd2,
+  pileCostBlock: pileCostBlock,
   moneyParts: moneyParts,
   heroInner: heroInner,
   heroNumber: heroNumber,
@@ -20778,6 +21418,8 @@ window.Ux3 = {
   confidenceHtml: confidenceHtml,
   needsBlock: needsBlock,
   lockBlock: lockBlock,
+  destBlock: destBlock,
+  destParts: destParts,
   deltaHtml: deltaHtml,
   tabsHtml: tabsHtml,
   header: header,
@@ -29491,6 +30133,11 @@ window.SinglesPrice = {
           o.imageUrl = line.productId ? flow.imageUrl(line.productId) : ''; o.lang = line.lang === 'ja' ? 'JP' : line.kind === 'magic' ? 'MTG' : 'EN';
           o.printing = line.printing ? flow.printingLabel(line.printing) : ''; o.condition = line.condition; o.quantity = line.quantity;
           o.payText = lp.text; o.buying = !!lp.buying; o.pick = !!lp.pick; o.payCents = row && row.outcome === 'priced' ? row.lineCents : null;
+          o.offerAddedAt = line.addedAt;
+          if (o.payCents != null) {
+            o.offerBasis = row.basisCents;
+            o.offerPct = row.pct * (row.condPct == null ? 100 : row.condPct) / 100;
+          }
           o.pctWords = flow.linePctWords ? flow.linePctWords(row) : ''; o.marketCents = line.marketCents == null ? null : line.marketCents;
           o.rejectionNote = flow.rejectionNote(row, line, settings);
           o.multi = flow.printingsOf(cardOfLine(line)).length > 1;
@@ -39417,6 +40064,7 @@ var CompsPane = (function () {
       pile.removeCard(rm.getAttribute('data-cert'), rm.getAttribute('data-grader'));
       stopAveragePoll(rmKey);
       delete pileMeta[rmKey];
+      if (ux3PvStore) ux3PvStore.reset('s:' + rmKey);
       pileAdjust = PileRates.setOverride(pileAdjust, rmKey, null);
       if (editKey === rmKey) closeEditor();
       // The last card gone: the pile's own band edits go with it, exactly as New seller does, since the Rates button that
@@ -41358,8 +42006,10 @@ var CompsPane = (function () {
       var sp = document.createElement('div'); sp.innerHTML = Ux3.spriteHtml(); ux3.root.appendChild(sp);
       Ux3.SHELL.forEach(function (s) { ux3Build(s, ux3.root); });
       ux3.root.addEventListener('click', ux3Click);
+      ux3.root.addEventListener('submit', ux3PvPrice, true);
       ux3.root.addEventListener('submit', ux3Submit);
       ux3.root.addEventListener('input', ux3Input);
+      ux3.root.addEventListener('change', ux3PvRange);
       ux3.root.addEventListener('change', function (ev) { var t = ev.target; if (!t || !t.getAttribute || !t.getAttribute('data-u3-rawsel')) return; try { SinglesPane.v3(t.getAttribute('data-sid'), t.getAttribute('data-u3-rawsel'), t.value); } catch (e) { /* the pane redraws itself */ } ux2.last = ''; ux3Render(); });
       try { SheetPane.v3('listen', ux3Touch); } catch (e) { /* the Sheet redraws on the next tap */ }
       // the sheet's drag: pointer events on the sheet itself, captured to it, so ONE drag follows the finger from the first pixel to the last whatever it crosses
@@ -41539,9 +42189,16 @@ var CompsPane = (function () {
       }
       return k;
     }
+    /** The weekly band's range as "$50.01-$100" (cents only where the band has them); empty when the row says nothing. */
+    function ux3RowRange(r) {
+      if (!r || !hasNumber(r.from)) return '';
+      function d(x) { var n = Number(x); var t = Math.abs(n - Math.round(n)) < 1e-9 ? String(Math.round(n)) : n.toFixed(2); return '$' + t.replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+      return d(r.from) + (hasNumber(r.to) ? '-' + d(r.to) : '+');
+    }
+    var ux3Dest = {}; // the destination picked per card this session (never saved): Portal or Unlimited
     function ux3LockBase(item) {
       var st = lkCardState(item, false), p = st.p;
-      var k = { status: st.status, note: st.note || '', tone: st.tone, cert: String(item.cert), buttons: [], confirmText: '' };
+      var k = { kind: st.kind, phase: lk.phase, status: st.status, note: st.note || '', tone: st.tone, cert: String(item.cert), buttons: [], confirmText: '', pct: hasNumber(item.youGetPct) && Number(item.youGetPct) > 0 && Number(item.youGetDollars) > 0 ? Ux2.pctText(item.youGetPct) : '' };
       if (p.overstock && !st.noRate && st.kind !== 'locked') k.note = (k.note ? k.note + ' ' : '') + 'Overstock payout ' + LockMode.youGetText(item) + '.';
       if (lk.note) k.note = (k.note ? k.note + ' ' : '') + lk.note;
       var done = lk.phase === 'done' ? lk.done : null;
@@ -41580,6 +42237,173 @@ var CompsPane = (function () {
       if (ph.kind === 'queueable') { nd.stateText = 'Can be queued for 3 AM'; return; }
       if (ph.kind === 'blocked' || ph.kind === 'error') { nd.state = 'not'; nd.stateText = 'Not lockable'; nd.reason = ph.status || ''; }
     }
+    // Preview-only offer math. Never call setAdjust, ownerOfferCut, the pile editor or lock handlers here.
+    var ux3PvStore = null, ux3PvRows = Object.create(null), ux3PvRawOpen = '';
+    function ux3PvBook() {
+      if (typeof PreviewOffer === 'undefined') return null;
+      var id = viewer().id;
+      if (!id) return null;
+      if (typeof IOPDemo !== 'undefined' && IOPDemo.state && IOPDemo.state.active) id = 'demo:' + id;
+      if (!ux3PvStore || ux3PvStore.uid !== id) {
+        var storage = null;
+        try { storage = window.localStorage; } catch (err) { /* session only */ }
+        ux3PvStore = PreviewOffer.create(storage, id);
+        ux3PvRows = Object.create(null);
+        ux3PvRawOpen = '';
+      }
+      return ux3PvStore;
+    }
+    // Buyer cost per pile (Josh 12/20): local to this phone, per signed-in user, sheet and pile. Never sent anywhere, never part of a payout, lock, export or the seller view.
+    var ux3PilesStore = null;
+    function ux3Piles() {
+      if (typeof PreviewOffer === 'undefined' || typeof PreviewOffer.createPiles !== 'function') return null;
+      var id = viewer().id;
+      if (!id) return null;
+      if (typeof IOPDemo !== 'undefined' && IOPDemo.state && IOPDemo.state.active) id = 'demo:' + id;
+      if (!ux3PilesStore || ux3PilesStore.uid !== id) {
+        var st = null;
+        try { st = window.localStorage; } catch (err) { /* session only */ }
+        ux3PilesStore = PreviewOffer.createPiles(st, id);
+      }
+      return ux3PilesStore;
+    }
+    function ux3PilesModel(visit, sheets) {
+      var pb = ux3Piles();
+      if (!pb || sellerMode || !visit || !visit.id) return null;
+      var present = {};
+      arr0(visit.cards).forEach(function (c) { present[String(c.cert)] = c; });
+      try { if (arr0(sheets).length) pb.keepSheets(arr0(sheets).map(function (l) { return l.id; })); pb.sync(visit.id, present); } catch (e) { /* the cost stays as it was */ }
+      var items = pb.list(visit.id).map(function (p, i) {
+        var sum = 0, known = true;
+        p.certs.forEach(function (ct) { var c = present[ct]; if (c && typeof c.costCents === 'number') sum += c.costCents; else known = false; });
+        var ed = ux3.pileEdit && ux3.pileEdit.id === p.id ? ux3.pileEdit : null;
+        return { id: p.id, n: i + 1, count: p.certs.length, payoutCents: known ? sum : null, paidCents: p.cents, review: p.review, editing: !!ed, err: ed ? ed.err || '' : '', draft: ed ? ed.draft : '' };
+      });
+      return items.length ? { sheetId: visit.id, items: items } : null;
+    }
+    function arr0(a) { return Array.isArray(a) ? a : []; }
+    function ux3PileAct(act) {
+      var pb = ux3Piles(), rest = act.slice(6), sid = null;
+      if (!pb) return;
+      if (rest === 'cancel') { ux3.pileEdit = null; ux3Render(); return; }
+      var m = rest.split(':'), kind = m[0], id = m.slice(1).join(':');
+      try { var raw = SheetPane.v3(); sid = raw && raw.open ? raw.open.id : null; } catch (e) { sid = null; }
+      if (!sid) return;
+      var cur = pb.list(sid).filter(function (p) { return p.id === id; })[0];
+      if (!cur) { ux3.pileEdit = null; ux3Render(); return; }
+      if (kind === 'edit') { ux3.pileEdit = { id: id, err: '', draft: typeof cur.cents === 'number' ? (cur.cents / 100).toFixed(2) : '' }; ux3Render(); return; }
+      if (kind === 'save') {
+        var inp = ux3.root && ux3.root.querySelector ? ux3.root.querySelector('input[data-pcost]') : null;
+        var txt = inp ? inp.value : '';
+        var r = PreviewOffer.parseCost(txt);
+        if (r.error) { ux3.pileEdit = { id: id, err: r.error, draft: txt }; ux3Render(); return; }
+        if (!pb.setCost(sid, id, r.empty ? null : r.cents)) ux3Toast('Cost saved for this session only');
+        ux3.pileEdit = null; ux3Render();
+      }
+    }
+    function ux3PvModel(book, quote, prefKey) {
+      if (!book || !quote) return null;
+      return ux3PvRows[quote.key] = { quote: quote, prefKey: prefKey || quote.key, pref: book.read(prefKey || quote.key) };
+    }
+    function ux3PvRaw(raw) {
+      if (!raw || !Array.isArray(raw.slides) || sellerMode || raw.hidden) return;
+      var book = ux3PvBook();
+      if (!book) return;
+      var keys = [];
+      raw.slides.forEach(function (s) {
+        if (s.kind !== 'line') return;
+        keys.push('r:' + s.id + ':' + s.offerAddedAt);
+        s.pv = ux3PvModel(book, PreviewOffer.raw(s));
+        s.pvOpen = !!s.pv && s.pv.quote.key === ux3PvRawOpen;
+      });
+      book.keep('r:', keys);
+    }
+    function ux3PvOf(el) {
+      var box = el && el.closest ? el.closest('[data-pv-key]') : null;
+      if (!box || sellerMode || !ux3PvBook()) return null;
+      var key = decodeURIComponent(box.getAttribute('data-pv-key'));
+      if (key.slice(0, 2) === 's:' && key.replace(/~p$/, '') !== 's:' + currentKey) return null;
+      return ux3PvRows[key] || null;
+    }
+    function ux3PvRange(ev) {
+      var el = ev.target;
+      if (!el || !el.matches || !el.matches('input.pv-range')) return;
+      if (el.hasAttribute('data-pv-defrange')) { // Settings > Default offer: the slider moves the example live and saves the default on release
+        var dbook = ux3PvBook();
+        if (!dbook || sellerMode) return;
+        if (ev.type === 'input') { PreviewOffer.paintDefault(el); return; }
+        var dfocus = document.activeElement === el;
+        if (!dbook.setDefault(Number(el.value))) ux3Toast('Offer saved for this session only');
+        else ux3Render();
+        if (dfocus && ux3.root) { var dnext = ux3.root.querySelector('input[data-pv-defrange]'); if (dnext) dnext.focus({ preventScroll: true }); }
+        return;
+      }
+      var model = ux3PvOf(el);
+      if (!model) return;
+      if (ev.type === 'input') { PreviewOffer.paint(el, model); return; }
+      var focus = document.activeElement === el, key = model.prefKey || model.quote.key;
+      if (!ux3PvStore.set(key, Number(el.value))) ux3Toast('Offer saved for this session only');
+      else ux3Render();
+      if (focus && ux3.root) {
+        var next = ux3.root.querySelector('.pv-offer input.pv-range');
+        if (next) next.focus({ preventScroll: true });
+      }
+    }
+    // Josh 12/20 (design "Enter price"): a typed offer sets this card's gap; Set closes the box.
+    function ux3PvPrice(ev) {
+      var f = ev.target && ev.target.closest ? ev.target.closest('[data-pv-priceform]') : null;
+      if (!f) return;
+      ev.preventDefault(); ev.stopPropagation();
+      var book = ux3PvBook(), model = ux3PvOf(f);
+      if (!book || !model) return;
+      var cut = PreviewOffer.cutForOffer(model.quote, (f.querySelector('input') || {}).value);
+      if (cut === null) { ux3Toast('Type the offer in dollars, like 435'); return; }
+      window.__pvPriceOpen = '';
+      if (!book.set(model.prefKey || model.quote.key, cut)) ux3Toast('Offer saved for this session only');
+      ux3Render();
+    }
+    function ux3PvAct(act, el) {
+      var book = ux3PvBook();
+      if (!book || sellerMode) return;
+      var saved = true;
+      if (act === 'pv:less' || act === 'pv:more') {
+        var next = book.read().base + (act === 'pv:more' ? 0.5 : -0.5);
+        if (!PreviewOffer.points(next)) return;
+        saved = book.setDefault(next);
+      } else {
+        var model = ux3PvOf(el);
+        if (!model) return;
+        var key = model.quote.key;
+        if (act === 'pv:down' || act === 'pv:up') {
+          var val = book.read(model.prefKey || key).cut + (act === 'pv:up' ? 0.5 : -0.5);
+          if (!PreviewOffer.points(val)) return;
+          saved = book.set(model.prefKey || key, val);
+        }
+        if (act === 'pv:price') { window.__pvPriceOpen = window.__pvPriceOpen === key ? '' : key; ux3Render(); var pin = ux3.root && ux3.root.querySelector('[data-pv-priceform] input'); if (pin) pin.focus(); return; }
+        if (act === 'pv:seller') { // Josh 12/20 (design "Show seller"): a full screen for the seller: the card and what they are offered, never our payout
+          var cmp = PreviewOffer.comparison(model.quote, model.pref.cut);
+          var pvBox = el.closest('[data-u3-slide]'), pvTh = ux3.root.querySelector('.u3-sbody .u3-thumb'); var nm = ((pvBox && pvBox.querySelector('.u3-name')) || (pvTh && pvTh.parentElement && pvTh.parentElement.querySelector('b')) || {}).textContent || '';
+          var sv = document.createElement('div'); sv.id = 'pv-sellerview'; sv.setAttribute('role', 'dialog'); sv.setAttribute('aria-label', 'Offer for the seller');
+          sv.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#050a12;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center';
+          var t1 = document.createElement('div'); t1.textContent = nm.trim(); t1.style.cssText = 'font:700 22px/1.25 inherit;color:#cfe3f7';
+          var t2 = document.createElement('div'); t2.textContent = 'Our offer'; t2.style.cssText = 'font:600 16px inherit;color:#8fa6bd';
+          var t3 = document.createElement('div'); t3.textContent = cmp ? '$' + (cmp.offer / 100).toFixed(2) : ''; t3.style.cssText = 'font:800 64px/1 inherit;color:#57bfff';
+          var t4 = document.createElement('div'); t4.textContent = 'Tap anywhere to go back'; t4.style.cssText = 'font:500 13px inherit;color:#6d8399;margin-top:24px';
+          sv.appendChild(t1); sv.appendChild(t2); sv.appendChild(t3); sv.appendChild(t4);
+          sv.addEventListener('click', function () { sv.remove(); });
+          document.body.appendChild(sv);
+          return;
+        }
+        if (act === 'pv:reset') saved = book.reset(model.prefKey || key);
+        if (act === 'pv:default') saved = book.setDefault(model.pref.cut, model.prefKey || key);
+        if (act === 'pv:raw') {
+          ux3PvRawOpen = ux3PvRawOpen === key ? '' : key;
+          if (ux3PvRawOpen && ux3.tab === 'scan') ux3.stop = 'full';
+        }
+      }
+      if (!saved) ux3Toast('Offer saved for this session only');
+      else ux3Render();
+    }
     function ux3CardExtra(m) {
       var c = m.card;
       if (!c) return;
@@ -41587,6 +42411,7 @@ var CompsPane = (function () {
       c.grader = gm ? gm[1] : ''; c.grade = gm ? gm[2] : ''; c.gradeText = c.gradeChip || '';
       c.conf = c.status && c.status.stars != null ? Ux2.confNumber(c.status.stars) : null;
       c.verdict = Ux2.verdictOf(c);
+      c.destPick = ux3Dest[currentKey] || '';
       if (c.offer) c.offer.cents = Number(String(c.offer.dollars).replace(/[^\d]/g, '')) || 0;
       var meta = currentKey && pileMeta[currentKey];
       var f = !lkOn() && meta && meta.facts ? meta.facts : null;
@@ -41607,7 +42432,7 @@ var CompsPane = (function () {
           avg3: f.avgStatus === 'pending' ? { pending: true } : { value: a3 != null ? money(a3) : '', sub: a3 == null && f.avgStatus === 'done' ? 'too few sales' : '' },
           last: sv && sv.rows.length ? { value: sv.rows[0].price, sub: sv.rows[0].ago } : { value: '', sub: '' }
         };
-        c.sales = sv ? sv.rows.map(function (r) { return { date: r.md || (r.day && r.day !== 'Date unknown' ? r.day : ''), price: r.price, avg: r.inAvg, out: r.out }; }) : [];
+        c.sales = ux3SaleRows(sv, f.sales);
         c.salesPending = f.avgStatus === 'pending';
         c.spark = sv && sv.spark ? sv.spark : null;
         c.avg3Text = a3 != null ? money(a3) : '';
@@ -41627,6 +42452,13 @@ var CompsPane = (function () {
             c.triumphLine = 'Weekly consignment · No portal lock required';
           }
           if (pv || lk.phase === 'working' || lk.phase === 'confirm' || lk.phase === 'done') c.lock = ux3LockModel(li);
+          // Josh 12/20 (one destination block): a card the weekly sheet pays MORE for is still a valid portal lock when the lock lane takes it, so the lock model stays for the choice
+          if (!c.lock && c.fullOffer === 'sheet') {
+            try {
+              var ph0 = LockMode.cardPhase(li, lk.ctx);
+              if (li.takeable && !ph0.unavailableRate && (ph0.kind === 'lockable' || ph0.kind === 'queueable') && hasNumber(li.youGetPct) && Number(li.youGetDollars) > 0) c.lock = ux3LockModel(li);
+            } catch (eP) { /* no portal option: the sheet stands alone */ }
+          }
         }
       } else if (lkOn() && lk.item) {
         li = lk.item;
@@ -41643,6 +42475,32 @@ var CompsPane = (function () {
               (li.reasonCode === 'allocation_full' || li.reasonCode === 'range_full' || Ux2.statusOf(li.allocation) === 'FULL')) c.needs = null;
         } catch (e) { /* the card just has no requirement line */ }
       }
+      // Josh 12/20 (owner, Psyduck live): an owner has no lock item, so the destination block is built from the facts the Triumph line reads: the portal is full, open at a table rate,
+      // or unverified, and the weekly sheet price is what the card is offered at. The portal row is disabled with its state in words; a lock offered through c.lock (above) still wins.
+      try {
+        var ofx = meta && meta.facts ? meta.facts : null, otp = ofx && typeof ofx.lockRatePct === 'number' && isFinite(ofx.lockRatePct) ? ofx.lockRatePct : null;
+        if (!li && !c.lock && ux3IsOwner() && ofx && otp !== null && c.offer && c.verdict && c.verdict.kind === 'yes') {
+          c.fullOffer = 'sheet';
+          c.ownerRoute = ofx.portalFull ? { kind: 'full', status: 'Portal full' } : ofx.tableOnly ? { kind: 'error', status: 'Availability unverified' } : { kind: 'open', status: 'Open', pct: Ux2.pctText(otp) };
+        }
+      } catch (eO) { c.ownerRoute = null; }
+      c.pvs = null;
+      try {
+        var pvb = ux3PvBook(), lb0 = c.lock && c.lock.buttons && c.lock.buttons[0] ? c.lock.buttons[0] : null;
+        if (pvb && !sellerMode && li && lb0 && (lb0.act === 'lock' || lb0.act === 'queue') && !lb0.disabled && hasNumber(li.youGetPct) && Number(li.marketValue) > 0) {
+          var pbasis = Math.round(Number(li.marketValue) * 100), ppaid = hasNumber(li.youGetDollars) ? Math.round(Number(li.youGetDollars) * 100) : null;
+          var pmod = ux3PvModel(pvb, PreviewOffer.portal('s:' + currentKey + '~p', pbasis, Number(li.youGetPct), ppaid), 's:' + currentKey);
+          if (pmod) { pmod.of = ux3OfText('market value', pbasis); c.pvs = { portal: pmod, sheet: null }; }
+        }
+        // an owner with no lock item: the portal figure is Triumph's lane rate on the card's Triumph market, so he can see what it pays him (selecting it only ever opens the Open screen)
+        else if (pvb && !sellerMode && !li && c.ownerRoute && c.ownerRoute.kind === 'open' && ofx && typeof ofx.lockRatePct === 'number' && isFinite(ofx.lockRatePct)) {
+          var tv = triumphValue(f);
+          if (typeof tv === 'number' && tv > 0) {
+            var omod = ux3PvModel(pvb, PreviewOffer.portal('s:' + currentKey + '~p', tv, ofx.lockRatePct, null), 's:' + currentKey);
+            if (omod) { omod.of = ux3OfText('market value', tv); c.pvs = { portal: omod, sheet: null }; }
+          }
+        }
+      } catch (eV) { c.pvs = null; }
       c.imageUrl = photoUsable(f && f.imageUrl) || photoUsable(li && li.imageUrl);
       c.lane = ux3Lane(li);
       // Change price (Josh, 12/13: "no way to change the price / payout percentage per card"): the pile's own per-card override (PileRates.setOverride,
@@ -41652,6 +42510,12 @@ var CompsPane = (function () {
         if (pe && !sellerMode) {
           var ovr = pileAdjust.overrides[currentKey] || null, mkt = compedOf(pe);
           c.edit = { key: currentKey, open: ux3.peditKey === currentKey, has: !!ovr, marketText: mkt != null ? money(mkt) : '', err: ux3.peditKey === currentKey ? (ux3.peditErr || '') : '' };
+          var book = ux3PvBook();
+          if (book && !ovr && c.offer && c.verdict && c.verdict.kind === 'yes') {
+            var lockBasis = li && Number(li.marketValue) > 0 ? Math.round(Number(li.marketValue) * 100) : cl;
+            c.pv = ux3PvModel(book, PreviewOffer.slab(currentKey, pe.price, lockBasis));
+            if (c.pv) { c.offer.of = ux3OfText(avgBasis && !pe.price.lockRate && pe.price.basis !== 'lock' ? 'Avg of 3' : 'CL value', c.pv.quote.basis); c.pv.of = c.offer.of; if (c.pvs) c.pvs.sheet = c.pv; }
+          }
         }
       } catch (e) { /* no editor on this card */ }
       var bd = c.breakdown && Array.isArray(c.breakdown.rows) ? c.breakdown : null;
@@ -41678,6 +42542,7 @@ var CompsPane = (function () {
       try { var smi = window.IOPAccount && typeof window.IOPAccount.scanModes === 'function' ? window.IOPAccount.scanModes() : null; m.scanModes = smi && smi.supported ? smi : null; } catch (e) { m.scanModes = null; } // Scan says "Scanning automatically" / "Tap to scan" (the Settings switch)
       try { var ze = document.getElementById('sc-sg-zoom'); m.zoom = ze && !ze.hidden ? String(ze.textContent || '').trim() : ''; } catch (e) { m.zoom = ''; }
       if (m.kind === 'raw' || m.rawPanel) { m.raw = SinglesPane.v3(); if (m.raw) m.raw.hidden = !!sellerMode || !!m.raw.hidden; m.noPile = true; }
+      ux3PvRaw(m.raw);
       try {
         if (oneCamHere()) {
           var co = document.getElementById('sc-sg-cam-off');
@@ -41731,6 +42596,7 @@ var CompsPane = (function () {
       sheetCounts.unpriced += pm.rows.filter(function (r) { return r.pending; }).length;
       var raw = null;
       try { raw = SinglesPane.v3(); } catch (e) { raw = null; }
+      ux3PvRaw(raw);
       return {
         count: pm.count, payText: hasPrice ? pm.total || money(pay) : '', payLabel: ux2PayLabel() === 'We pay' ? 'You pay' : 'Your offer', hidden: !!sellerMode,
         marketText: mk > 0 ? money(mk).replace(/\.00$/, '') : '', pctText: mk > 0 && pay > 0 ? Ux2.pctText(Math.round(pay / mk * 1000) / 10) : '', underText: mk > pay && pay > 0 ? money(mk - pay).replace(/\.00$/, '') : '',
@@ -41873,8 +42739,34 @@ var CompsPane = (function () {
       m.avgPct = !sum.underReview && sum.market > 0 && sum.youGet > 0 ? Ux2.pctText(Math.round(sum.youGet / sum.market * 100)) : '';
       return m;
     }
+    /** Josh 12/20 (design Home): "$X confirmed" under the weekly locks, from the same summary the Locks tab reads; "-" while a payout is under review. */
+    function ux3Num(n) { return typeof n === 'number' && isFinite(n); }
+    function ux3LocksConfirmed(scoped) {
+      try {
+        if (!scoped.length) return '$0 confirmed';
+        var sum = LockMode.locksSummary(scoped);
+        return sum.underReview || !(sum.youGet > 0) ? '- confirmed' : money(Math.round(sum.youGet * 100)) + ' confirmed';
+      } catch (e) { return '- confirmed'; }
+    }
+    /** Home's Show buys card: the open Sheet's own totals (slabs from the Sheet book, raw cards from the raw list). Any figure the page does not have is '' and draws as "-". Read only: no lookups start from here. */
+    function ux3HomeBuys() {
+      var b = { total: '', count: null, market: '', slabs: '', raw: '' };
+      var vt = null, rw = null;
+      try { var sh = SheetPane.v3(); var shw = sh && sh.open ? ux3WithFacts(sh.open, {}) : null; vt = shw && shw.totals ? shw.totals : null; } catch (e) { vt = null; } // the Sheet tab's own totals, row facts and lock payouts included
+      try { rw = ux3RawSheet(); if (rw && !(rw.rows && rw.rows.length)) rw = null; } catch (e) { rw = null; }
+      var short = function (c) { return money(c).replace(/\.00$/, ''); };
+      var slabKnown = !!vt, rawKnown = !rw || ux3Num(rw.payCents);
+      if (vt && slabKnown) b.slabs = money(vt.costCents || 0);
+      if (!rw) b.raw = vt ? money(0) : ''; else if (ux3Num(rw.payCents)) b.raw = money(rw.payCents);
+      if (vt) b.count = (vt.count || 0) + (rw ? rw.cards || 0 : 0);
+      if (slabKnown && rawKnown) b.total = money((vt.costCents || 0) + (rw ? rw.payCents : 0));
+      if (vt && ux3Num(vt.marketCents) && (!rw || ux3Num(rw.marketCents))) b.market = short(vt.marketCents + (rw ? rw.marketCents : 0));
+      return b;
+    }
     function ux3HomeModel() {
       var m = { unavailable: !lkView() && lk.mode !== 'check', hidden: !!sellerMode, offline: ux3Offline(), pile: null };
+      m.buys = ux3HomeBuys();
+      try { var pvB = ux3PvBook(); if (pvB) { var pb = pvB.read().base; m.offerDefault = { text: pb === 0 ? 'Even' : '−' + pb + (pb === 1 ? ' pt' : ' pts') }; } } catch (e) { m.offerDefault = null; }
       var hr = null;
       try { hr = new Date().getHours(); } catch (e) { hr = null; }
       m.greeting = Ux3.greetingText(hr, ux3Name());
@@ -41886,8 +42778,8 @@ var CompsPane = (function () {
       if (m.unavailable) return m;
       var cap = Ux2.capLine(ux2.cap), d = lk.data, scoped = d ? LockMode.locksInScope(d.locks, Date.now(), 'week') : [];
       if (!d) m.locks = lk.dataBusy || lk.mode === 'check' ? { state: 'loading' } : { state: lk.dataErr ? 'error' : 'loading' };
-      else if (cap) m.locks = { state: 'ok', big: String(Math.max(0, Math.round(Number(ux2.cap.outstanding)))), of: ' of ' + Math.round(Number(ux2.cap.limit)), pct: cap.pct, tone: cap.status === 'FULL' ? 'full' : cap.status === 'TIGHT' ? 'warn' : '' };
-      else m.locks = { state: 'ok', big: String(scoped.length), of: '', note: scoped.length === 1 ? 'card locked this week' : 'cards locked this week' };
+      else if (cap) m.locks = { state: 'ok', big: String(Math.max(0, Math.round(Number(ux2.cap.outstanding)))), of: ' of ' + Math.round(Number(ux2.cap.limit)), pct: null, tone: cap.status === 'FULL' ? 'full' : cap.status === 'TIGHT' ? 'warn' : '', confirmed: ux3LocksConfirmed(scoped) };
+      else m.locks = { state: 'ok', big: String(scoped.length), of: '', note: scoped.length === 1 ? 'card locked this week' : 'cards locked this week', confirmed: ux3LocksConfirmed(scoped) };
       // The owner reads Triumph read-only and never locks in the app: a permanent "0 locked" tile is no use to him. His second tile is what is on his current Sheet.
       try {
         if (lk.alloc && lk.alloc.ownerView === true) {
@@ -42170,10 +43062,12 @@ var CompsPane = (function () {
       m.rawNote = ux3.rawNote;
       try { var rsm = ux3RawSheet(); m.rawSheet = rsm && rsm.rows && rsm.rows.length ? rsm : null; } catch (e) { m.rawSheet = null; } // raw cards are rows of the Sheet too (the raw list, priced by the singles engine)
       m.prov = ux3ProvModel(raw);
+      m.piles = null;
       try { ux3FillRows((raw.open && raw.open.cards) || [], m.titles); m.visit = ux3WithFacts(raw.open, m.titles); } catch (e) { /* the plain rows stand */ }
       // cert -> the photo a lookup gave. The pile's own lookups carry it (pileMeta) and are copied into the lock photo map, which the phone keeps, so a Sheet row shows its card now and after a restart
       try { pile.list().forEach(function (c) { var mt = pileMeta[pileMetaKey(c.grader, c.certKey)]; var u = mt && mt.facts ? CardView.photoSrc(mt.facts.imageUrl) : ''; if (u) lkPhotoNote({ cert: c.cert != null ? c.cert : c.certKey, imageUrl: u }); }); } catch (e) { /* the map below is what there is */ }
       m.photos = lkPhotos.map;
+      try { m.piles = ux3PilesModel(m.visit, raw.sheets); } catch (e) { m.piles = null; }
       return m;
     }
     /** The pile's card for a Sheet row's cert (the sales and the photo live there while the card is on this phone's pile). */
@@ -42188,12 +43082,26 @@ var CompsPane = (function () {
       } catch (e) { found = null; }
       return found;
     }
+    // Keep the source's integer cents and calendar day. CardView normally clamps future
+    // dates to "today", which would falsely date a sale and include it in the preview average.
+    function ux3SaleRows(sv, sales) {
+      if (!sv) return [];
+      var source = (Array.isArray(sales) ? sales : []).filter(function (s) {
+        return s && Number.isSafeInteger(s.cents) && s.cents >= 0;
+      });
+      var now = new Date();
+      var today = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
+      return sv.rows.map(function (r, i) {
+        var future = !!(r.day && source[i] && source[i].date > today);
+        return { date: r.day || '', price: r.price, cents: r.cents, days: future ? null : r.days, future: future, avg: r.inAvg, out: r.out };
+      });
+    }
     function ux3SalesOf(f) {
       var sv = null;
       try { sv = f && f.avgStatus === 'done' ? CardView.salesView(f.sales, { clvCents: f.clvCents, hasAvg: f.avg3Cents != null, nowMs: Date.now(), fmt: money }) : null; } catch (e) { sv = null; }
       return {
         state: f && f.avgStatus === 'pending' ? 'pending' : sv && sv.rows.length ? 'ok' : 'none',
-        rows: sv ? sv.rows.map(function (r) { return { date: r.md || (r.day && r.day !== 'Date unknown' ? r.day : ''), price: r.price, cents: r.cents, days: r.days, avg: r.inAvg, out: r.out }; }) : [],
+        rows: ux3SaleRows(sv, f && f.sales),
         clv: f && typeof f.clvCents === 'number' ? f.clvCents : null
       };
     }
@@ -42260,11 +43168,13 @@ var CompsPane = (function () {
     }
     function ux3SettingsModel() {
       var base = ux2SettingsModel();
+      var pvBook = ux3PvBook();
       var role = '';
       try { role = barRole(); } catch (e) { role = ''; }
       var m = { name: ux3Name() || 'Your account', role: role === 'owner' ? 'Owner' : role === 'sourcer' ? 'Sourcer' : 'Signed in', hall: ux3Hall(), theme: ux3Theme(), hidden: !!sellerMode, offline: ux3Offline(), scanModes: base.scanModes, sound: base.sound, rawScope: base.rawScope,
         adjust: base.adjust, adjustText: base.adjust === null || base.adjust === undefined ? '' : Ux2.adjustText(base.adjust), version: ux3VersionText(), armedOut: ux3.armedOut, sync: null, ext: extModel(),
         offerCut: null /* the seller-offer row is gone (12/11); ownerOfferCut() still feeds the price+lock comparison */ };
+      if (pvBook) m.pvBase = pvBook.read().base;
       try { var sh = SheetPane.v3(); if (sh && sh.owner && sh.sync) m.sync = { words: !sh.sync.setUp ? 'Not connected' : sh.sync.words, tone: sh.sync.tone === 'bad' ? 'bad' : sh.sync.tone === 'good' ? 'good' : '', setUp: sh.sync.setUp, linked: sh.sync.linked }; } catch (e) { m.sync = null; }
       return m;
     }
@@ -42313,6 +43223,7 @@ var CompsPane = (function () {
     }
     function ux3Render() {
       if (!ux3.on || !ux3.root) return;
+      ux3PvRows = Object.create(null);
       try { if (portalPane) leavePortal(); } catch (e) { /* v3 never shows the old portal panes: its own screens are drawn on top */ }
       var tab = ux3.tab, m = null;
       if (tab === 'scan') {
@@ -42403,7 +43314,7 @@ var CompsPane = (function () {
           // measure in the sheet's own layout (offsetTop chain), so a transform or a drag in progress never skews it
           var top = function (el) { var y = 0, n = el; while (n && n !== box) { y += n.offsetTop || 0; n = n.offsetParent; } return y; };
           var pe = body.querySelector('[data-u3-peekend]'), he = body.querySelector('[data-u3-halfend]'), sl = body.querySelector('[data-u3="sales"]');
-          if (stop !== 'full' && body.scrollTop) body.scrollTop = 0; // leave any scroll through the details at the expanded stop
+          if (stop !== 'full' && !body.hasAttribute('data-pv-scroll') && body.scrollTop) body.scrollTop = 0; // leave any scroll through the details at the expanded stop
           var bodyTop = top(body);
           var peek = pe ? top(pe) + (pe.offsetHeight || 0) + 16 : vis;
           var halfEl = sl || he;
@@ -42415,6 +43326,9 @@ var CompsPane = (function () {
           while (tail && !tail.offsetHeight) tail = tail.previousElementSibling;
           var content = tail ? top(tail) + tail.offsetHeight + 16 : bodyTop + (body.scrollHeight || bh) + 4;
           var full = Math.min(bh, Math.max(content, peek));
+          // A taller quote, large text or open keyboard can fill even the maximum stop.
+          // In that case scroll the tray itself; keep the handle available to collapse.
+          if (body.toggleAttribute) body.toggleAttribute('data-pv-scroll', stop !== 'min' && peek > bh + 1);
           peek = Math.min(peek, full); half = Math.min(Math.max(half, peek), full, peek + (full - peek) * 0.55); // the half stop never sits within a thumb of the top
           ux3.snaps = { min: gh, peek: Math.round(peek), half: Math.round(half), full: Math.round(full) };
           vis = stop === 'min' ? gh : stop === 'full' ? full : stop === 'half' ? half : peek;
@@ -42503,6 +43417,8 @@ var CompsPane = (function () {
       if (typeof oneBackSkip === 'number' && oneBackSkip > 0) { var st = window.history.state; ux3BackN = st && st.iopUx3Back ? st.iopUx3Back : 0; setTimeout(ux3SyncBack, 0); return; }
       if (ux3BackN <= 0) return;
       ux3BackN--;
+      var sellerEl = document.getElementById('pv-sellerview');
+      if (sellerEl) { sellerEl.remove(); setTimeout(ux3SyncBack, 0); return; }
       var photoEl = document.getElementById('sc-card-photo'); // Back closes an enlarged card picture first
       if (photoEl && photoEl.open) { try { photoEl.close(); } catch (e) { /* closed */ } setTimeout(ux3SyncBack, 0); return; }
       var to = ux3BackTarget();
@@ -42543,8 +43459,22 @@ var CompsPane = (function () {
       if (u3Swallow && Date.now() - u3Swallow < 700) { u3Swallow = 0; ev.preventDefault(); ev.stopPropagation(); }
     }, true);
     function ux3AwayFromScan() { return !!(ux3 && ux3.on && ux3.tab !== 'scan'); }
+    /** Josh 12/20 (design): the gear on any tab opens Settings, and Save settings, Cancel or the X return to the tab it was pressed on (a card or sheet on that tab stays as it was). Cancel also puts the default offer back to what it was when Settings opened. */
+    function ux3CloseSettings(cancel) {
+      var to = ux3.setFrom && ux3.setFrom !== 'settings' ? ux3.setFrom : 'scan';
+      if (cancel && ux3.setBase !== null && ux3.setBase !== undefined) { try { var pb = ux3PvBook(); if (pb && pb.read().base !== ux3.setBase) pb.setDefault(ux3.setBase); } catch (e) { /* the default stays as it is */ } }
+      ux3.setFrom = ''; ux3.setBase = null;
+      var tr = ux3.trail || [];
+      while (tr.length && (tr[tr.length - 1] === 'settings' || tr[tr.length - 1] === to)) tr.pop();
+      ux3.backing = true;
+      try { ux3SetTab(to); } finally { ux3.backing = false; }
+    }
     function ux3SetTab(tab) {
       if (!tab) return;
+      if (tab === 'settings' && ux3.tab !== 'settings' && ux3.tab !== 'help' && ux3.tab !== 'system') { // remember where the gear was pressed, and the default offer as it stood
+        ux3.setFrom = ux3.tab || 'scan';
+        try { var sb = ux3PvBook(); ux3.setBase = sb ? sb.read().base : null; } catch (e) { ux3.setBase = null; }
+      }
       var wasScan = ux3.tab === 'scan';
       if (tab === 'search' && ux3.tab !== 'search') ux3.searchBack = ux3.tab === 'home' ? 'home' : 'sheet';
       if (tab !== 'settings') ux3.armedOut = false;
@@ -42715,6 +43645,11 @@ var CompsPane = (function () {
       var a = ux3Closest(ev, '[data-u3-act]');
       if (!a) return;
       var act = String(a.getAttribute('data-u3-act'));
+      if (act.indexOf('dest:') === 0) { ux3Dest[currentKey] = act.slice(5) === 'sheet' ? 'sheet' : 'portal'; ux3Render(); return; } // the destination radio: Portal lock or Unlimited
+      if (act.indexOf('pv:') === 0) { ux3PvAct(act, a); return; }
+      if (act.indexOf('pcost:') === 0) { ux3PileAct(act); return; }
+      if (act === 'settings:save' || act === 'settings:cancel') { ux3CloseSettings(act === 'settings:cancel'); return; }
+      if (act === 'home:type') { ux2.manual = true; ux3SetTab('scan'); return; } // Home's Type a cert: Scan with the typing box open
       if (act.indexOf('k2:') === 0) { ux3CalcAct(act.slice(3)); return; } // the plain calculator: open, close, and its keys
       if (ux3ClickG3(act, a)) return;
       if (act.indexOf('tab:') === 0) { ux3SetTab(act.slice(4)); return; }
@@ -42723,6 +43658,16 @@ var CompsPane = (function () {
       if (act.indexOf('theme:') === 0) { ux3SetTheme(act.slice(6)); return; }
       if (act === 'extscan') { extSetOn(!extOn()); ux3Render(); return; } // Settings > External scanner: this phone only (localStorage), at once
       if (act === 'hide' || act === 'unhide') { try { setSellerMode(act === 'hide' ? !sellerMode : false); } catch (e) { /* stays */ } ux3Render(); return; } // a plain toggle: the eye button flips it, the Hidden label shows the numbers again with one tap
+      if (act === 'sales-open' && ux3.tab === 'scan') {
+        ux3SetStop('full');
+        var body = ux3.parts.sheet, sales = body && body.querySelector('[data-u3="sales"]');
+        // Only scroll the sheet, never the camera, root document or native WebView.
+        if (sales && sales.getBoundingClientRect && body.getBoundingClientRect) {
+          body.scrollTop = Math.max(0, body.scrollTop + sales.getBoundingClientRect().top - body.getBoundingClientRect().top - 8);
+        }
+        return;
+      }
+      if (act === 'sales-close' && ux3.tab === 'scan') { ux3.parts.sheet.scrollTop = 0; ux3SetStop('peek'); return; }
       if (act === 'sheet') { ux3Cycle(); return; }
       if (act === 'pile') { ux3.pilePress = null; ux3SetTab('pile'); return; }
       if (act.indexOf('kind:') === 0) {
@@ -42820,6 +43765,7 @@ var CompsPane = (function () {
     /** The typing in Search: every keystroke redraws the filters and results only (the box keeps the keyboard). */
     function ux3Input(ev) {
       var t = ev && ev.target;
+      if (t && t.matches && t.matches('input.pv-range')) { ux3PvRange(ev); return; }
       if (t && t.getAttribute && t.getAttribute('data-u3-nq') !== null) { ux3NamesSearch(t.getAttribute('data-u3-nq'), t); return; }
       if (t && t.getAttribute && t.getAttribute('data-u3-calc') !== null) { ux3CalcType(t); return; }
       if (!t || !t.getAttribute || t.getAttribute('data-u3-q') === null) return;
@@ -42929,6 +43875,16 @@ var CompsPane = (function () {
         if (r.zero) parts.push(r.zero + ' start with 0');
         if (r.bad) parts.push(r.bad + ' not certs');
         if (left) parts.push(left + ' not taken, left off');
+        if (r.added && r.sheet && r.sheet.id) {
+          try { // one pile per batch: the certs of this add that are now on that sheet (single adds form their own pile)
+            var pbk = ux3Piles(), onSheet = {};
+            if (pbk) {
+              var rawc = SheetPane.v3();
+              if (rawc && rawc.coll) rawc.coll.cards.forEach(function (c) { if (c.listId === r.sheet.id) onSheet[String(c.cert)] = 1; });
+              pbk.addPile(r.sheet.id, items.map(function (it) { return String(it.cert); }).filter(function (ct) { return onSheet[ct]; }));
+            }
+          } catch (eP) { /* no pile cost for this add */ }
+        }
         var note = r.added ? 'Added ' + r.added + (r.added === 1 ? ' card' : ' cards') + ' to ' + r.sheet.name : 'Nothing was added';
         if (batch) ux2.sheetDone = { text: note, paid: r.paidCents != null ? money(r.paidCents) : '', market: money(r.marketCents || 0), skipped: parts.join(', '), canView: ux2SheetEntry() };
         ux3Toast(note + (parts.length ? ' (' + parts.join(', ') + ')' : ''));
@@ -42974,7 +43930,7 @@ var CompsPane = (function () {
       var pileTap = ev.pointerType === 'touch' && !!ux3Closest(ev, '.u3-strip[data-u3-act="pile"]');
       ux3.pilePress = pileTap ? { id: ev.pointerId, lastDrag: ux3.dragged } : null;
       var onGrab = !!ux3Closest(ev, '.u3-grab');
-      if (!onGrab && (ux3.stop === 'full' || ux3Closest(ev, 'input,textarea,select'))) return; // at the full stop the body scrolls; the handle always drags
+      if (!onGrab && (ux3.stop === 'full' || ux3Closest(ev, 'input,textarea,select,[data-pv-scroll]'))) return; // at the full stop the body scrolls; the handle always drags
       var box = ux3.parts.sheetbox;
       if (!box || !ux3.snaps) return;
       var captureOnMove = ev.pointerType === 'mouse';
@@ -43548,6 +44504,7 @@ var CompsPane = (function () {
         status: ux2Status(f, price, shown, fig), fitOpen: ux2.fitOpenCert === String(f.cert),
         offer: has ? Ux2.offerView({ cents: shown.payoutCents, pct: shown.edited ? ux3EditedPct(shown, entry) : shown.pct, basis: shown.basis, clCents: triumphValue(f), avg3Cents: f.avg3Cents }) : null,
         fullOffer: has && li ? fullLaneOffer(li, shown) : '',
+        sheetRange: has && shown.row ? ux3RowRange(shown.row) : '',
         why: why, whyNote: note, market: ux2MarketText(f), taken: taken,
         avgPending: f.avgStatus === 'pending', wait: !has && (OfferRules.payLook(shown, f.avgStatus) === 'wait' || (ratesLoading() && !!price && !!price.noSheet)),
         breakdown: ux2Breakdown(f, price, shown, fig),
@@ -45754,6 +46711,7 @@ var CompsPane = (function () {
         stopAllAveragePolls();
         pile.clear();
         pileMeta = {};
+        if (ux3PvStore) ux3PvStore.keep('s:', []);
         slabPending = slabPending.filter(function (p) { return p.state === 'pricing'; }); // the last seller's failed reads go with the pile
         // A new seller is a new pile: the weekend rates, nothing typed. The Adjust % box is the login's and stays as set.
         pileAdjust = PileRates.emptyAdjust();
