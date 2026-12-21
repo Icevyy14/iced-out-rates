@@ -41136,13 +41136,29 @@ var CompsPane = (function () {
       var dollars = Number(item.youGetDollars), pct = Number(item.youGetPct);
       if (!isFinite(dollars) || dollars <= 0 || !isFinite(pct)) return price;
       var cents = Math.round(dollars * 100);
-      if (cents <= price.payoutCents) return price;
+      // Adjust payouts (Josh 12/20: "it does nothing" for sourcers, whose lockable cards show the lock payout): the points move the
+      // lock offer too, half a point of Triumph's market per tap, never above the lock payout itself (nobody offers more than we get
+      // paid). Display and sheet only: the lock request sends the portal's own figures (item), never this price.
+      var userPts = Number(myAdjust()) || 0;
+      var adjPts = kind === 'locked' ? 0 : userPts; // a card already locked keeps its real payout (money agreed)
+      var lockMkt = Math.round(Number(item.marketValue) * 100);
+      var lockPctAdj = pct, lockAdj = cents;
+      if (adjPts && isFinite(lockMkt) && lockMkt > 0) {
+        lockPctAdj = Math.max(0, Math.min(pct, Math.round((pct + adjPts) * 100) / 100));
+        lockAdj = Math.min(cents, PriceCore.money.pctOf(lockMkt, lockPctAdj));
+      }
+      // A + tap never lifts the sheet price above both the lock payout and the card's own unadjusted price.
+      if (userPts > 0 && typeof price.weekendPct === 'number' && typeof price.basisCents === 'number') {
+        var sheetAt0 = PriceCore.money.pctOf(price.basisCents, price.weekendPct);
+        if (price.payoutCents > Math.max(cents, sheetAt0)) price = sheetAt0 >= cents ? Object.assign({}, price, { payoutCents: sheetAt0, pct: price.weekendPct }) : Object.assign({}, price, { payoutCents: cents, pct: pct });
+      }
+      if (lockAdj <= price.payoutCents) return price;
       // Where the account may see Triumph's own percentage (the owner and the test logins), compare on the SAME basis as our row: its percent plus the points
       // we keep (OfferCut, 5 unless the owner changed it in Settings), against the portal's percent, so a lock only wins when the portal's percent is above that.
       var tri = item.lockRatePct;
       if (tri !== null && tri !== undefined && isFinite(Number(tri)) && typeof price.pct === 'number' && Number(tri) <= price.pct + OfferCut.offerCutPoints(ownerOfferCut())) return price;
       var row = price.row && typeof price.row === 'object' ? Object.assign({}, price.row, { label: 'Triumph lock rate (higher than our rate)' }) : price.row;
-      return Object.assign({}, price, { payoutCents: cents, pct: pct, basis: 'lock', rateName: 'Triumph lock', row: row, lockRate: true });
+      return Object.assign({}, price, { payoutCents: lockAdj, pct: lockPctAdj, basis: 'lock', basisCents: lockMkt > 0 ? lockMkt : price.basisCents, rateName: 'Triumph lock', row: row, lockRate: true, lockCents: cents, lockPct: pct, adjusted: lockAdj !== cents ? adjPts : 0 });
     }
     /** What came in about a card from the function (or a lock) can change which price is higher: price the pile again. */
     function plReprice() {
@@ -42503,6 +42519,29 @@ var CompsPane = (function () {
     window.addEventListener('online', function () { try { if (ux3.on && lkView()) { lkLoadAlloc(true); lkLoadLocks(true); } } catch (e) { /* the next screen change reads them */ } });
     // (Android's web view skips an entry made with no tap since, so it is also re-made on a tap, as Scan's is.)
     document.addEventListener('pointerdown', function () { try { if (ux3.on) ux3SyncBack(); } catch (e) { /* Back follows on the next change */ } }, true);
+    // Josh 12/20 ("raw is completely not working"): with the keyboard up, a press on Find card (or any button in a typing box) closes the
+    // keyboard first, the screen grows and the box moves, so the finger lifts over something else (on the phone: Close typing) and the
+    // search is never sent. A press that starts on a box's submit button sends that box when the finger lifts, wherever it is by then.
+    var u3Press = null;
+    document.addEventListener('pointerdown', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('.u3-root form button[type=submit]') : null;
+      u3Press = b ? { b: b, t: Date.now(), id: ev.pointerId } : null;
+    }, true);
+    document.addEventListener('pointerup', function (ev) {
+      var pr = u3Press; u3Press = null;
+      if (!pr || ev.pointerId !== pr.id || Date.now() - pr.t > 1500) return;
+      var f = pr.b.form;
+      if (!f || !f.isConnected) return;
+      var over = ev.target && ev.target.closest ? ev.target.closest('.u3-root form button[type=submit]') : null;
+      if (over === pr.b) return; // still on the button: its own click sends it
+      ev.preventDefault();
+      u3Swallow = Date.now(); // the click that follows lands on whatever moved under the finger: dropped
+      try { if (f.requestSubmit) f.requestSubmit(pr.b); else pr.b.click(); } catch (e) { /* the box stays open with the text in it */ }
+    }, true);
+    var u3Swallow = 0;
+    document.addEventListener('click', function (ev) {
+      if (u3Swallow && Date.now() - u3Swallow < 700) { u3Swallow = 0; ev.preventDefault(); ev.stopPropagation(); }
+    }, true);
     function ux3AwayFromScan() { return !!(ux3 && ux3.on && ux3.tab !== 'scan'); }
     function ux3SetTab(tab) {
       if (!tab) return;
@@ -43432,7 +43471,7 @@ var CompsPane = (function () {
       if (price && !price.lockRate) return '';
       if (!item.takeable || !hasNumber(item.youGetPct) || !(Number(item.youGetDollars) > 0) ||
           (phase.kind !== 'lockable' && phase.kind !== 'queueable') || phase.unavailableRate) return '';
-      if (price && (price.payoutCents !== Math.round(item.youGetDollars * 100) || price.pct !== item.youGetPct)) return '';
+      if (price && ((price.lockCents != null ? price.lockCents : price.payoutCents) !== Math.round(item.youGetDollars * 100) || (price.lockPct != null ? price.lockPct : price.pct) !== item.youGetPct)) return ''; // an Adjust-moved lock offer keeps its tag
       return phase.fullLock || item.overstock === false ? 'portal' : '';
     }
     function ux2ScanModel() {
