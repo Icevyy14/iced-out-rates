@@ -14472,20 +14472,23 @@ if (saved && saved.sheets && typeof saved.sheets === 'object') {
 Object.keys(saved.sheets).forEach(sid => {
 const list = Array.isArray(saved.sheets[sid]) ? saved.sheets[sid] : [];
 const clean = list.filter(p => p && typeof p.id === 'string' && Array.isArray(p.certs) && p.certs.length).map(p => ({
-id: p.id, certs: p.certs.map(String), cents: Number.isSafeInteger(p.cents) && p.cents >= 0 ? p.cents : null, review: p.review === true, at: Number.isSafeInteger(p.at) && p.at > 0 ? p.at : null }));
+id: p.id, certs: p.certs.map(String), cents: Number.isSafeInteger(p.cents) && p.cents >= 0 ? p.cents : null, review: p.review === true, at: Number.isSafeInteger(p.at) && p.at > 0 ? p.at : null, gone: p.gone === true }));
 if (clean.length) sheets[sid] = clean;
 });
 }
 } catch (_) { }
 let seq = 0;
 function save() { try { storage.setItem(name, JSON.stringify({ v: 1, sheets })); return true; } catch (_) { return false; } }
-function list(sid) { return (sheets[sid] || []).map(p => ({ id: p.id, certs: p.certs.slice(), cents: p.cents, review: p.review, at: p.at })); }
+function list(sid) { return (sheets[sid] || []).filter(p => !p.gone).map(p => ({ id: p.id, certs: p.certs.slice(), cents: p.cents, review: p.review, at: p.at })); }
 function addPile(sid, certs) {
 if (!sid) return null;
-const taken = new Set((sheets[sid] || []).reduce((a, p) => a.concat(p.certs), []));
+const taken = new Set((sheets[sid] || []).filter(p => !p.gone).reduce((a, p) => a.concat(p.certs), []));
 const mine = Array.from(new Set((certs || []).map(String))).filter(c => c && !taken.has(c));
 if (!mine.length) return null;
 const id = 'p' + Date.now().toString(36) + (seq++).toString(36);
+const old = (sheets[sid] || []).filter(p => !(p.gone && p.certs.some(c => mine.includes(c))));
+const cleared = old.filter(p => p.gone).slice(-30);
+sheets[sid] = old.filter(p => !p.gone || cleared.includes(p));
 (sheets[sid] = sheets[sid] || []).push({ id, certs: mine, cents: null, review: false, at: Date.now() });
 save();
 return id;
@@ -14502,18 +14505,18 @@ if (!piles) return false;
 let changed = false;
 sheets[sid] = piles.filter(p => {
 const left = p.certs.filter(c => present[c]);
-if (!left.length) { changed = true; return false; }
+if (!left.length) { if (!p.gone) { p.gone = true; changed = true; } return true; }
+if (p.gone) { delete p.gone; changed = true; }
 if (left.length !== p.certs.length) { p.certs = left; p.review = true; changed = true; }
 return true;
 });
-if (!sheets[sid].length) delete sheets[sid];
 if (changed) save();
 return changed;
 }
 function keepSheets(ids) {
 const live = new Set(ids || []);
 let changed = false;
-Object.keys(sheets).forEach(sid => { if (!live.has(sid)) { delete sheets[sid]; changed = true; } });
+Object.keys(sheets).forEach(sid => { if (!live.has(sid)) sheets[sid].forEach(p => { if (!p.gone) { p.gone = true; changed = true; } }); });
 if (changed) save();
 return changed;
 }
@@ -15123,6 +15126,7 @@ R + '.u3-rr .u3-note.sub{margin:0;font-size:12.5px;line-height:1.3}',
 R + '.u3-rr .u3-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}',
 R + '.u3-rr .u3-condmini{height:34px;min-width:52px}',
 R + '.u3-rr>.ctl{grid-area:ctl;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;min-width:0}',
+R + '.u3-acts.pv-find{margin-bottom:8px}',
 R + '.u3-rqty{gap:2px}',
 R + '.u3-rqty button{width:36px;height:36px}',
 R + '.u3-rqty b{min-width:2.4ch;text-align:center;font-size:13px}',
@@ -15966,7 +15970,7 @@ var h = '';
 var n = arr(b.rows).length;
 h += '<div class="u3-peekrow" style="justify-content:space-between">' + modeSeg(m) + '</div>' + typingRow(m);
 if (b.offerText) h += '<div class="u3-block" data-u3="batchtotal">' + moneyPair(b, hidden) + (b.sheetNote && !hidden ? '<p class="u3-mnote" data-u3="sheetnote">' + esc(b.sheetNote) + '</p>' : '') + '</div>';
-else h += '<div class="u3-block" data-u3="batchtotal"><div class="u3-eyebrow">' + esc(b.payLabel || 'We pay') + ' &middot; ' + (b.count || 0) + ((b.count || 0) === 1 ? ' card' : ' cards') + '</div><div class="u3-hero">' + heroNumber(b.payText || '$0.00', { size: 'md' }) + (!hidden && b.marketText && b.count && !/^\$0(\.0+)?$/.test(String(b.marketText).trim()) ? '<div class="u3-pctcol">' + (b.pctText ? '<div class="u3-pct u3-num" style="font-size:26px">' + esc(b.pctText) + '</div>' : '') + '<div class="u3-of">of ' + esc(b.marketText) + ' market</div></div>' : '') + '</div></div>';
+else if (!(b.done && !b.count)) h += '<div class="u3-block" data-u3="batchtotal"><div class="u3-eyebrow">' + esc(b.payLabel || 'We pay') + ' &middot; ' + (b.count || 0) + ((b.count || 0) === 1 ? ' card' : ' cards') + '</div><div class="u3-hero">' + heroNumber(b.payText || '$0.00', { size: 'md' }) + (!hidden && b.marketText && b.count && !/^\$0(\.0+)?$/.test(String(b.marketText).trim()) ? '<div class="u3-pctcol">' + (b.pctText ? '<div class="u3-pct u3-num" style="font-size:26px">' + esc(b.pctText) + '</div>' : '') + '<div class="u3-of">of ' + esc(b.marketText) + ' market</div></div>' : '') + '</div></div>';
 var nt = b.notice;
 if (nt) h += '<div class="u3-card" style="display:flex;align-items:center;gap:8px;padding:8px 12px" role="status" data-u3="notice"><span style="flex:1;font-size:13px;font-weight:600">' + esc(nt.text) + '</span>' + (nt.undo ? '<button type="button" data-u3-act="bundo" style="color:var(--u3-c-ice);font-weight:700;min-height:36px">Undo</button>' : '') + (nt.retry ? '<button type="button" data-u3-act="retry" data-key="' + esc(nt.retry) + '" style="color:var(--u3-c-ice);font-weight:700;min-height:36px">Try again</button>' : '') + '</div>';
 if (b.done) h += '<div class="u3-card" data-u3="added" role="status"><b style="font-size:14px">' + esc(b.done.text) + '</b>' + (b.done.skipped ? '<div class="u3-note">Left out: ' + esc(b.done.skipped) + '</div>' : '') + '</div>';
@@ -16254,7 +16258,9 @@ function pileBar(m) {
 m = m || {};
 var n = arr(m.rows).length;
 if (!n && !(m.raw && arr(m.raw.slides).length)) return '';
-return button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan' }) + (m.canSheet && m.addable ? button('Add all to sheet', 'psheet', { icon: 'sheet' }) : '');
+if (m.confirmNew) return '<p class="u3-note" role="status" data-u3="pnew" style="flex:1 1 100%;text-align:center;margin:0">Clear this pile for a new seller?</p>' +
+button('Keep it', 'pnewno', { kind: 'secondary' }) + button('Yes, clear it', 'pnewyes', {});
+return button('New seller', 'pnew', { kind: 'secondary' }) + button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan' }) + (m.canSheet && m.addable ? button('Add all to sheet', 'psheet', { icon: 'sheet' }) : '');
 }
 function greetingText(hour, name) {
 var h = Number(hour);
@@ -24664,6 +24670,7 @@ cameraState: cameraState, say: sayFrom, openType: openType, slabTaken: slabTaken
 backWanted: backWanted, back: backStep,
 rawCount: rawCount, trayShows: trayShows, isUp: rawIsUp,
 v3: function (sid, act, val) { return act === undefined ? v3Model() : v3Act(sid, act, val); },
+newSeller: function () { newSeller(); },
 rawSheets: rawSheets,
 games: gamesInfo, gameSwitch: gameSwitch,
 v3Sheet: function (act, kind) { return act === 'text' ? v3SheetText(kind) : v3Sheet(); },
@@ -35181,11 +35188,12 @@ return t && String(shown || '').indexOf(t) < 0 ? t : '';
 } catch (e) { return ''; }
 }
 function ux3IsOwner() { try { return barRole() === 'owner'; } catch (e) { return false; } }
+var TEST_LOGINS = ['iphonetest@sourcers.icevyytcg.com'];
 function ux3TestAllowed() {
 try {
 var st = typeof IOPDemo !== 'undefined' && IOPDemo.state ? IOPDemo.state : null;
 if (st && st.test) return false;
-return ux3IsOwner() || !!(st && st.active);
+return ux3IsOwner() || !!(st && st.active) || TEST_LOGINS.indexOf(String((session && session.email) || '').toLowerCase()) >= 0;
 } catch (e) { return false; }
 }
 function ownerOfferCut() {
@@ -35936,7 +35944,7 @@ var chkNow = m.phase === 'checking';
 if (chkNow && !ux3.wasChk) ux3.stop = 'peek';
 ux3.wasChk = chkNow;
 m.stop = ux3.stop;
-} else if (tab === 'pile') m = ux3PileModel();
+} else if (tab === 'pile') { m = ux3PileModel(); m.confirmNew = !!ux3.pileNew; }
 else if (tab === 'home') m = ux3HomeModel();
 else if (tab === 'open') m = ux3OpenModel();
 else if (tab === 'locks') m = ux3LocksModel();
@@ -36459,6 +36467,13 @@ if (act === 'rowprice:on') { ux3.tool = { kind: 'rowprice', key: a.getAttribute(
 if (act === 'topile') { ux3AddToPile(); return; }
 if (act === 'rawpick') { ux3RawPick(a.getAttribute('data-sid')); return; }
 if (act === 'psheet') { ux3AddToSheet(null); return; }
+if (act === 'pnew' || act === 'pnewno') { ux3.pileNew = act === 'pnew'; ux3Render(); return; }
+if (act === 'pnewyes') {
+ux3.pileNew = false;
+if (dom.clearYes) dom.clearYes.click();
+try { if (SinglesPane.rawAllowed()) SinglesPane.newSeller(); } catch (e) { }
+ux3Render(); return;
+}
 if (act === 'pnewsheet') { ux3AddToSheet(null, 'new'); return; }
 }
 function ux3CalcEl() { try { return ux3.root.querySelector('[data-u3-calcp]'); } catch (e) { return null; } }
