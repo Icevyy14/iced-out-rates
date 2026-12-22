@@ -15101,13 +15101,14 @@ R + '.u3-rawc .pv-pair{order:1}',
 R + '.u3-rawc>.u3-acts{order:2;display:flex;gap:10px;margin:0}',
 R + '.u3-rawc .pv-adjust{order:3;margin-top:0}',
 R + '.u3-rawc>.u3-slabagain{order:4;min-height:44px}',
-R + '.u3-row.u3-rr{display:grid;grid-template-columns:52px minmax(0,1fr) auto;grid-template-areas:"th mn rm" "th mn val" "wh wh wh";column-gap:12px;row-gap:4px;align-items:start;padding:10px 0;min-height:0;height:auto}',
+R + '.u3-row.u3-rr{display:grid;grid-template-columns:52px minmax(0,1fr) auto;grid-template-areas:"th mn rm" "th mn val" "ctl ctl ctl" "wh wh wh";column-gap:12px;row-gap:4px;align-items:start;padding:10px 0;min-height:0;height:auto}',
 R + '.u3-rr>.u3-thumb{grid-area:th;width:52px;height:72px}',
 R + '.u3-rr>.mn{grid-area:mn;min-width:0;display:flex;flex-direction:column;gap:5px}',
 R + '.u3-rr .u3-name{font-size:15px;font-weight:700;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;overflow-wrap:anywhere}',
 R + '.u3-rr .u3-note.sub{margin:0;font-size:12.5px;line-height:1.3}',
 R + '.u3-rr .u3-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}',
 R + '.u3-rr .u3-condmini{height:34px;min-width:52px}',
+R + '.u3-rr>.ctl{grid-area:ctl;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;min-width:0}',
 R + '.u3-rqty{gap:2px}',
 R + '.u3-rqty button{width:36px;height:36px}',
 R + '.u3-rqty b{min-width:2.4ch;text-align:center;font-size:13px}',
@@ -15955,7 +15956,7 @@ else h += '<div class="u3-block" data-u3="batchtotal"><div class="u3-eyebrow">' 
 var nt = b.notice;
 if (nt) h += '<div class="u3-card" style="display:flex;align-items:center;gap:8px;padding:8px 12px" role="status" data-u3="notice"><span style="flex:1;font-size:13px;font-weight:600">' + esc(nt.text) + '</span>' + (nt.undo ? '<button type="button" data-u3-act="bundo" style="color:var(--u3-c-ice);font-weight:700;min-height:36px">Undo</button>' : '') + (nt.retry ? '<button type="button" data-u3-act="retry" data-key="' + esc(nt.retry) + '" style="color:var(--u3-c-ice);font-weight:700;min-height:36px">Try again</button>' : '') + '</div>';
 if (b.done) h += '<div class="u3-card" data-u3="added" role="status"><b style="font-size:14px">' + esc(b.done.text) + '</b>' + (b.done.skipped ? '<div class="u3-note">Left out: ' + esc(b.done.skipped) + '</div>' : '') + '</div>';
-h += '<div class="u3-acts" data-u3-peekend="1">' + (b.done ? button('Start a new batch', 'bnew', { kind: 'secondary', grow: true }) : b.canSheet ? button('Add ' + (b.addable || 0) + (b.addable === 1 ? ' card' : ' cards') + ' to Sheet', 'bsheet', { icon: 'sheet', disabled: !b.addable }) : '<span class="u3-note" style="flex:1;text-align:center">' + (n ? 'Drag up to see the list' : 'Scan a slab to start') + '</span>') + '</div><div class="u3-brk" aria-hidden="true"></div>';
+h += '<div class="u3-acts" data-u3-peekend="1">' + (b.done && !b.addable ? button('Start a new batch', 'bnew', { kind: 'secondary', grow: true }) : b.canSheet ? button('Add ' + (b.addable || 0) + (b.done ? ' more' : b.addable === 1 ? ' card' : ' cards') + ' to Sheet', 'bsheet', { icon: 'sheet', disabled: !b.addable }) : '<span class="u3-note" style="flex:1;text-align:center">' + (n ? 'Drag up to see the list' : 'Scan a slab to start') + '</span>') + '</div><div class="u3-brk" aria-hidden="true"></div>';
 h += '<div class="u3-card" style="padding:2px 12px" data-u3="batchlist">' + (n ? arr(b.rows).map(function (r) { return batchRow(r, hidden); }).join('') : empty('Nothing in this batch yet', 'Scan a slab and it lands here with what it pays.', '', { icon: 'box' })) + '</div>';
 return h;
 }
@@ -16014,8 +16015,8 @@ return '<button type="button" class="u3-chip u3-pchip" data-u3-raw="lprint" data
 }).join('') + '</div>' : '';
 return '<div class="u3-row u3-rr' + (inPile ? ' u3-rowtap" data-u3-act="rawpick" data-sid="' + esc(s.id) + '" role="button" tabindex="0" aria-label="Show ' + esc(s.name) + ' again' : '') + '"' + (first ? ' data-u3-peekend="1"' : '') + ' data-rm="1" data-u3-slide="' + esc(s.id) + '">' +
 '<div class="u3-thumb">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>' +
-'<div class="mn"><div class="u3-name">' + esc(s.name) + '</div>' + (sub ? '<div class="u3-note sub">' + esc(sub) + '</div>' : '') +
-'<div class="u3-meta">' + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.printing && !prints ? chip(s.printing) : '') + (arr(conds).length > 1 && !hidden ? '<select class="u3-condmini" data-u3-rawsel="cond" data-sid="' + esc(s.id) + '" aria-label="Condition">' + arr(conds).map(function (c) { return '<option value="' + esc(c) + '"' + (c === (s.condition || 'NM') ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' : (s.condition ? chip(s.condition) : '')) + qty + '</div>' + prints + '</div>' +
+'<div class="mn"><div class="u3-name">' + esc(s.name) + '</div>' + (sub ? '<div class="u3-note sub">' + esc(sub) + '</div>' : '') + '</div>' +
+'<div class="ctl"><div class="u3-meta">' + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.printing && !prints ? chip(s.printing) : '') + (arr(conds).length > 1 && !hidden ? '<select class="u3-condmini" data-u3-rawsel="cond" data-sid="' + esc(s.id) + '" aria-label="Condition">' + arr(conds).map(function (c) { return '<option value="' + esc(c) + '"' + (c === (s.condition || 'NM') ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' : (s.condition ? chip(s.condition) : '')) + qty + '</div>' + prints + '</div>' +
 '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button>' +
 '<div class="u3-val' + (pv ? ' pv-raw-value' : '') + '"><div class="v u3-num"' + (!s.buying ? ' data-tone="neg"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? offerTextOf(s.pv) : stuck ? 'Not buying' : s.payText) + '</div>' + (hidden && offerTextOf(s.pv) ? '<div class="p">You Pay Them</div>' : '') + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + (pv ? PreviewOffer.rawToggle(pv, open) : '') + '</div>' +
 rawRejection(s, hidden) + '</div>' +
