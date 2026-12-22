@@ -14384,9 +14384,9 @@ const q = model.quote, p = model.pref, c = comparison(q, p.cut, p.exact);
 const qty = q.qty > 1 ? ' · ×' + q.qty : '';
 return '<section class="pv-offer" data-u3="offer" data-u3-cents="' + q.paid + '" data-pv-key="' + encoded(q.key) + '" aria-label="Offer calculator">' +
 (Date.now() < Date.UTC(2026, 11, 24, 5) ? '<p class="pv-old" style="margin:0;padding:6px 10px;font-size:12px;font-weight:700;color:#e8b64c">Last week\'s rates. New ones Thursday or Friday.</p>' : '') +
-'<div class="pv-pair">' + cell('What We Pay Them', c.paid, c.payPct, false, basisLabel ? ' <i data-pv-of>' + basisShort(basisLabel) + '</i>' : '') + cell('What They Offer', c.offer, c.offerPct, true, ' <i data-pv-make>' + makes(c) + '</i>') + '</div>' + flags(c, model) +
+'<div class="pv-pair">' + cell('You Get Paid', c.paid, c.payPct, false, basisLabel ? ' <i data-pv-of>' + basisShort(basisLabel) + '</i>' : '') + cell('You Pay Them', c.offer, c.offerPct, true, ' <i data-pv-make>' + makes(c) + '</i>') + '</div>' + flags(c, model) +
 '<div class="pv-adjust"><div class="pv-label"><span>Adjust Per Card' + qty + '</span><button type="button" class="pv-enter" data-u3-act="pv:price">' + (typeof window !== 'undefined' && window.__pvPriceOpen === q.key ? 'Cancel' : 'Edit offer') + '</button><output>' + (c.typed ? 'Typed offer' : under(p.cut)) + '</output>' +
-((typeof window !== 'undefined' && window.__pvPriceOpen === q.key) ? '</div><form class="pv-priceform" data-pv-priceform="1"><input class="u3-in" name="offer" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="' + dollars(c.offer) + '" aria-label="What they offer, in dollars"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Set</button></form>' + ((typeof window !== 'undefined' && window.__pvPriceErr) ? '<p class="u3-reason" role="alert" data-u3="pv-err" style="color:var(--u3-c-neg);margin:0 0 6px">' + String(window.__pvPriceErr).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</p>' : '') + '<div>' : '') +
+((typeof window !== 'undefined' && window.__pvPriceOpen === q.key) ? '</div><form class="pv-priceform" data-pv-priceform="1"><input class="u3-in" name="offer" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="' + dollars(c.offer) + '" aria-label="What you pay them, in dollars"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Set</button></form>' + ((typeof window !== 'undefined' && window.__pvPriceErr) ? '<p class="u3-reason" role="alert" data-u3="pv-err" style="color:var(--u3-c-neg);margin:0 0 6px">' + String(window.__pvPriceErr).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</p>' : '') + '<div>' : '') +
 '</div><div class="pv-slider"><button type="button" data-u3-act="pv:down" aria-label="Reduce this gap by half a point">−</button><input class="pv-range" type="range" min="0" max="' + MAX + '" step=".5" value="' + p.cut +
 '" aria-label="Adjust Per Card" aria-valuetext="' + aria(p.cut) + '" style="--pv-pos:' + p.cut / MAX * 100 + '%"><button type="button" data-u3-act="pv:up" aria-label="Increase this gap by half a point">+</button></div>' +
 '<div class="pv-actions" aria-live="polite"><button type="button" data-u3-act="pv:reset"' + (!p.custom ? ' disabled' : '') +
@@ -14418,8 +14418,8 @@ return '<section class="u3-card pv-defcard" data-u3="pv-default" data-pv-default
 '<input class="pv-range" data-pv-defrange="1" type="range" min="0" max="' + MAX + '" step=".5" value="' + base + '" aria-label="Default offer, points below our rate" aria-valuetext="' + aria(base) + '" style="--pv-pos:' + base / MAX * 100 + '%">' +
 '<button type="button" data-u3-act="pv:more" aria-label="Increase the default gap by half a point"' + (base >= MAX ? ' disabled' : '') + '>+</button></div>' +
 '<div class="pv-dex"><span>Example \u00b7 $500</span><span data-pv-exline>' + exampleLine(c, base) + '</span></div>' +
-'<div class="pv-dpair"><div class="pv-dbox"><span>What we offer</span><strong class="u3-num" data-pv-exwe>' + dollars(c.paid) + '</strong><b>' + pct(c.payPct) + '</b></div>' +
-'<div class="pv-dbox" data-ice="1"><span>What you offer</span><strong class="u3-num" data-pv-exyou aria-live="polite" aria-atomic="true">' + dollars(c.offer) + '</strong><b data-pv-exrate>' + pct(c.offerPct) + '</b></div></div>' +
+'<div class="pv-dpair"><div class="pv-dbox"><span>You get paid</span><strong class="u3-num" data-pv-exwe>' + dollars(c.paid) + '</strong><b>' + pct(c.payPct) + '</b></div>' +
+'<div class="pv-dbox" data-ice="1"><span>You pay them</span><strong class="u3-num" data-pv-exyou aria-live="polite" aria-atomic="true">' + dollars(c.offer) + '</strong><b data-pv-exrate>' + pct(c.offerPct) + '</b></div></div>' +
 '<p class="pv-dnote">Example only. Real offers use each card\u2019s own price.</p></section>';
 }
 function paintDefault(input) {
@@ -15730,8 +15730,8 @@ return '<form class="u3-form" data-u3-form="1"><input class="u3-in" name="cert" 
 function priceEditBlock(e, hidden) {
 if (!e || hidden) return '';
 if (!e.open) return '';
-return '<div class="u3-card" data-u3="pedit" style="padding:10px 12px"><form class="u3-form" data-u3-sform="pedit" data-key="' + esc(e.key) + '"><input class="u3-in" name="pay" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="45 or 80%" aria-label="New payout, what we pay them: dollars, like 45, or a percent of market, like 80%"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Save</button></form>' +
-'<p class="u3-note" style="margin-top:6px" data-u3="pedit-what">This changes What We Pay Them on the weekly sheet. What They Offer stays your points under it.</p>' +
+return '<div class="u3-card" data-u3="pedit" style="padding:10px 12px"><form class="u3-form" data-u3-sform="pedit" data-key="' + esc(e.key) + '"><input class="u3-in" name="pay" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="45 or 80%" aria-label="New payout, what you get paid: dollars, like 45, or a percent of market, like 80%"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Save</button></form>' +
+'<p class="u3-note" style="margin-top:6px" data-u3="pedit-what">This changes You Get Paid on the weekly sheet. You Pay Them stays your points under it.</p>' +
 '<p class="u3-note" style="margin-top:6px">Type dollars (45) or a percent of market (80%)' + (e.marketText ? '. Market ' + esc(e.marketText) : '') + '.</p>' +
 (e.err ? '<p class="u3-reason" role="alert" style="color:var(--u3-c-neg)">' + esc(e.err) + '</p>' : '') +
 '<div class="u3-acts">' + (e.has ? button('Back to the rate price', 'pedit:reset', { kind: 'secondary', sm: true, data: { key: e.key } }) : '') + button('Cancel', 'pedit:cancel', { kind: 'ghost', sm: true }) + '</div></div>';
@@ -15926,7 +15926,7 @@ return !hidden && !s.buying && s.rejectionNote ? '<div class="u3-note u3-raw-why
 function rawLineRow(s, hidden, first, conds, inPile) {
 var pv = !hidden && s.pv, open = !!(pv && s.pvOpen);
 return '<div class="u3-row' + (inPile ? ' u3-rowtap" data-u3-act="rawpick" data-sid="' + esc(s.id) + '" role="button" tabindex="0" aria-label="Show ' + esc(s.name) + ' again' : '') + '"' + (first ? ' data-u3-peekend="1"' : '') + ' data-rm="1" data-u3-slide="' + esc(s.id) + '"><div class="u3-thumb">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div><div><div class="u3-name">' + esc(s.name) + '</div><div class="u3-meta">' + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.printing ? chip(s.printing) : '') + (arr(conds).length > 1 ? '<select class="u3-condmini" data-u3-rawsel="cond" data-sid="' + esc(s.id) + '" aria-label="Condition">' + arr(conds).map(function (c) { return '<option value="' + esc(c) + '"' + (c === (s.condition || 'NM') ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' + (s.quantity > 1 ? chip('x' + s.quantity) : '') : chip(s.condition + (s.quantity > 1 ? ' x' + s.quantity : ''))) + '</div></div>' +
-'<div class="u3-val' + (pv ? ' pv-raw-value' : '') + '"><div class="v u3-num"' + (!s.buying ? ' data-tone="neg"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? offerTextOf(s.pv) : s.payText) + '</div>' + (hidden && offerTextOf(s.pv) ? '<div class="p">What They Offer</div>' : '') + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + (pv ? PreviewOffer.rawToggle(pv, open) : '') + '</div>' +
+'<div class="u3-val' + (pv ? ' pv-raw-value' : '') + '"><div class="v u3-num"' + (!s.buying ? ' data-tone="neg"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? offerTextOf(s.pv) : s.payText) + '</div>' + (hidden && offerTextOf(s.pv) ? '<div class="p">You Pay Them</div>' : '') + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + (pv ? PreviewOffer.rawToggle(pv, open) : '') + '</div>' +
 '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button>' + rawRejection(s, hidden) + '</div>' +
 (open ? PreviewOffer.html(pv) : '') + (inPile && s.tools ? cardTools(s.tools, hidden) : '');
 }
@@ -16103,7 +16103,7 @@ kind: 'secondary', icon: 'plus', grow: true, disabled: !m.addable, describedBy: 
 }
 function moneyPair(t, hidden) {
 if (hidden) return '<div class="u3-mpair" data-one="1" data-u3="pair"><div data-ice="1"><small>Our offer</small><b class="u3-num" data-u3="pair-offer">' + esc(t.offerText) + '</b></div></div>';
-return '<div class="u3-mpair" data-u3="pair"><div><small>What We Pay Them</small><b class="u3-num" data-u3="pair-pay">' + esc(t.payText) + '</b></div><div data-ice="1"><small>What They Offer</small><b class="u3-num" data-u3="pair-offer">' + esc(t.offerText) + '</b></div></div>' +
+return '<div class="u3-mpair" data-u3="pair"><div><small>You Get Paid</small><b class="u3-num" data-u3="pair-pay">' + esc(t.payText) + '</b></div><div data-ice="1"><small>You Pay Them</small><b class="u3-num" data-u3="pair-offer">' + esc(t.offerText) + '</b></div></div>' +
 '<p class="u3-mnote" data-u3="pair-note">' + esc([t.makeText, t.countText, t.ofText].filter(Boolean).join(' · ')) + '</p>';
 }
 RENDER.pile = function (m) {
@@ -34721,7 +34721,7 @@ return {
 total: all.cards, offerText: all.counted ? money(all.offer) : '', makeText: all.counted ? ux3Makes(all.pay, all.offer) : '', countText: all.counted && all.counted < all.cards ? all.counted + ' of ' + all.cards + ' cards counted' : '',
 ofText: mkAll > 0 && all.pay > 0 ? Ux2.pctText(Math.round(all.pay / mkAll * 1000) / 10) + ' of ' + money(mkAll).replace(/\.00$/, '') + ' market' : '',
 sheetNote: sheetN && sheetSum !== all.pay ? 'Add all to sheet records the weekly sheet payout. Sheet total ' + money(sheetSum) + '.' : '',
-count: pm.count, payText: all.counted ? money(all.pay) : hasPrice ? pm.total || money(pay) : '', payLabel: ux2PayLabel() === 'We pay' ? 'You pay' : 'Your offer', hidden: !!sellerMode,
+count: pm.count, payText: all.counted ? money(all.pay) : hasPrice ? pm.total || money(pay) : '', payLabel: ux2PayLabel() === 'We pay' ? 'You get paid' : 'Your offer', hidden: !!sellerMode,
 marketText: mkAll > 0 ? money(mkAll).replace(/\.00$/, '') : '', pctText: mkAll > 0 && all.pay > 0 ? Ux2.pctText(Math.round(all.pay / mkAll * 1000) / 10) : '', underText: mkAll > all.pay && all.pay > 0 ? money(mkAll - all.pay).replace(/\.00$/, '') : '',
 sentCount: sheetCounts.onSheet, addable: sheetCounts.addable, sheetCounts: sheetCounts, canSheet: !!SheetPane.canAdd(), raw: raw && raw.slides.length ? raw : null,
 rows: pm.rows.map(function (r) {
