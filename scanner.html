@@ -26783,7 +26783,10 @@ var sh = sheetFor(p);
 var key = p.cert.replace(/^0+(?=\d)/, '');
 var there = book.whereIs(key);
 if (there && there.sheet.id === sh.id) return;
-if (there) book.removeRow(there.sheet.id, key);
+if (there) {
+var taken = book.removeRow(there.sheet.id, key);
+if (taken && book.restore(sh.id, taken.row, sh.rows.length).ok) { added++; moves.push({ from: there.sheet.name, to: sh.name }); return; }
+}
 var r = book.add(sh.id, p, { mv: p.marketCents });
 if (r.ok) { added++; if (there) moves.push({ from: there.sheet.name, to: sh.name }); }
 });
