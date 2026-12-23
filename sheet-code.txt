@@ -1,0 +1,307 @@
+// IOP Pricing: the Sheet tab's COLLECTION -> your own Google Sheet.
+//
+// Paste ALL of this into a NEW Apps Script project of its own (script.google.com -> New project; not the bot's script), in YOUR Google account.
+// Then, in order (the full steps with every button are in docs/sheet-sync.md):
+//   1. Pick "setup" next to the Run button and click Run. Google asks for permission (Sheets and Drive): approve it. The Execution log then
+//      shows your CONNECTION KEY. Copy it.
+//   2. Deploy -> New deployment -> Web app, "Execute as: Me", "Who has access: Anyone". Copy the Web app URL.
+//      ("Anyone" only means the app can reach it without a Google login. Every request has to carry your connection key.)
+//   3. In the app: Sheet -> Collection -> Link Google Sheet: paste the URL and the key, then Create my sheet.
+//
+// What this script can and cannot do:
+//   - It runs as YOU, so it can only ever touch what your Google account can. It keeps ONE spreadsheet id (the one it created for you, or one you
+//     own and pasted) and only ever writes in that spreadsheet, in ONE tab named "IOP Collection".
+//   - It never deletes a row, a column, a tab or a file. A card taken off a sheet in the app is marked Status "Removed" here, still there.
+//   - Columns are matched by their header words, so you may move them, and anything you add (columns to the right or in between, rows, other
+//     tabs) is never read or written. New rows go under the last row of the tab.
+//   - It refuses a spreadsheet your account does not OWN, one the comp bot writes (comp sheets and weekly books carry the bot's mark), and any
+//     id or folder you list under Project Settings -> Script properties -> BLOCKED_IDS (comma separated; see docs/sheet-sync.md).
+//
+// Updating it later: paste the new text over everything -> Save -> Deploy -> Manage deployments -> Edit (pencil) -> Version: New version ->
+// Deploy. Saving alone does NOT change what the app reaches. The Web app URL stays the same.
+
+const VERSION = 1;
+const TAB = 'IOP Collection';
+const HEADERS = ['Row ID', 'Cert', 'Grader', 'List', 'Market ($)', 'Paid ($)', 'Status', 'Added', 'Updated'];
+const TEXT_COLS = [0, 1, 2, 3, 6, 7, 8]; // stored as plain text: a cert stays whole and nothing typed in the app is ever read as a formula
+const MONEY_FORMAT = '$#,##0.00';
+const BOT_MARK = 'slabComp'; // the comp bot's own mark on every comp sheet and weekly workbook it makes (google-sheets-script.gs)
+const MAX_ROWS = 100;
+const MAX_FOLDERS = 40;
+
+// ── set up ───────────────────────────────────────────────────────────────────────────────────────────────
+/** Pick "setup" next to Run and press Run: asks for permission and shows the connection key in the Execution log. */
+function setup() {
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  const props = PropertiesService.getScriptProperties();
+  let key = props.getProperty('KEY');
+  if (!key) {
+    key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    props.setProperty('KEY', key);
+  }
+  Logger.log('Your connection key (copy it into the app, keep it private): ' + key);
+  return key;
+}
+
+// ── the web app ──────────────────────────────────────────────────────────────────────────────────────────
+function doGet() {
+  return reply_({ ok: true, version: VERSION, note: 'IOP Pricing collection sync. Nothing to see in a browser.' });
+}
+
+function doPost(e) {
+  try {
+    const req = JSON.parse(e.postData.contents);
+    if (!sameKey_(req.key)) return reply_({ ok: false, code: 'bad-key' });
+    if (req.op === 'status') return reply_(status_());
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(20000)) return reply_({ ok: false, code: 'busy' });
+    try {
+      if (req.op === 'create') return reply_(createSheet_(req.title));
+      if (req.op === 'link') return reply_(linkSheet_(req.sheet));
+      if (req.op === 'upsert') return reply_(upsert_(req.rows));
+      if (req.op === 'unlink') return reply_(unlink_());
+    } finally {
+      lock.releaseLock();
+    }
+    return reply_({ ok: false, code: 'bad-request' });
+  } catch (err) {
+    return reply_({ ok: false, code: 'server' });
+  }
+}
+
+function reply_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** The key the app sent, against the one setup() made. Fails closed when setup was never run. Compares every character. */
+function sameKey_(sent) {
+  const key = PropertiesService.getScriptProperties().getProperty('KEY');
+  if (!key || typeof sent !== 'string' || sent.length !== key.length) return false;
+  let diff = 0;
+  for (let i = 0; i < key.length; i++) diff |= key.charCodeAt(i) ^ sent.charCodeAt(i);
+  return diff === 0;
+}
+
+// ── which spreadsheet may be linked (pure: tested on its own) ────────────────────────────────────────────
+/**
+ * info = { id, reachable, ownerEmail, meEmail, botMarked, ancestors: [folder ids], blocked: [ids] } -> null (fine) or why not:
+ *   'bad-id'    not a spreadsheet id
+ *   'blocked'   on the BLOCKED_IDS list (itself or a folder above it), or a sheet the comp bot writes
+ *   'not-owner' this Google account does not own it (or cannot see it: the two answers are the same on purpose)
+ */
+function linkVerdict_(info) {
+  const id = String((info && info.id) || '');
+  if (!/^[A-Za-z0-9_-]{25,80}$/.test(id)) return 'bad-id';
+  const blocked = (info.blocked || []).map(String);
+  if (blocked.indexOf(id) >= 0) return 'blocked';
+  if ((info.ancestors || []).some(function (a) { return blocked.indexOf(String(a)) >= 0; })) return 'blocked';
+  if (info.botMarked) return 'blocked';
+  if (!info.reachable) return 'not-owner';
+  const owner = String(info.ownerEmail || '').trim().toLowerCase();
+  const me = String(info.meEmail || '').trim().toLowerCase();
+  if (!owner || !me || owner !== me) return 'not-owner';
+  return null;
+}
+
+/** Everything linkVerdict_ needs about a spreadsheet id, read from Drive and the spreadsheet. Never throws. */
+function inspect_(id) {
+  const info = { id: id, reachable: false, ownerEmail: '', meEmail: '', botMarked: false, ancestors: [], blocked: blockedIds_() };
+  try { info.meEmail = Session.getEffectiveUser().getEmail(); } catch (e) { /* stays empty: nothing can pass */ }
+  let file = null;
+  try { file = DriveApp.getFileById(id); } catch (e) { return info; }
+  try {
+    if (file.isTrashed() || file.getMimeType() !== 'application/vnd.google-apps.spreadsheet') return info;
+    const owner = file.getOwner();
+    info.ownerEmail = owner ? owner.getEmail() : '';
+    info.reachable = true;
+    // every folder above it (the comp sheets folder and its Pending / Confirmed / Shipped / Closed subfolders are on the block list)
+    let level = [file], seen = 0;
+    while (level.length && seen < MAX_FOLDERS) {
+      const next = [];
+      for (let i = 0; i < level.length; i++) {
+        const parents = level[i].getParents();
+        while (parents.hasNext() && seen < MAX_FOLDERS) { const p = parents.next(); info.ancestors.push(p.getId()); next.push(p); seen++; }
+      }
+      level = next;
+    }
+  } catch (e) { info.reachable = false; return info; }
+  try {
+    const ss = SpreadsheetApp.openById(id);
+    info.botMarked = ss.createDeveloperMetadataFinder().withKey(BOT_MARK).find().length > 0;
+  } catch (e) { info.reachable = false; }
+  return info;
+}
+
+function blockedIds_() {
+  return String(PropertiesService.getScriptProperties().getProperty('BLOCKED_IDS') || '').split(/[\s,]+/).filter(Boolean);
+}
+
+// ── the actions ──────────────────────────────────────────────────────────────────────────────────────────
+function status_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('SHEET_ID');
+  const out = { ok: true, version: VERSION, linked: false };
+  if (!id) return out;
+  const info = inspect_(id);
+  if (linkVerdict_(info) === null) { out.linked = true; out.sheetUrl = urlOf_(id); }
+  return out;
+}
+
+function urlOf_(id) { return 'https://docs.google.com/spreadsheets/d/' + id + '/edit'; }
+
+/** "Create my sheet": a new spreadsheet in THIS Google account's Drive (so it is owned by it), or the one made before when it is still there. */
+function createSheet_(title) {
+  const props = PropertiesService.getScriptProperties();
+  const before = props.getProperty('CREATED_ID');
+  if (before && linkVerdict_(inspect_(before)) === null) {
+    props.setProperty('SHEET_ID', before);
+    prepare_(SpreadsheetApp.openById(before));
+    return { ok: true, sheetUrl: urlOf_(before), existing: true };
+  }
+  const ss = SpreadsheetApp.create(String(title || 'IOP Collection').slice(0, 100));
+  const first = ss.getSheets()[0];
+  first.setName(TAB);
+  const id = ss.getId();
+  props.setProperty('CREATED_ID', id);
+  props.setProperty('SHEET_ID', id);
+  prepare_(ss);
+  return { ok: true, sheetUrl: urlOf_(id), existing: false };
+}
+
+/** "Paste a link": only after the verdict. Adds the tab "IOP Collection" if it is not there; nothing else in that spreadsheet is touched. */
+function linkSheet_(id) {
+  const info = inspect_(String(id || ''));
+  const why = linkVerdict_(info);
+  if (why) return { ok: false, code: why };
+  prepare_(SpreadsheetApp.openById(info.id));
+  PropertiesService.getScriptProperties().setProperty('SHEET_ID', info.id);
+  return { ok: true, sheetUrl: urlOf_(info.id) };
+}
+
+/** Forgets the linked sheet. The spreadsheet itself is left exactly as it is. */
+function unlink_() {
+  PropertiesService.getScriptProperties().deleteProperty('SHEET_ID');
+  return { ok: true };
+}
+
+/** The tab, and the header words in it (only the ones that are missing, to the right of whatever is there). */
+function prepare_(ss) {
+  const sheet = ss.getSheetByName(TAB) || ss.insertSheet(TAB);
+  const lay = layout_(readHeader_(sheet));
+  writeHeader_(sheet, lay);
+  return sheet;
+}
+
+/** Writes the rows the app sent: a row whose Row ID is already in the tab is updated in place (only our columns), a new one goes under the last row. */
+function upsert_(rows) {
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) return { ok: false, code: 'no-sheet' };
+  const info = inspect_(id);
+  if (!info.reachable) return { ok: false, code: 'no-sheet' };
+  const why = linkVerdict_(info);
+  if (why) return { ok: false, code: why };
+  const clean = cleanRows_(rows);
+  if (!clean) return { ok: false, code: 'bad-request' };
+  const ss = SpreadsheetApp.openById(id);
+  const sheet = prepare_(ss);
+  const lay = layout_(readHeader_(sheet));
+  const lastRow = sheet.getLastRow();
+  const at = {};
+  if (lastRow >= 2) {
+    const ids = sheet.getRange(2, lay.cols[0] + 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < ids.length; i++) { const v = String(ids[i][0]); if (v && at[v] == null) at[v] = i + 2; }
+  }
+  const runs = runsOf_(lay.cols);
+  const fresh = [];
+  let updated = 0;
+  clean.forEach(function (r) {
+    if (at[r.rid] != null) { writeRow_(sheet, runs, lay.cols, at[r.rid], r.cells); updated++; } else fresh.push(r);
+  });
+  if (fresh.length) {
+    const first = Math.max(lastRow, 1) + 1;
+    runs.forEach(function (run) {
+      const range = sheet.getRange(first, lay.cols[run.from] + 1, fresh.length, run.len);
+      range.setNumberFormats(fresh.map(function () { return formatsOf_(run); }));
+      range.setValues(fresh.map(function (r) { return r.cells.slice(run.from, run.from + run.len); }));
+    });
+  }
+  return { ok: true, appended: fresh.length, updated: updated };
+}
+
+function formatsOf_(run) {
+  const out = [];
+  for (let k = run.from; k < run.from + run.len; k++) out.push(TEXT_COLS.indexOf(k) >= 0 ? '@' : MONEY_FORMAT);
+  return out;
+}
+
+function writeRow_(sheet, runs, cols, rowNumber, cells) {
+  runs.forEach(function (run) {
+    sheet.getRange(rowNumber, cols[run.from] + 1, 1, run.len).setValues([cells.slice(run.from, run.from + run.len)]);
+  });
+}
+
+/** The rows the app sent, checked: at most MAX_ROWS, each { rid: "IOP-<digits>", cells: 9 values } with the right kind of value in each. -> [{ rid, cells }] (one per rid, the last wins) or null. */
+function cleanRows_(rows) {
+  if (!Array.isArray(rows) || !rows.length || rows.length > MAX_ROWS) return null;
+  const byRid = {}, order = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r || typeof r.rid !== 'string' || !/^IOP-\d{1,20}$/.test(r.rid) || !Array.isArray(r.cells) || r.cells.length !== HEADERS.length) return null;
+    if (r.cells[0] !== r.rid) return null;
+    const cells = [];
+    for (let k = 0; k < HEADERS.length; k++) {
+      const v = r.cells[k];
+      if (TEXT_COLS.indexOf(k) >= 0) {
+        if (typeof v !== 'string' || v.length > 200) return null;
+        cells.push(v);
+      } else if (v === '' || v === null) cells.push('');
+      else if (typeof v === 'number' && isFinite(v) && v >= 0 && v < 1e9) cells.push(v);
+      else return null;
+    }
+    if (byRid[r.rid] == null) order.push(r.rid);
+    byRid[r.rid] = { rid: r.rid, cells: cells };
+  }
+  return order.map(function (rid) { return byRid[rid]; });
+}
+
+// ── the tab's layout: our columns found by their header words (pure: tested on its own) ───────────────────
+function readHeader_(sheet) {
+  const width = sheet.getLastColumn();
+  if (width < 1) return [];
+  return sheet.getRange(1, 1, 1, width).getValues()[0];
+}
+
+/** header = the cells of row 1 -> { cols: the 0-based column of each of our HEADERS, added: the ones that must be written to the header, width }.
+    A header word already in the row (any case) is used where it is, so a moved column keeps working; a missing one goes after the last used header cell. */
+function layout_(header) {
+  const names = (header || []).map(function (h) { return String(h == null ? '' : h); });
+  let n = names.length;
+  while (n > 0 && names[n - 1].trim() === '') n--;
+  names.length = n;
+  const cols = [], added = [];
+  HEADERS.forEach(function (h) {
+    let at = -1;
+    for (let i = 0; i < names.length; i++) if (names[i].trim().toLowerCase() === h.toLowerCase()) { at = i; break; }
+    if (at < 0) { at = names.length; names.push(h); added.push(at); }
+    cols.push(at);
+  });
+  return { cols: cols, added: added, width: names.length };
+}
+
+function writeHeader_(sheet, lay) {
+  lay.added.forEach(function (c) {
+    const cell = sheet.getRange(1, c + 1);
+    cell.setValue(HEADERS[lay.cols.indexOf(c)]);
+    cell.setFontWeight('bold');
+  });
+}
+
+/** Our columns as runs of neighbours: [{ from: index into HEADERS, len }], so one write covers each run and never a column between them. */
+function runsOf_(cols) {
+  const runs = [];
+  for (let k = 0; k < cols.length; k++) {
+    const last = runs[runs.length - 1];
+    if (last && cols[k] === cols[k - 1] + 1) last.len++; else runs.push({ from: k, len: 1 });
+  }
+  return runs;
+}
