@@ -847,7 +847,7 @@ both: 'English and Japanese',
 };
 const DEFAULT_MIN_MARKET_CENTS = 100;
 const DEFAULT_MAX_CARDS_PER_COMP = 500;
-const DEFAULT_MIN_LOT_MARKET = 2000;
+const DEFAULT_MIN_LOT_MARKET = 1000;
 function isObject(x ) {
 return !!x && typeof x === 'object' && !Array.isArray(x);
 }
@@ -984,6 +984,7 @@ kinds: normListLower(r.kinds),
 nameKeywords: normListKeep(r.nameKeywords),
 except: normListKeep(r.except),
 productIds: normIntList(r.productIds),
+...(r.review === true || r.review === 'true' ? { review: true } : {}),
 };
 }
 function normalizeBuyConditions(raw ) {
@@ -1710,7 +1711,13 @@ if (!sets && !rarities && !kinds && !nameKeywords && !productIds) {
 errors.push(at + 'needs at least one of sets, rarities, kinds, name keywords or product ids to match on.');
 return null;
 }
-return { id, name, enabled, sets, rarities, kinds, nameKeywords, except, productIds };
+let review = false;
+if (r.review != null && r.review !== '') {
+if (typeof r.review !== 'boolean') errors.push(at + 'Review must be on or off.');
+else review = r.review;
+}
+if (errors.length > before) return null;
+return { id, name, enabled, sets, rarities, kinds, nameKeywords, except, productIds, ...(review ? { review: true } : {}) };
 }
 function validateBannedProductIds(raw , errors ) {
 if (raw == null || raw === '') return [];

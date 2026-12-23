@@ -5403,8 +5403,8 @@ if (/functions\/v1\/triumph-sourcer/.test(u)) return json(200, triumph(body));
 if (/singles-live\/status/.test(u)) return json(200, { ok: true, enabled: true, recognize: true });
 if (/singles-live\/prices/.test(u)) { var ids = body.productIds || [], pr = {}; for (var i = 0; i < ids.length; i++) pr[ids[i]] = { printings: { Holofoil: { market: 3000, low: 2500 } }, asOf: iso(Date.now()) }; return json(200, { prices: pr }); }
 if (/singles-live\/recognize/.test(u)) return json(200, { candidates: [], confident: false });
-if (/slab-rates\/singles/.test(u)) return json(200, SINGLES);
-if (/slab-rates\/(scanner|settings)/.test(u)) return json(200, sourcer ? { settings: RATES, viewer: SRC_VIEWER } : { settings: RATES });
+if (/slab-rates\/singles/.test(u)) return json(200, { settings: SINGLES, updatedAt: iso(Date.now()) });
+if (/slab-rates\/(scanner|settings)/.test(u)) return json(200, sourcer ? { settings: RATES, updatedAt: iso(Date.now()), viewer: SRC_VIEWER } : { settings: RATES, updatedAt: iso(Date.now()) });
 if (/slab-rates/.test(u)) return json(200, { ok: true });
 if (/scanner_avg_requests/.test(u)) { var r = avgRows(u, m); return json(r.status, r.body); }
 if (/rest\/v1\/sourcers/.test(u)) return json(200, [{ active: true }]);
@@ -11855,6 +11855,10 @@ function etText(iso) {
 var s = etStamp(iso);
 return s ? s + ' ET' : '';
 }
+function opensText(iso, nowMs) {
+var at = msOf(iso);
+return isNum(at) && at > nowMs ? etText(iso) : '';
+}
 function etDay(ms) {
 var p = etParts(ms);
 return p ? p.year + '-' + p.month + '-' + p.day : '';
@@ -11890,7 +11894,9 @@ return pctText(item.youGetPct) + (d !== null && d !== undefined && isNum(Number(
 function lockConfirmText(youText) {
 return 'Lock this card' + (youText && youText !== 'No rate for this card' ? ' for ' + youText : '') + '? It locks on our account and cannot be undone.';
 }
-var QUEUE_PCT_NOTE = 'The final percent is set when it locks.';
+var QUEUE_PCT_NOTE = 'The final percent is set when it locks. It never locks for less than you were shown.';
+var QUEUE_NO_PCT_NOTE = 'The final percent is set when it locks. It locks at whatever this week pays.';
+function queueNote(item) { return item && hasNum(item.youGetPct) ? QUEUE_PCT_NOTE : QUEUE_NO_PCT_NOTE; }
 function cardPhase(item, ctx) {
 var p = phaseOfCard(item, ctx);
 if (ctx && ctx.test && p.confirmText) p.confirmText = TEST_CONFIRM_TEXT;
@@ -11932,7 +11938,8 @@ phase.overstock = item.mine !== 'locked' && fullLock;
 if (phase.unavailableRate) phase.youText = 'No rate for this card';
 if (fullLock) phase.fullLock = true;
 if (phase.overstock) phase.youLabel = 'Overstock payout';
-var opensWords = ctx.opensAt && etText(ctx.opensAt) ? 'Opens ' + etText(ctx.opensAt) : 'Locking is not open yet';
+var opensAtText = opensText(ctx.opensAt, isNum(ctx.now) ? ctx.now : Date.now());
+var opensWords = opensAtText ? 'Opens ' + opensAtText : 'Locking is not open yet';
 if (item.mine === 'locked' && !take) {
 phase.kind = 'locked'; phase.tone = 'ok'; phase.status = 'You locked this card';
 phase.youLabel = 'You get';
@@ -11951,13 +11958,13 @@ return phase;
 }
 phase.kind = 'queued'; phase.tone = 'info';
 if (open === true) phase.note = 'Locking is open. This card cannot lock right now, so it stays on your list.';
-else phase.note = ctx.opensAt && etText(ctx.opensAt) ? 'It locks the moment the window opens, ' + etText(ctx.opensAt) + ', if there is still room.' : 'It locks the moment the window opens, if there is still room.';
-phase.note += ' ' + QUEUE_PCT_NOTE;
+else phase.note = opensAtText ? 'It locks the moment the window opens, ' + opensAtText + ', if there is still room.' : 'It locks the moment the window opens, if there is still room.';
+phase.note += ' ' + queueNote(item);
 phase.act = 'unqueue'; phase.actLabel = 'Take it off my list';
 return phase;
 }
 if (ctx.weekShut && (take || soft)) {
-phase.kind = 'closed'; phase.tone = 'info'; phase.status = 'Locking is closed'; phase.youLabel = 'Last week';
+phase.kind = 'closed'; phase.tone = 'info'; phase.status = 'Locking is closed'; phase.youLabel = ctx.thisWeek === true ? 'About' : 'Last week';
 phase.note = 'Queueing opens Friday night.';
 return phase;
 }
@@ -11975,7 +11982,7 @@ if (take) {
 if (open === false) {
 phase.kind = 'queueable'; phase.tone = 'info'; phase.status = opensWords;
 phase.youLabel = 'About';
-phase.note = (fullLock ? fullLockText + ' ' : '') + QUEUE_PCT_NOTE;
+phase.note = (fullLock ? fullLockText + ' ' : '') + queueNote(item);
 phase.act = 'queue'; phase.actLabel = 'Queue for 3 AM';
 return phase;
 }
@@ -11989,7 +11996,7 @@ if (soft) {
 if (open === false) {
 phase.kind = 'queueable'; phase.tone = 'info'; phase.status = opensWords;
 if (phase.unavailableRate) phase.status = NO_ROOM_TEXT;
-phase.note = 'It shows no room today. It can still lock when the window opens. ' + QUEUE_PCT_NOTE;
+phase.note = 'It shows no room today. It can still lock when the window opens. ' + queueNote(item);
 phase.act = 'queue'; phase.actLabel = 'Queue for 3 AM';
 return phase;
 }
@@ -12025,7 +12032,7 @@ if (w.weekShut) return { tone: 'info', text: 'Locking is closed. Queueing opens 
 if (w.published === false) return { tone: 'info', text: "This week's allocation is not open yet." };
 var ends = msOf(w.endsAt);
 if (isNum(ends) && nowMs >= ends) return { tone: 'info', text: "This week's locking has ended. Allocation opens again next week." };
-var t = etText(w.opensAt);
+var t = opensText(w.opensAt, nowMs);
 return { tone: 'info', text: t ? 'Locking opens ' + t + '. Queue cards now and they lock the moment it opens.' : 'Locking is not open yet. Queue cards now and they lock the moment it opens.' };
 }
 function windowLine(state, nowMs) {
@@ -12038,11 +12045,11 @@ var until = etText(w.endsAt);
 return { tone: 'ok', text: until ? 'Locking is open until ' + until : 'Locking is open' };
 }
 if (w.open !== false) return null;
-if (w.weekShut) return { tone: 'info', text: "Queueing opens Friday night. Rates shown are last week's." };
+if (w.weekShut) return { tone: 'info', text: 'Queueing opens Friday night.' + (w.thisWeek === true ? '' : " Rates shown are last week's.") };
 if (w.published === false) return { tone: 'info', text: "This week's allocation is not open yet" };
 var ends = msOf(w.endsAt);
 if (isNum(ends) && nowMs >= ends) return { tone: 'info', text: "This week's locking has ended" };
-var t = etText(w.opensAt);
+var t = opensText(w.opensAt, nowMs);
 return { tone: 'info', text: t ? 'Locking opens ' + t : 'Locking is not open yet' };
 }
 function rangeText(min, max) {
@@ -14223,6 +14230,70 @@ OP_SIGN: OP_SIGN,
 })();
 (function () {
 'use strict';
+var DAY = 86400000;
+var WORDS = {
+soon: "Last week's rates. New ones Thursday or Friday.",
+late: "Old rates, not a promise. This week's are not in yet.",
+unknown: "Could not check if these are this week's rates.",
+portal: "Last week's Triumph rates. This week's are not up yet."
+};
+var NY = (function () {
+try { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric' }); } catch (e) { return null; }
+})();
+var known = {}, knownN = 0;
+function nyOf(ms) {
+var k = Math.floor(ms / 3600000);
+if (known[k]) return known[k];
+if (++knownN > 100) { known = {}; knownN = 1; }
+return known[k] = nyRead(ms);
+}
+function nyRead(ms) {
+if (!NY) { var d = new Date(ms - 5 * 3600000); return { day: Math.floor(d.getTime() / DAY), hour: d.getUTCHours() }; }
+var p = {};
+NY.formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = Number(x.value); });
+return { day: Date.UTC(p.year, p.month - 1, p.day) / DAY, hour: p.hour % 24 };
+}
+function weekOf(ms) {
+var n = nyOf(ms), since = ((n.day % 7) + 7) % 7;
+var buying = since <= 3 || (since === 4 && n.hour < 6);
+return { buying: buying, thursday: buying ? n.day - since : n.day - since + 7 };
+}
+function savedMs(v) {
+if (v === null || v === undefined || v === '') return null;
+var t = typeof v === 'number' ? v : Date.parse(String(v));
+return isFinite(t) && t > 0 ? t : null;
+}
+function stateOf(saved, nowMs) {
+var w = weekOf(nowMs), at = savedMs(saved);
+if (!w.buying) return { old: true, why: 'closed' };
+if (at === null) return { old: true, why: 'unknown' };
+return nyOf(at).day < w.thursday ? { old: true, why: 'not-saved' } : { old: false, why: '' };
+}
+function line(saved, nowMs) {
+var s = stateOf(saved, nowMs);
+if (!s.old) return '';
+if (s.why === 'unknown') return WORDS.unknown;
+var n = nyOf(nowMs), since = ((n.day % 7) + 7) % 7;
+var late = s.why !== 'closed' && (since >= 2 || (since === 1 && n.hour >= 20));
+return late ? WORDS.late : WORDS.soon;
+}
+function portalLine(w, nowMs) {
+if (!w || w.open === true || w.thisWeek === true) return '';
+if (w.thisWeek === false || w.published === false) return WORDS.portal;
+var ends = savedMs(w.endsAt);
+return ends !== null && nowMs >= ends ? WORDS.portal : '';
+}
+window.RateWeek = {
+WORDS: WORDS,
+weekOf: weekOf,
+savedMs: savedMs,
+stateOf: stateOf,
+line: line,
+portalLine: portalLine,
+};
+})();
+(function () {
+'use strict';
 const DEFAULT = 5;
 const MAX = 20;
 const SCALE = 1000000;
@@ -14386,11 +14457,12 @@ if (positive(typed) && typed > c.paid) h += '<p class="pv-flag" role="status" da
 if (positive(model.overGet)) h += '<p class="pv-flag" role="status" data-u3="overget">That is ' + dollars(model.overGet) + ' more than we get.</p>';
 return h;
 }
+function plain(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function html(model, basisLabel) {
 const q = model.quote, p = model.pref, c = comparison(q, p.cut, p.exact);
 const qty = q.qty > 1 ? ' · ×' + q.qty : '';
 return '<section class="pv-offer" data-u3="offer" data-u3-cents="' + q.paid + '" data-pv-key="' + encoded(q.key) + '" aria-label="Offer calculator">' +
-(Date.now() < Date.UTC(2026, 11, 24, 5) ? '<p class="pv-old" style="margin:0;padding:6px 10px;font-size:12px;font-weight:700;color:#e8b64c">Last week\'s rates. New ones Thursday or Friday.</p>' : '') +
+(model.old ? '<p class="pv-old" data-u3="oldrates">' + plain(model.old) + '</p>' : '') +
 '<div class="pv-pair">' + cell('You Get Paid', c.paid, c.payPct, false, basisLabel ? ' <i data-pv-of>' + basisShort(basisLabel) + '</i>' : '') + cell('You Pay Them', c.offer, c.offerPct, true, ' <i data-pv-make>' + makes(c) + '</i>') + '</div>' + flags(c, model) +
 '<div class="pv-adjust"><div class="pv-label"><span>Adjust Per Card' + qty + '</span><button type="button" class="pv-enter" data-u3-act="pv:price">' + (typeof window !== 'undefined' && window.__pvPriceOpen === q.key ? 'Cancel' : 'Edit offer') + '</button><output>' + (c.typed ? 'Typed offer' : under(p.cut)) + '</output>' +
 ((typeof window !== 'undefined' && window.__pvPriceOpen === q.key) ? '</div><form class="pv-priceform" data-pv-priceform="1"><input class="u3-in" name="offer" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="' + dollars(c.offer) + '" aria-label="What you pay them, in dollars"><button type="submit" class="u3-btn" data-kind="primary" data-sm="1">Set</button></form>' + ((typeof window !== 'undefined' && window.__pvPriceErr) ? '<p class="u3-reason" role="alert" data-u3="pv-err" style="color:var(--u3-c-neg);margin:0 0 6px">' + String(window.__pvPriceErr).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</p>' : '') + '<div>' : '') +
@@ -14578,6 +14650,7 @@ box.querySelector('[data-u3-act="pv:default"]').disabled = cut === model.pref.ba
 function css() {
 return [
 '.pv-offer{margin:9px 0 4px;border-radius:17px;overflow:hidden;background:var(--u3-c-surface);border:1px solid var(--u3-c-line2);font-size:13px;container-type:inline-size}',
+'.pv-old{margin:0;padding:6px 10px;font-size:12px;font-weight:700;line-height:1.3;color:var(--u3-c-warn,#e8b64c)}',
 '.pv-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--u3-c-surface2);border-bottom:1px solid var(--u3-c-line2)}',
 '.pv-cell{display:grid;grid-template-rows:auto 1fr auto;gap:2px;align-items:center;padding:10px 5px 8px;text-align:center}',
 '.pv-cell:last-child{background:var(--u3-c-ice-bg);border-left:1px solid var(--u3-c-line2);color:var(--u3-c-ice)}',
@@ -15020,7 +15093,7 @@ typeof PreviewOffer !== 'undefined' ? PreviewOffer.css().split('\n').filter(func
 '.u3-rc{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid ' + C('line') + '}.u3-rc:first-of-type{border-top:0}.u3-rc i{width:9px;height:9px;border-radius:50%;background:' + C('pos') + ';flex:none}.u3-rc .l{flex:1;min-width:0}.u3-rc .u3-name{font-size:14.5px}.u3-rc>b{font:700 17px var(--u3-display);letter-spacing:-.02em}',
 '.u3-buyhd{margin:2px 2px 6px}.u3-buyhd h2{font-size:19px;font-weight:750}.u3-buys{margin-bottom:10px}.u3-split{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:var(--u3-bw) solid ' + C('line') + ';font-size:14.5px;color:' + C('text2') + '}.u3-split span{display:inline-flex;align-items:center;gap:7px}.u3-split b{color:' + C('text') + ';font-size:15.5px}.u3-split .u3-ic{color:' + C('ice') + '}',
 '.u3-top .u3-pen{width:44px;height:44px}',
-'.u3-sheet:has(.u3-sbody .u3-id) .u3-extchip{display:none}.pv-adjnote{margin:3px 2px 0;font-size:12px}',
+'.u3-sheet:has(.u3-sbody .pv-status) .u3-extchip{display:none}.pv-adjnote{margin:3px 2px 0;font-size:12px}',
 '.u3-pcost{padding:12px 14px;margin:0 0 10px}.u3-pchd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}.u3-pchd b{font-size:15.5px;font-weight:750}.u3-pchd span{font-size:13px;color:' + C('text2') + '}',
 '.u3-pcrow{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}.u3-pcrow .c{display:grid;gap:2px;min-width:0}.u3-pcrow small{font-size:12.5px;color:' + C('text2') + '}.u3-pcrow b{font-size:19px;font-weight:800}.u3-pcrow b[data-tone=pos]{color:' + C('pos') + '}.u3-pcrow b[data-tone=neg]{color:' + C('neg') + '}.u3-pcrow .u3-link{margin-left:auto}',
 '.u3-pcform{margin-top:10px}.u3-pcform .u3-fl{display:grid;gap:4px}.u3-pcerr{margin:6px 0;color:' + C('neg') + ';font-size:13.5px;font-weight:600}',
@@ -15302,6 +15375,7 @@ R + '.u3-mpair small{font-size:12px;font-weight:650;color:' + C('text') + ';line
 R + '.u3-mpair b{font-size:clamp(19px,6.6vw,30px);font-weight:760;line-height:1.1;overflow-wrap:anywhere}',
 R + '.u3-mpair[data-one]{grid-template-columns:1fr}',
 R + '.u3-mnote{margin:6px 0 0;font-size:13px;line-height:1.4;color:' + C('text2') + '}',
+R + '.u3-mnote.u3-old{margin:0 0 8px;font-weight:700;color:' + C('warn') + '}',
 R + '.pv-flag{margin:6px 0 0;padding:6px 9px;border-radius:9px;border:1px solid ' + C('warn') + ';color:' + C('warn') + ';font-size:13px;font-weight:650;line-height:1.35}',
 R + '.pv-how{margin:8px 0 2px;font-size:13px;line-height:1.45;color:' + C('text2') + '}',
 R + '.pv-how p{margin:4px 0 0}',
@@ -16003,7 +16077,7 @@ var hidden = !!m.hidden;
 var h = '';
 var n = arr(b.rows).length;
 h += '<div class="u3-peekrow" style="justify-content:space-between">' + modeSeg(m) + '</div>' + typingRow(m);
-if (b.offerText) h += '<div class="u3-block" data-u3="batchtotal">' + moneyPair(b, hidden) + (b.sheetNote && !hidden ? '<p class="u3-mnote" data-u3="sheetnote">' + esc(b.sheetNote) + '</p>' : '') + '</div>';
+if (b.offerText) h += '<div class="u3-block" data-u3="batchtotal">' + oldLine(b.oldText, hidden) + moneyPair(b, hidden) + (b.sheetNote && !hidden ? '<p class="u3-mnote" data-u3="sheetnote">' + esc(b.sheetNote) + '</p>' : '') + '</div>';
 else if (!(b.done && !b.count)) h += '<div class="u3-block" data-u3="batchtotal"><div class="u3-eyebrow">' + esc(b.payLabel || 'You pay them') + ' &middot; ' + (b.count || 0) + ((b.count || 0) === 1 ? ' card' : ' cards') + '</div><div class="u3-hero">' + heroNumber(b.payText || '$0.00', { size: 'md' }) + (!hidden && b.marketText && b.count && !/^\$0(\.0+)?$/.test(String(b.marketText).trim()) ? '<div class="u3-pctcol">' + (b.pctText ? '<div class="u3-pct u3-num" style="font-size:26px">' + esc(b.pctText) + '</div>' : '') + '<div class="u3-of">of ' + esc(b.marketText) + ' market</div></div>' : '') + '</div></div>';
 var nt = b.notice;
 if (nt) h += '<div class="u3-card" style="display:flex;align-items:center;gap:8px;padding:8px 12px" role="status" data-u3="notice"><span style="flex:1;font-size:13px;font-weight:600">' + esc(nt.text) + '</span>' + (nt.undo ? '<button type="button" data-u3-act="bundo" style="color:var(--u3-c-ice);font-weight:700;min-height:36px">Undo</button>' : '') + (nt.retry ? '<button type="button" data-u3-act="retry" data-key="' + esc(nt.retry) + '" style="color:var(--u3-c-ice);font-weight:700;min-height:36px">Try again</button>' : '') + '</div>';
@@ -16090,7 +16164,8 @@ var loading = sl.filter(function (s) { return s.kind === 'loading'; })[0];
 var lines = sl.filter(function (s) { return s.kind === 'line'; });
 var busy = !!(check || failed || loading);
 var gamesRow = !hidden && m.games && !busy ? '<div class="u3-peekrow">' + gamesSeg(m.games) + '</div>' : '';
-var h = !busy && (r.cards || 0) > 0 ? '<div class="u3-peekrow" style="justify-content:space-between"><span class="u3-eyebrow">Raw &middot; ' + r.cards + (r.cards === 1 ? ' card' : ' cards') + (!hidden && r.payText ? ' &middot; You pay them <b class="u3-num" style="color:var(--u3-c-text)">' + esc(r.payText) + '</b>' : '') + '</span></div>' : '';
+var h = !busy && (r.cards || 0) > 0 ? '<div class="u3-peekrow" style="justify-content:space-between"><span class="u3-eyebrow">Raw &middot; ' + r.cards + (r.cards === 1 ? ' card' : ' cards') + (!hidden && (r.headText || r.payText) ? ' &middot; ' + esc(r.headLabel || 'You pay them') + ' <b class="u3-num" data-u3="rawhead" style="color:var(--u3-c-text)">' + esc(r.headText || r.payText) + '</b>' : '') + '</span></div>' : '';
+h += oldLine(r.oldText, hidden || busy || !lines.some(function (s) { return s.buying; }) || lines.some(function (s) { return s.pv && s.pvOpen; }));
 h += gamesRow;
 if (r.note && !hidden) h += '<div class="u3-note u3-rawnote" role="status" data-u3="rawnote">' + esc(r.note) + '</div>';
 var find = '<div class="u3-acts pv-find"><button type="button" class="u3-btn" data-kind="secondary" data-grow="1" data-u3-act="manual">' + icon('keyboard', 20) + (m.manualOpen ? 'Close typing' : 'Search by name') + '</button>' + (lines.length && m.canSheet ? button('Open Sheet', 'tab:sheet', { kind: 'secondary', icon: 'sheet', grow: true }) : '') + '</div>' + typingRow(m);
@@ -16255,6 +16330,7 @@ return '<p id="u3-pile-sheet-status" class="u3-note" role="status">' + esc(words
 kind: 'secondary', icon: 'plus', grow: true, disabled: !m.addable, describedBy: 'u3-pile-sheet-status'
 }) + '</div>';
 }
+function oldLine(text, hidden) { return text && !hidden ? '<p class="u3-mnote u3-old" role="status" data-u3="oldrates">' + esc(text) + '</p>' : ''; }
 function moneyPair(t, hidden) {
 if (hidden) return '<div class="u3-mpair" data-one="1" data-u3="pair"><div data-ice="1"><small>Our offer</small><b class="u3-num" data-u3="pair-offer">' + esc(t.offerText) + '</b></div></div>';
 return '<div class="u3-mpair" data-u3="pair"><div><small>You Get Paid</small><b class="u3-num" data-u3="pair-pay">' + esc(t.payText) + '</b></div><div data-ice="1"><small>You Pay Them</small><b class="u3-num" data-u3="pair-offer">' + esc(t.offerText) + '</b></div></div>' +
@@ -16274,6 +16350,7 @@ if (m.added && !m.addable) h += '<section class="u3-block" data-u3="pile-added" 
 h += '<p class="u3-note u3-pilewhy" data-u3="pile-why"><b>Pile</b>: the cards you are pricing for the seller in front of you right now. <b>Sheet</b>: where cards are saved for the week.</p>';
 if (n || (m.offerText && rawLines.length)) {
 h += '<section class="u3-block" data-u3="pile-total">';
+if (m.offerText || m.payText) h += oldLine(m.oldText, hidden);
 if (m.offerText) {
 h += moneyPair(m, hidden);
 } else if (m.payText) {
@@ -21319,7 +21396,7 @@ var flow = null, motion = null, live = null, text = null, deck = null;
 var idx = null, bookInfo = null, bookFailed = false, bookLoading = null;
 var jaIdx = null, jaLoading = null, jaTriedAt = 0;
 var mtgIdx = null, mtgLoading = null, mtgTriedAt = 0;
-var settings = null, ratesState = 'loading', ratesAsking = false, ratesAt = 0;
+var settings = null, ratesState = 'loading', ratesAsking = false, ratesAt = 0, ratesSavedAt = null;
 var liveState = null, statusAsking = false, statusAt = 0, statusFailed = false, tickTimer = null;
 var on = false, active = false;
 var pile = null, queue = [];
@@ -22503,7 +22580,7 @@ if (!settings) ratesState = 'loading';
 (api ? getJson(api.replace(/\/+$/, '') + '/singles') : Promise.reject(new Error('no rates address'))).then(function (raw) {
 var next = window.SinglesPrice.validateSettings(raw);
 if (next) next = window.SinglesPrice.underSheet(next);
-if (next) { settings = next; ratesState = 'live'; } else if (!settings) ratesState = 'failed';
+if (next) { settings = next; ratesState = 'live'; ratesSavedAt = raw.updatedAt || null; } else if (!settings) ratesState = 'failed';
 }, function () {
 if (!settings) ratesState = 'failed';
 }).then(function () { ratesAsking = false; ratesAt = now(); ensureJaBook(); ensureMtgBook(); if (settings && pile && flow.reassume(pile, cardOfLine, liveMap, settings)) commitPile(); render(); if (!on) { try { if (host && typeof host.rawChanged === 'function') host.rawChanged(); } catch (e) { } } });
@@ -24027,7 +24104,7 @@ o.payText = lp.text; o.buying = !!lp.buying; o.pick = !!lp.pick; o.payCents = ro
 o.offerAddedAt = line.addedAt;
 if (o.payCents != null) {
 o.offerBasis = row.basisCents;
-o.offerPct = (flow.linePay(row) || {}).rate;
+o.offerPct = (flow.offerFigures(row) || {}).rate;
 }
 o.pctWords = flow.linePctWords ? flow.linePctWords(row) : ''; o.marketCents = line.marketCents == null ? null : line.marketCents;
 o.rejectionNote = flow.rejectionNote(row, line, settings);
@@ -24212,7 +24289,7 @@ var row = byKey[line.key], lp = flow.linePay(row);
 return { id: 'l:' + line.key, name: motion ? motion.displayName(line.name, line.num) : line.name, num: line.num ? String(line.num) : '', set: flow.setTitle(line.setName) || line.setAbbr || '',
 imageUrl: line.productId ? flow.imageUrl(line.productId) : '', lang: line.lang === 'ja' ? 'JP' : line.kind === 'magic' ? 'MTG' : 'EN',
 printing: line.printing ? flow.printingLabel(line.printing) : '', condition: line.condition, quantity: line.quantity,
-offerAddedAt: line.addedAt, offerBasis: row && row.outcome === 'priced' ? row.basisCents : null, offerPct: row && row.outcome === 'priced' ? (flow.linePay(row) || {}).rate : null,
+offerAddedAt: line.addedAt, offerBasis: row && row.outcome === 'priced' ? row.basisCents : null, offerPct: row && row.outcome === 'priced' ? (flow.offerFigures(row) || {}).rate : null,
 payText: priced ? lp.text : ratesState === 'failed' ? 'No price' : 'Pricing...', buying: priced ? !!lp.buying : true, pick: priced ? !!lp.pick : false, payCents: row && row.outcome === 'priced' ? row.lineCents : null,
 rejectionNote: flow.rejectionNote(row, line, settings),
 marketCents: line.marketCents == null ? null : line.marketCents * line.quantity, pctWords: flow.linePctWords && priced ? flow.linePctWords(row) : '' };
@@ -24728,6 +24805,7 @@ newSeller: function () { newSeller(); },
 rawSheets: rawSheets,
 games: gamesInfo, gameSwitch: gameSwitch,
 v3Sheet: function (act, kind) { return act === 'text' ? v3SheetText(kind) : v3Sheet(); },
+ratesSaved: function () { return settings ? ratesSavedAt : false; },
 backoff: function () { try { return live && live.photoBackoffUntil ? live.photoBackoffUntil() : null; } catch (e) { return null; } },
 };
 })();
@@ -28103,7 +28181,7 @@ var registered = false, active = false;
 var books = { en: null, ja: null, mtg: null };
 var loading = { en: null, ja: null, mtg: null };
 var failed = { en: false, ja: false, mtg: false };
-var settings = null, ratesState = 'idle', ratesAt = 0, ratesAsking = false;
+var settings = null, ratesState = 'idle', ratesAt = 0, ratesSavedAt = null, ratesAsking = false;
 var offers = new Map();
 var offerKey = '';
 var view = 'sets';
@@ -28226,7 +28304,7 @@ if (!settings) ratesState = 'loading';
 getJson(api + '/singles').then(function (raw) {
 var next = window.SinglesPrice.validateSettings(raw);
 if (next) next = window.SinglesPrice.underSheet(next);
-if (next) { settings = next; ratesState = 'live'; ratesAt = Date.now(); } else if (!settings) ratesState = 'failed';
+if (next) { settings = next; ratesState = 'live'; ratesAt = Date.now(); ratesSavedAt = raw.updatedAt || null; } else if (!settings) ratesState = 'failed';
 }, function () { if (!settings) ratesState = 'failed'; }).then(function () {
 ratesAsking = false;
 if (B.showJapanese(true, settings)) loadBook('ja');
@@ -28699,7 +28777,7 @@ window.IOPPanes.register('search', { el: root, enter: enter, leave: leave, title
 register();
 document.addEventListener('iop:panes-ready', register);
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', register);
-return { attach: attach, refresh: refresh, enter: enter, leave: leave, register: register, isActive: function () { return active; }, place: place, restore: restore, v3: v3, v3Card: v3Card, v3Add: v3Add };
+return { ratesSaved: function () { return settings ? ratesSavedAt : false; }, attach: attach, refresh: refresh, enter: enter, leave: leave, register: register, isActive: function () { return active; }, place: place, restore: restore, v3: v3, v3Card: v3Card, v3Add: v3Add };
 })();
 </script>
 
@@ -30100,7 +30178,7 @@ shellReady: call('shellReady', false), show: call('show'), hide: call('hide'), s
 rawAllowed: call('rawAllowed', false), readsBarcodes: call('readsBarcodes', true), cameraState: call('cameraState'), say: call('say'),
 slabTaken: call('slabTaken'), barcodeSeen: call('barcodeSeen'), slabTick: call('slabTick'), guide: call('guide', null), busy: call('busy', false), slabsChanged: call('slabsChanged'),
 trayUp: call('trayUp'), backWanted: call('backWanted', false), back: call('back', false),
-rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null), backoff: call('backoff', null),
+rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null), backoff: call('backoff', null), ratesSaved: call('ratesSaved', false),
 games: call('games', null), gameSwitch: call('gameSwitch', null),
 };
 })(window.SinglesPane);
@@ -31019,16 +31097,17 @@ ux2Touch();
 var settings = null;
 var publicAnswered = false;
 var consignorSettings = null;
+var publicSavedAt = null, scannerSavedAt = null;
 function getSheet(path) {
 return fetch(api(path)).then(function (res) {
 if (res.status === 404) return null;
 if (!res.ok) throw new Error('HTTP ' + res.status);
 return res.json();
-}).then(function (j) { return (j && j.settings) || null; }, function () { return null; });
+}).then(function (j) { return j && j.settings ? j : null; }, function () { return null; });
 }
 function loadPublicSheet() {
-return getSheet('settings').then(function (sheet) {
-if (sheet) { settings = sheet; consignorSettings = sheet; }
+return getSheet('settings').then(function (j) {
+if (j) { settings = j.settings; consignorSettings = j.settings; publicSavedAt = j.updatedAt || null; }
 publicAnswered = true;
 sheetsMoved();
 });
@@ -31046,7 +31125,7 @@ if (!r.noSignal) { scannerKnown = true; sheetsMoved(); }
 });
 }
 if (res.ok) {
-return res.json().then(function (j) { noteRole(tok, j); scannerSettings = (j && j.settings) || null; scannerKnown = true; sheetsMoved(); });
+return res.json().then(function (j) { noteRole(tok, j); scannerSettings = (j && j.settings) || null; scannerSavedAt = scannerSettings && j.updatedAt || null; scannerKnown = true; sheetsMoved(); });
 }
 if (res.status >= 500 || res.status === 408 || res.status === 429) return;
 var settle = function () { scannerSettings = null; scannerKnown = true; sheetsMoved(); };
@@ -31059,6 +31138,38 @@ if (scannerKnown) return;
 loadScannerSheet(true).then(repaintForSheets);
 }
 function normalRates() { return OfferRules.normalSheet(scannerSettings, settings); }
+var SHEETS_AGAIN_MS = 5 * 60 * 1000, sheetsReadAt = 0, sheetsAsking = false, ratesNewAt = 0;
+function sheetsAgain() {
+if (document.hidden || sheetsAttempt || sheetsAsking || !publicAnswered || !scannerKnown || !session || !session.access_token || Date.now() - sheetsReadAt < SHEETS_AGAIN_MS) return;
+sheetsAsking = true; sheetsReadAt = Date.now();
+var who = viewer().id, failed = false;
+var answer = function (res) { if (res.ok) return res.json(); if (res.status !== 404 && res.status !== 403) failed = true; return null; };
+var kept = function (j) { return j && j.settings ? j : null; }, none = function () { failed = true; return null; };
+var readOwn = function (again) {
+return fetch(api('scanner'), { headers: { authorization: 'Bearer ' + session.access_token } }).then(function (res) {
+if (res.status !== 401 || again) return answer(res);
+return refreshSession().then(function (r) { if (r.ok && viewer().id === who) return readOwn(true); failed = true; return null; });
+});
+};
+Promise.all([fetch(api('settings')).then(answer).then(kept, none), readOwn(false).then(kept, none)]).then(function (got) {
+sheetsAsking = false;
+if (failed) sheetsReadAt = Date.now() - SHEETS_AGAIN_MS + 60000;
+if (viewer().id !== who) return;
+var pub = got[0], own = got[1], pubMoved = !!pub && (pub.updatedAt || null) !== publicSavedAt, ownMoved = !!own && (own.updatedAt || null) !== scannerSavedAt;
+if (pubMoved) { settings = pub.settings; consignorSettings = pub.settings; publicSavedAt = pub.updatedAt || null; }
+if (ownMoved) { scannerSettings = own.settings; scannerSavedAt = own.updatedAt || null; }
+if (!pubMoved && !ownMoved) return;
+var behind = choice.rule === 'flat' ? false : choice.rule === 'consignor' || !scannerSettings ? pubMoved : ownMoved;
+if (behind && pile.list().length && !slabRatesOld()) ratesNewAt = Date.now();
+sheetsMoved();
+try { ux3Touch(); } catch (e) { }
+});
+}
+document.addEventListener('visibilitychange', sheetsAgain);
+function slabRatesOld() {
+if (choice.rule === 'flat' || ratesLoading()) return '';
+return RateWeek.line(choice.rule === 'consignor' || !scannerSettings ? publicSavedAt : scannerSavedAt, Date.now());
+}
 function pricingRates() { return scannerKnown ? normalRates() : null; }
 function scanBuyGraders() {
 if (lkOn()) return ['psa', 'cgc'];
@@ -31080,7 +31191,7 @@ var SHEETS_READY = { ok: true, noSignal: false };
 var SHEETS_NOT_IN = { ok: false, noSignal: true };
 var sheetsAttempt = null;
 function ensureSettings(all) {
-if (sheetsInFor(all ? 'all' : choice.rule)) return Promise.resolve(SHEETS_READY);
+if (sheetsInFor(all ? 'all' : choice.rule)) { sheetsAgain(); return Promise.resolve(SHEETS_READY); }
 var round = sheetsAttempt || startSheetsAttempt();
 return new Promise(function (resolve) {
 round.waiting.push({ all: !!all, done: resolve });
@@ -31089,6 +31200,7 @@ settleSheets(round, false);
 }
 function startSheetsAttempt() {
 var round = sheetsAttempt = { over: false, timer: null, waiting: [] };
+sheetsReadAt = Date.now();
 var reads = [];
 if (!publicAnswered) reads.push(loadPublicSheet());
 if (!scannerKnown) reads.push(loadScannerSheet());
@@ -33315,7 +33427,7 @@ if (!info) return;
 if (typeof info.paused === 'boolean') lk.ctx.paused = info.paused;
 if (info.open === true || info.open === false) { lk.ctx.open = info.open; lk.win = Object.assign({}, lk.win || {}, { open: info.open }); }
 if (info.opensAt) { lk.ctx.opensAt = info.opensAt; lk.win = Object.assign({}, lk.win || {}, { opensAt: info.opensAt }); }
-if (info.open === true || info.open === false) { lk.ctx.weekShut = info.weekShut === true; lk.win = Object.assign({}, lk.win || {}, { weekShut: info.weekShut === true }); }
+if (info.open === true || info.open === false) { lk.ctx.weekShut = info.weekShut === true; lk.win = Object.assign({}, lk.win || {}, { weekShut: info.weekShut === true }); if (typeof info.thisWeek === 'boolean') lk.win.thisWeek = info.thisWeek; lk.ctx.thisWeek = lk.win.thisWeek === true; }
 }
 function lkWinSig() { return JSON.stringify([lk.ctx.paused, lk.ctx.open, lk.ctx.opensAt, lk.win ? [lk.win.open, lk.win.published, lk.win.endsAt] : null]); }
 function lkStatus() {
@@ -33328,7 +33440,7 @@ if (r.body.window) {
 lk.win = r.body.window;
 lk.ctx.open = r.body.window.open;
 lk.ctx.opensAt = r.body.window.opensAt;
-lk.ctx.weekShut = r.body.window.weekShut === true;
+lk.ctx.weekShut = r.body.window.weekShut === true; lk.ctx.thisWeek = r.body.window.thisWeek === true;
 }
 if (lk.phase !== 'working' && lkWinSig() !== before) { renderLock(); if (lk.mode === 'price_lock') renderPile(); }
 });
@@ -33563,7 +33675,7 @@ lk.allocBusy = false;
 if (r.ok && r.body && r.body.ok === true) {
 lk.alloc = LockMode.recordedAlloc(r.body); lk.allocAt = Date.now(); lk.allocRecvAt = Date.now();
 lk.ctx.paused = !!r.body.locksPaused;
-if (r.body.window) { lk.win = r.body.window; lk.ctx.open = r.body.window.open; lk.ctx.opensAt = r.body.window.opensAt; lk.ctx.weekShut = r.body.window.weekShut === true; }
+if (r.body.window) { lk.win = r.body.window; lk.ctx.open = r.body.window.open; lk.ctx.opensAt = r.body.window.opensAt; lk.ctx.weekShut = r.body.window.weekShut === true; lk.ctx.thisWeek = r.body.window.thisWeek === true; }
 } else { lk.allocErr = lkFailWords(r); }
 if (lk.on) renderLock();
 if (lkAllocV3()) { try { ux3Touch(); } catch (e) { } }
@@ -33707,6 +33819,7 @@ plReprice();
 try { SheetPane.addLocked(lk.data.locks.map(function (l) { return { cert: l.cert, grader: String(l.grader || '').toLowerCase() || null, lockedAt: l.lockedAt || null }; })); } catch (e) { }
 } else { lk.dataErr = lkFailWords(r); }
 if (lk.on) renderLock();
+else if (ux3.on && (ux3.tab === 'locks' || ux3.tab === 'home')) ux3Render();
 if (lk.dataReload) { lk.dataReload = false; lkLoadLocks(true); }
 });
 }
@@ -34404,15 +34517,17 @@ var meta = pileMeta[pileMetaKey(e.grader, e.certKey)], f = meta && meta.facts;
 if (!f) return '';
 var ctx = offerCtx(), consignor = e.price.rule === 'consignor', sheet = consignor ? ctx.consignorSettings : ctx.settings;
 if (!sheet || !Array.isArray(sheet.rates)) return '';
-var rows = sheet.rates;
+var all = sheet.rates, conf = 'Triumph confidence is ' + (f.confidence == null ? 'missing' : f.confidence + ' out of 5');
+var OLD_CERT = 'this cert number is too old for this week', FREE = { minConfidence: null, maxConfidence: null };
 var price = function (list, extra) {
 var sh = Object.assign({}, sheet, { rates: list }), cx = Object.assign({}, ctx);
 cx[consignor ? 'consignorSettings' : 'settings'] = sh;
 var out = OfferRules.offerFor(extra ? Object.assign({}, f, extra) : f, choice, cx);
 return out && typeof out.payoutCents === 'number' ? out : null;
 };
-var lifted = function (o) { return rows.map(function (r) { return Object.assign({}, r, o); }); };
-if (price(lifted({ certRule: 'any' }))) return 'this cert number is too old for this week';
+var lift = function (list, o) { return list.map(function (r) { return Object.assign({}, r, o); }); };
+var one = function (rows) {
+if (price(lift(rows, { certRule: 'any' }))) return OLD_CERT;
 var lo = null, hi = null, open = false;
 rows.forEach(function (r) {
 if (!price([Object.assign({}, r, { from: 0, to: null })])) return;
@@ -34427,14 +34542,21 @@ return (v > 0 ? money(v) : 'the price') + ' is outside this week\'s ranges for i
 var byGrade = rows.filter(function (r) { return !!price([Object.assign({}, r, { gradeMin: 1, gradeMax: 10 })]); });
 if (byGrade.length) {
 var min = Math.min.apply(null, byGrade.map(function (r) { return r.gradeMin || 1; }));
-return 'grade ' + gradeNum(f.grade) + ' is not a grade we take this week (' + min + ' and up)';
+return gradeNum(f.grade) === null ? 'the grade could not be read' : 'grade ' + gradeNum(f.grade) + ' is not a grade we take this week (' + min + ' and up)';
 }
 if (String(f.grader).toLowerCase() !== 'psa' && price(rows, { grader: 'psa' })) return 'we do not take ' + String(f.grader).toUpperCase() + ' for this card this week';
-if (price(lifted({ minConfidence: null, maxConfidence: null }))) {
+if (price(lift(rows, FREE))) {
 var need = null;
 for (var n = 1; n <= 5 && need === null; n++) if (price(rows, { confidence: n })) need = n;
-return need === null ? '' : 'Triumph confidence is ' + (f.confidence == null ? 'missing' : f.confidence + ' out of 5') + ' and this week needs ' + need;
+return need === null ? '' : conf + ' and this week needs ' + need;
 }
+return '';
+};
+var said = one(all), rest = '';
+if (said) return said;
+if ((rest = one(lift(all, { certRule: 'any' })))) return OLD_CERT + ', and ' + rest;
+if ((rest = one(lift(all, FREE)))) return conf + ', which is too low, and ' + rest;
+if ((rest = one(lift(all, Object.assign({ certRule: 'any' }, FREE))))) return OLD_CERT + ', ' + conf + ', which is too low, and ' + rest;
 } catch (e2) { }
 return '';
 }
@@ -34629,10 +34751,28 @@ return t;
 }
 function ux3PvModel(book, quote, prefKey) {
 if (!book || !quote) return null;
-return ux3PvRows[quote.key] = { quote: quote, prefKey: prefKey || quote.key, pref: book.read(prefKey || quote.key) };
+return ux3PvRows[quote.key] = { quote: quote, prefKey: prefKey || quote.key, pref: book.read(prefKey || quote.key), old: ux3OldOf(quote) };
 }
+function ux3OldRates(kind) {
+try {
+if (kind === 'portal' || (kind === 'slab' && lkOn())) return RateWeek.portalLine(lk.win, Date.now());
+if (kind === 'slab') return slabRatesOld();
+var saved = kind === 'search' ? SearchPane.ratesSaved() : SinglesPane.ratesSaved();
+return saved === false ? '' : RateWeek.line(saved, Date.now());
+} catch (e) { return RateWeek.WORDS.unknown; }
+}
+function ux3OldOf(quote) {
+if (quote.hand) return '';
+var key = String(quote.key), e = null;
+if (key.charAt(0) !== 's') return ux3OldRates('raw');
+if (/~p$/.test(key)) return ux3OldRates('portal');
+try { e = pileEntry(key.slice(2)); } catch (err) { e = null; }
+return ux3OldRates(e && e.price && (e.price.lockRate || e.price.basis === 'lock') ? 'portal' : 'slab');
+}
+function ux3OldTotal(slabs, raws) { return (slabs ? ux3OldRates('slab') : '') || (raws ? ux3OldRates('raw') : ''); }
 function ux3PvRaw(raw) {
 if (!raw || !Array.isArray(raw.slides)) return;
+raw.oldText = sellerMode ? '' : ux3OldRates('raw');
 var book = ux3PvBook();
 if (!book) return;
 var keys = [];
@@ -34649,6 +34789,13 @@ s.pv = ux3PvModel(book, PreviewOffer.raw(s));
 if (s.pv) { var rm = ux3RawMoney(s), q = s.pv.quote; s.pv.how = ['Weekly sheet: ' + money(q.basis) + ' x ' + rm.payPct + '%' + (q.qty > 1 ? ' = ' + money(q.paid) + ', x ' + q.qty : '') + ' = ' + money(rm.payCents) + '.', ux3OfferLine(rm)].filter(Boolean); }
 s.pvOpen = !!s.pv && s.pv.quote.key === ux3PvRawOpen;
 });
+var sum = 0, have = 0, miss = 0;
+raw.slides.forEach(function (s) {
+if (s.kind !== 'line' || !s.buying) return;
+var c = s.pv && PreviewOffer.comparison(s.pv.quote, s.pv.pref.cut, s.pv.pref.exact);
+if (c && ux3Num(c.offer)) { sum += c.offer; have++; } else miss++;
+});
+if (have) { raw.headLabel = miss ? 'You get paid' : 'You pay them'; raw.headText = miss ? raw.payText : money(sum); }
 book.keep('r:', keys);
 }
 function ux3OfferKey() { return currentKey || (lkOn() && lk.item && lk.item.cert ? String(lk.item.cert) : null); }
@@ -34994,7 +35141,7 @@ if (!mm || !mm.dest || mm.offerCents === null) return;
 bn++; bp += mm.payCents; bo += mm.offerCents; if (mm.sheet) bs += mm.sheet.pay;
 });
 var bc = (m.batch.rows || []).length;
-if (bn) { m.batch.payText = money(bp); m.batch.offerText = money(bo); m.batch.makeText = ux3Makes(bp, bo); m.batch.countText = bn < bc ? bn + ' of ' + bc + ' cards' : bc + (bc === 1 ? ' card' : ' cards'); m.batch.sheetNote = bs && bs !== bp ? 'Add to sheet records the weekly sheet payout. Sheet total ' + money(bs) + '.' : ''; }
+if (bn) { m.batch.oldText = sellerMode ? '' : ux3OldTotal(true, false); m.batch.payText = money(bp); m.batch.offerText = money(bo); m.batch.makeText = ux3Makes(bp, bo); m.batch.countText = bn < bc ? bn + ' of ' + bc + ' cards' : bc + (bc === 1 ? ' card' : ' cards'); m.batch.sheetNote = bs && bs !== bp ? 'Add to sheet records the weekly sheet payout. Sheet total ' + money(bs) + '.' : ''; }
 }
 if (m.batch) {
 var cents = function (t) { return Math.round((Number(String(t || '').replace(/[^0-9.]/g, '')) || 0) * 100); };
@@ -35093,6 +35240,7 @@ var sheetSum = 0, sheetN = 0, seen2 = {};
 pile.list().forEach(function (c) { var fg = ux2BatchFigures(c); if (ux3PileSheetStatus(c, pileMetaKey(c.grader, c.certKey), fg, seen2) === 'addable') { sheetSum += fg.shown.payoutCents; sheetN++; } });
 var mkAll = all.market;
 return {
+oldText: sellerMode ? '' : ux3OldTotal(pm.count, raw && raw.slides.length),
 total: all.cards, offerText: all.counted ? money(all.offer) : '', makeText: all.counted ? ux3Makes(all.pay, all.offer) : '', countText: all.counted && all.counted < all.cards ? all.counted + ' of ' + all.cards + ' cards counted' : '',
 ofText: mkAll > 0 && all.pay > 0 ? Ux2.pctText(Math.round(all.pay / mkAll * 1000) / 10) + ' of ' + money(mkAll).replace(/\.00$/, '') + ' market' : '',
 sheetNote: sheetN && sheetSum !== all.pay ? 'Add all to sheet records the weekly sheet payout. Sheet total ' + money(sheetSum) + '.' : '',
@@ -35317,8 +35465,13 @@ m.open = open.length ? { state: 'ok', label: v.label, groups: open.slice(0, 3) }
 }
 return m;
 }
-function ux3Notices() {
+function ux3Notices(tab, m) {
 var out = [];
+if (!sellerMode && ratesNewAt && Date.now() - ratesNewAt < 60000) out.push({ id: 'newrates', tone: 'ice', icon: 'check', text: 'New rates are in. Your pile was priced again.', more: 'The rates were saved a moment ago.' });
+if (!sellerMode && (tab === 'home' || (tab === 'search' && m && m.prices) || (tab === 'card-detail' && m && m.src === 'search'))) {
+var oldW = ux3OldRates(tab === 'home' ? 'slab' : 'search');
+if (oldW) out.push({ id: 'oldrates', tone: 'warn', icon: 'clock', text: oldW, more: 'Every price here is from the last rates that were saved. New rates show by themselves.' });
+}
 var te = '';
 try { if (lkView()) te = (lk.allocErr && !lk.allocBusy ? lk.allocErr : '') || (lk.dataErr && !lk.dataBusy ? lk.dataErr : ''); } catch (e) { te = ''; }
 if (te && !ux3Offline() && !/^Signed out/.test(te)) {
@@ -35927,7 +36080,7 @@ else if (tab === 'sheet') m = ux3SheetModel();
 else if (tab === 'search') m = ux3SearchModel();
 else if (tab === 'card-detail') m = ux3DetailModel();
 else if (tab === 'system') m = { offline: ux3Offline() };
-if (m && tab !== 'pile') { if (m.offline === undefined) m.offline = ux3Offline(); m.notices = ux3Notices(); }
+if (m && tab !== 'pile') { if (m.offline === undefined) m.offline = ux3Offline(); m.notices = ux3Notices(tab, m); }
 var out = Ux3.render(tab, m, { active: tab === 'card-detail' && ux3.detail ? ux3.detail.back : tab });
 ux3.lastDetail = tab === 'card-detail' ? m : null;
 try { ux3.root.setAttribute('data-tab', tab); ux3.root.setAttribute('data-stop', ux3.stop); if (sellerMode && tab === 'scan') ux3.root.setAttribute('data-seller', '1'); else ux3.root.removeAttribute('data-seller'); if (ux3Hall()) ux3.root.setAttribute('data-hall', 'bright'); else ux3.root.removeAttribute('data-hall'); var th = ux3Theme(); if (th !== 'ice') ux3.root.setAttribute('data-theme', th); else ux3.root.removeAttribute('data-theme'); } catch (e) { }
