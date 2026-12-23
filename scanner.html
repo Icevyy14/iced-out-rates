@@ -6205,6 +6205,11 @@ const ODD_PROMO_CODES = [' sv p ', ' sm p ', ' s p ', ' xy p ', ' m p ', ' bw p 
 function isOfficialMcDonaldsSet(w) {
 return /\bmc ?donalds?(?: s)?(?: \w+){0,3}? (?:collection|promos?)\b/.test(w) || /\b(?:collection|promos?) mc ?donalds?\b/.test(w);
 }
+const CARD_GAME_SPORTS = ['pokemon', 'one_piece', 'dragon_ball', 'riftbound', 'lorcana', 'magic'];
+const REAL_SPORTS = ['nba', 'nfl', 'mlb', 'nhl', 'soccer', 'racing', 'fighting', 'golf', 'sports'];
+const CARD_GAME_WORDS = [' pokemon ', ' one piece ', ' yu gi oh ', ' yugioh ', ' dragon ball ', ' lorcana ', ' riftbound ', ' magic the gathering ', ' digimon ', ' weiss schwarz ', ' union arena '];
+const NOT_A_STAMP = /\b(?:stamp (?:box|rally)|(?:thick|thin|grey|gray|1st edition|first edition|1st ed) stamp(?:ed)?|(?:unfair|reset) stamp)\b/g;
+const NOT_JUMBO = /\bjumbo (?:ice cream|cactuar)\b/g;
 function oddPokemonFamily(slab) {
 if (!slab) return null;
 const names = [slab.title].concat(Array.isArray(slab.titles) ? slab.titles : []);
@@ -6212,7 +6217,14 @@ for (const n of names) {
 const t = plainWords(n);
 if (!t) continue;
 const w = ' ' + t + ' ';
-if (!(w.includes(' pokemon ') || slab.sport === 'pokemon')) continue;
+const pokemon = w.includes(' pokemon ') || slab.sport === 'pokemon';
+const cardGame = pokemon || (!REAL_SPORTS.includes(slab.sport) && (CARD_GAME_SPORTS.includes(slab.sport) || CARD_GAME_WORDS.some(g => w.includes(g))));
+if (!cardGame) continue;
+if (/ (?:jumbo|oversized|oversize) /.test(w.replace(NOT_JUMBO, ' '))) return 'jumbo';
+const onePiece = slab.sport === 'one_piece' || w.includes(' one piece ');
+if ((pokemon || onePiece) && / pre ?release /.test(w)) return 'stamped';
+if (!pokemon) continue;
+if (/ (?:stamp|stamped|staff) /.test(w.replace(NOT_A_STAMP, ' '))) return 'stamped';
 if (w.includes(' topps ')) return 'topps';
 if (w.includes(' meiji ')) return 'meiji';
 if ((w.includes(' mcdonald') || w.includes(' mc donald')) && !isOfficialMcDonaldsSet(w)) return 'mcdonalds';
@@ -6516,6 +6528,8 @@ SLAB_LANGUAGES: SLAB_LANGUAGES,
 NEW_CERT_FROM: NEW_CERT_FROM,
 REJECT_TEXT: REJECT_TEXT,
 REJECT_WHY: REJECT_WHY,
+REJECT_WHY_FAMILY: REJECT_WHY_FAMILY,
+oddPokemonFamily: oddPokemonFamily,
 REJECT_WHY_SALES: REJECT_WHY_SALES,
 REJECT_WHY_LANGUAGE: REJECT_WHY_LANGUAGE,
 REJECT_WHY_NO_VALUE: REJECT_WHY_NO_VALUE,
@@ -12457,6 +12471,7 @@ if (!res) return true;
 if (res.frozen || res.signedOut || res.notReady || res.notSent) return false;
 if (!res.ok) return !(res.status >= 400 && res.status < 500 && res.status !== 408);
 var b = res.body && typeof res.body === 'object' ? res.body : {};
+if (b.unconfirmed) return true;
 if (b.ok === false || b.paused || b.windowClosed || b.windowOpen || b.priceChanged || b.dryRun) return false;
 var keys = what === 'queue' ? ['queued', 'alreadyQueued', 'notQueued'] : what === 'unqueue' ? [] : ['locked', 'notLocked'];
 if (what === 'unqueue') return b.ok !== true && !Object.keys(b).length;
@@ -14746,6 +14761,12 @@ return [
 "#ux3-root .pv-slider button:active{background:var(--u3-c-ice-bg)}",
 "#ux3-root .pv-slider input.pv-range{min-width:0;flex:1;width:0;touch-action:pan-y}",
 "#ux3-root .pv-slider{margin:4px 0}",
+"#ux3-root .pv-enter,#ux3-root .pv-slider>button,#ux3-root .pv-actions .pv-seller,#ux3-root .u3-peekrow .u3-seg button,#ux3-root .u3-modeseg button,#ux3-root .u3-photo-btn{position:relative}",
+"#ux3-root .pv-enter::after{content:'';position:absolute;inset:-20px -10px -4px}",
+"#ux3-root .pv-slider>button::after{content:'';position:absolute;inset:-4px}",
+"#ux3-root .pv-actions .pv-seller::after{content:'';position:absolute;inset:-4px 0}",
+"#ux3-root .u3-peekrow .u3-seg button::after,#ux3-root .u3-modeseg button::after{content:'';position:absolute;inset:-5px 0}",
+"#ux3-root .u3-photo-btn::after{content:'';position:absolute;inset:-3px}",
 "#ux3-root .pv-actions{margin-top:-4px}",
 "#ux3-root .pv-actions button{min-height:36px;font-size:12px}",
 "#ux3-root .u3-avg5{padding:9px 0}",
@@ -15098,6 +15119,7 @@ typeof PreviewOffer !== 'undefined' ? PreviewOffer.css().split('\n').filter(func
 '.u3-extlast{display:block}.u3-extlast .tx b{white-space:normal}.u3-extlast[data-tone=bad] .tx small{color:' + C('neg') + '}.u3-exthelp{margin:0;padding:12px 16px 14px;font-size:13px;line-height:1.4;color:' + C('text2') + '}.u3-exthelp b{color:' + C('text') + '}',
 '.u3-home h1{font-size:25px;line-height:1.1}.u3-pen{width:48px;height:48px;border-radius:50%;overflow:hidden;background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';flex:none;display:block}.u3-pen img{width:100%;height:100%;display:block}',
 '.u3-side{text-align:right;font-size:14.5px;line-height:1.35;color:' + C('text2') + ';font-weight:500;min-width:0}.u3-side b{color:' + C('text') + ';font-weight:700}.u3-side .left{color:' + C('ice') + ';font-weight:700}.u3-side .left[data-tone=warn]{color:' + C('warn') + '}.u3-side .left[data-tone=full]{color:' + C('neg') + '}',
+'.u3-bhacts{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:10px}.u3-bhacts .u3-btn{min-height:44px;padding:0 14px}',
 '.u3-link{display:inline-flex;align-items:center;gap:1px;color:' + C('ice') + ';font-weight:600;font-size:14px;min-height:44px;padding:0 2px;white-space:nowrap}.u3-link .u3-ic{width:16px;height:16px}.u3-side .u3-link{display:flex;margin-left:auto;min-height:44px}',
 '.u3-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}.u3-tile{background:' + C('surface') + ';border:var(--u3-bw) solid ' + C('line') + ';border-radius:var(--u3-r-md);padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;min-width:0;text-align:left;width:100%}',
 '.u3-tile .k{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:600;color:' + C('text2') + '}.u3-tile .k .u3-ic{width:17px;height:17px;color:' + C('ice') + '}.u3-tile .n{font:800 30px/1 var(--u3-display);letter-spacing:-.02em;min-height:30px}.u3-tile .n small{font:600 17px var(--u3-display);color:' + C('text2') + ';margin-left:5px}.u3-tile .u3-track{height:8px;border-radius:4px}',
@@ -15785,7 +15807,9 @@ if (!l) return '';
 var tone = l.status === 'FULL' ? 'full' : l.status === 'TIGHT' ? 'warn' : '';
 return '<div class="u3-card u3-lane" data-u3="lane"' + (tone ? ' data-tone="' + tone + '"' : '') + '><div class="h">' + icon('lock', 16) + '<span>' + (tone === 'full' ? 'Lane full' : 'Locks into') + ' <b>' + esc(l.range) + '</b>' + (l.left && !hidden ? ' <span style="color:var(--u3-c-text2)">&middot;</span> <b>' + esc(l.left) + '</b> left' : '') + (tone === 'warn' ? ' <span style="color:var(--u3-c-warn)">(tight)</span>' : '') + '</span></div>' + meter(l.usedPct, tone) + '</div>';
 }
-function needsBlock(n, conf, said) {
+function sameWords(a, b) { return plainWords(a) !== '' && plainWords(a) === plainWords(b); }
+function plainWords(t) { return String(t || '').trim().replace(/[.\s]+$/, '').toLowerCase(); }
+function needsBlock(n, conf, said, told) {
 if (!n) return '';
 var v = confNumber(conf);
 var line = n.need !== null && n.need !== undefined ? 'Lock needs confidence ' + n.need + '/5 or more' + (n.needGrade !== null && n.needGrade !== undefined ? ' and grade ' + n.needGrade + ' or more' : '') + '.' : '';
@@ -15794,13 +15818,13 @@ var h = '<div class="u3-needs" data-u3="needs" data-state="' + esc(n.state) + '"
 if (v === null && n.confText) h += '<div class="u3-note">' + esc(n.confText) + '</div>';
 if (line && (n.confOk === false || n.gradeOk === false)) h += '<div class="u3-note u3-needline">' + esc(line) + '</div>';
 if (!said) h += '<div class="u3-needstate">' + pill(n.stateText, tone, tone === 'pos' ? 'check' : 'alert') + '</div>';
-if (n.reason) h += '<div class="u3-reason">' + esc(n.reason) + '</div>';
+if (n.reason && !(told && told(n.reason))) h += '<div class="u3-reason">' + esc(n.reason) + '</div>';
 return h + '</div>';
 }
 function lockBlock(k) {
 if (!k) return '';
 var tone = k.tone === 'ok' ? 'ok' : k.tone === 'bad' ? 'bad' : k.tone === 'warn' ? 'warn' : '';
-var h = '<div class="u3-lock" data-u3="lock"><div class="u3-eyebrow">Portal lock</div><div class="s"' + (tone ? ' data-tone="' + tone + '"' : '') + ' role="status">' + esc(k.status || '') + '</div>' + (k.note ? '<p>' + esc(k.note) + '</p>' : '');
+var h = '<div class="u3-lock" data-u3="lock"><div class="u3-eyebrow">Portal lock</div><div class="s"' + (tone ? ' data-tone="' + tone + '"' : '') + ' role="status">' + esc(k.status || '') + '</div>' + (k.note && !sameWords(k.note, k.status) ? '<p>' + esc(k.note) + '</p>' : '');
 if (k.warn && k.warn.text) h += '<p class="u3-lkwarn" data-u3="rangewarn" data-tone="' + esc(k.warn.tone || 'warn') + '" role="status">' + icon('alert', 16) + '<span>' + esc(k.warn.text) + '</span></p>';
 if (k.confirmText) h += '<p>' + esc(k.confirmText) + '</p>';
 if (k.buttons && k.buttons.length) h += '<div class="u3-acts">' + k.buttons.map(function (b, i) { return '<button type="button" class="u3-btn" data-kind="' + (b.primary ? 'primary' : 'secondary') + '" data-sm="1" data-grow="1"' + (b.disabled ? ' disabled' : '') + ' data-u3-lk="' + esc(b.act) + '"' + (k.cert ? ' data-cert="' + esc(k.cert) + '"' : '') + '>' + esc(b.label) + '</button>'; }).join('') + '</div>';
@@ -16022,9 +16046,10 @@ var lead = leadChip(v, dest, c.needs);
 h += '<div class="pv-status">' + pill(lead.text, lead.tone, lead.icon) + gradeChip(c.grader, c.grade, c.gradeText);
 if (confNumber(c.conf) !== null) h += '<span class="pv-conf" data-u3-conf="' + confNumber(c.conf) + '">Confidence: ' + confNumber(c.conf) + '/5</span>';
 if (confNumber(c.conf) !== null && confNumber(c.conf) <= 2) h += chip('Check comps', { tone: 'warn' });
-if (c.needs) h += needsBlock(c.needs, c.conf, lead.said);
+var below = dest.html.toLowerCase(), inBlock = function (t) { var w = plainWords(t); return w !== '' && below.indexOf(esc(w)) >= 0; };
+if (c.needs) h += needsBlock(c.needs, c.conf, lead.said, function (t) { return sameWords(t, v.reason) || inBlock(t); });
 h += '</div>';
-if (v.reason) h += '<div class="u3-reason">' + esc(v.reason) + '</div>';
+if (v.reason && !inBlock(v.reason)) h += '<div class="u3-reason">' + esc(v.reason) + '</div>';
 if ((c.offer || pvOf(m)) && v.tone !== 'neg') h += offerBlock(c, hidden, m);
 else if (c.wait || c.avgPending) h += '<div class="u3-hero"><div class="u3-shim" style="width:200px;height:56px"></div></div>';
 h += dest.html;
@@ -16611,6 +16636,20 @@ var h = lockRow3(r, hidden, kind);
 return q && !lockMatches([r.name, r.number, r.set, r.grader, r.grade, r.cert].join(' '), q) ? h.replace('<div class="u3-lr"', '<div class="u3-lr" hidden') : h;
 }).join('') + '</section>';
 }
+function byHandSection(rows, resent, resending) {
+if (!rows.length && !resent) return '';
+return '<section class="u3-card u3-lsec" data-u3="by-hand" role="alert"><h2>Check by hand<span class="n">' + (rows.length || '') + '</span></h2>' +
+(resent ? '<p class="u3-note" data-u3="resent">' + esc(resent) + '</p>' : '') + rows.map(function (r) {
+return '<div class="u3-lr" data-u3-lock="' + esc(r.cert) + '" data-status="by-hand"><div class="l"><div class="u3-name">' + esc(r.name) + '</div>' +
+'<div class="u3-meta"><span>Cert ' + esc(r.cert) + '</span><span>Sent ' + esc(r.when) + '</span></div>' +
+'<div class="u3-note">We sent this to Triumph and got no clear answer. Check Triumph before doing anything with it.' + (r.who ? ' Sent by ' + esc(r.who) + '.' : '') + '</div>' +
+(r.canResend || r.canClear ? '<div class="u3-bhacts">' : '') +
+(r.canResend ? '<button type="button" class="u3-btn" data-kind="secondary" data-sm="1" data-u3-act="resend" data-cert="' + esc(r.cert) + '"' + (resending ? ' disabled' : '') + '>' + (resending === r.cert ? 'Checking' : 'Not on Triumph, send again') + '</button>' : '') +
+(r.canClear ? '<button type="button" class="u3-btn" data-kind="ghost" data-sm="1" data-u3-act="byhand-clear" data-cert="' + esc(r.cert) + '"' + (resending ? ' disabled' : '') + '>Clear this</button>' : '') +
+(r.canResend || r.canClear ? '</div>' : '') +
+'</div><div class="u3-val"><div class="v u3-num">' + esc(r.you) + '</div>' + (r.rate ? '<div class="p">' + esc(r.rate) + '</div>' : '') + '</div></div>';
+}).join('') + '</section>';
+}
 RENDER.locks = function (m) {
 m = m || {};
 var h = header('Locks', { logo: m.logo || true, sub: m.sub || 'This week, since Friday 8 PM ET', right: SETTINGS_DISC });
@@ -16619,8 +16658,10 @@ h += '<div class="u3-scroll" data-u3="locks">';
 if (m.unavailable) return h + lockOnly('Your locks') + '</div>';
 var hidden = !!m.hidden;
 var rows = arr(m.rows), queued = arr(m.queued), pending = arr(m.pending), missed = arr(m.missed);
+var byHand = arr(m.byHand);
 if (m.loading) return h + '<section class="u3-block" aria-busy="true"><div class="u3-shim" style="height:18px;width:40%"></div><div class="u3-shim" style="height:48px;width:55%;margin-top:10px"></div></section>' + skeletonCard(2) + '</div>';
 if (m.err && !m.hasData) return h + card(empty('Could not load your locks', m.err, 'your locks from Triumph', { icon: 'alert', button: { text: 'Try again', act: 'refresh-locks', kind: 'secondary' } }), { id: 'error' }) + '</div>';
+h += byHandSection(byHand, m.resent, m.resending);
 var cap = m.cap;
 var used = cap ? cap.used : rows.length;
 var ctone = cap && cap.status === 'FULL' ? 'full' : cap && cap.status === 'TIGHT' ? 'warn' : '';
@@ -16638,6 +16679,7 @@ if (rows.length || queued.length || pending.length || missed.length) h += '<div 
 if (m.notice) h += '<p class="u3-note" role="status" data-u3="notice">' + esc(m.notice) + '</p>';
 if (m.err) h += '<div class="u3-warnrow" role="alert" data-u3="stale">' + icon('alert', 16) + '<span>' + esc(m.err) + ' Showing the last list.</span><button type="button" data-u3-act="refresh-locks">Try again</button></div>';
 var foottext = '<p class="u3-foottext">Only portal locks show here. Unlimited purchases are on your sheet.</p>';
+if (!rows.length && !queued.length && !pending.length && !missed.length && byHand.length) return h + foottext + '</div>';
 if (!rows.length && !queued.length && !pending.length && !missed.length) return h + card(empty('No locks this week', 'Lock a slab from the Scan tab and it shows up here.', '', { icon: 'lock', button: { text: 'Scan a slab', act: 'tab:scan' } }), { id: 'none' }) + foottext + '</div>';
 var all = rows.length + queued.length + pending.length + missed.length, q = all > 10 ? String(m.q || '') : '';
 if (all > 10) h += '<input class="u3-in u3-lockq" type="search" data-u3-lockq="1" data-u3-keep="lockq" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Search ' + all + ' cards" aria-label="Search your locks" value="' + esc(q) + '">';
@@ -16789,7 +16831,7 @@ if (!hidden && !c.bad) { if (c.uiDest === 'locked' || c.lockChip === 'Locked') t
 var facts = [coll && c.listName ? c.listName : '', c.uiBuy || ''];
 if (!hidden && c.uiOffer) facts.push('Offer ' + c.uiOffer);
 if (!hidden) facts = facts.concat(toolFacts(c.tools).filter(function (x) { return /^Paid/.test(x); }));
-return '<div class="u3-pitem"><button type="button" class="u3-row u3-srow u3-prow" data-u3-act="detail" data-key="' + esc(c.key) + '" data-u3-row="' + esc(c.key) + '" aria-label="Open ' + esc(nm || 'cert ' + c.cert) + '">' + thumbHtml(photos && photos[String(c.cert).replace(/^0+(?=d)/, '')] || '', c.grader, nm || ((c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert)) +
+return '<div class="u3-pitem"><button type="button" class="u3-row u3-srow u3-prow" data-u3-act="detail" data-key="' + esc(c.key) + '" data-u3-row="' + esc(c.key) + '" aria-label="Open ' + esc(nm || 'cert ' + c.cert) + '">' + thumbHtml(photos && photos[String(c.cert).replace(/^0+(?=\d)/, '')] || '', c.grader, nm || ((c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert)) +
 '<div class="u3-pmain"><div class="u3-name">' + title + '</div><div class="u3-meta"><span>' + esc([gr, c.uiSet || 'Added ' + dayText(c.at)].filter(Boolean).join(' \u00b7 ')) + '</span></div>' + (sub ? '<div class="u3-meta"><span class="p">' + sub + '</span></div>' : '') + '</div>' + right + '</button>' + rowFoot({ tags: tags, facts: facts, fold: !hidden && c.tools && c.tools.fold || null }) + cardTools(c.tools, hidden) + '</div>';
 }
 function rawSheetRow(r, hidden) {
@@ -17835,6 +17877,29 @@ const list = map.get(key);
 if (list) list.push(value); else map.set(key, [value]);
 };
 function indexBook(book, opts) {
+const steps = indexSteps(book, opts);
+let s = steps.next();
+while (!s.done) s = steps.next();
+return s.value;
+}
+function indexBookSoon(book, opts, sliceMs) {
+return new Promise((resolve, reject) => {
+let steps;
+const go = () => {
+try {
+const until = Date.now() + (sliceMs || 10);
+for (;;) {
+const s = steps.next();
+if (s.done) { resolve(s.value); return; }
+if (Date.now() >= until && !(typeof document !== 'undefined' && document.hidden)) { setTimeout(go, 0); return; }
+}
+} catch (e) { reject(e); }
+};
+try { steps = indexSteps(book, opts); } catch (e) { reject(e); return; }
+go();
+});
+}
+function* indexSteps(book, opts) {
 if (!book || book.schema !== SCAN_BOOK_SCHEMA || !Array.isArray(book.cards) || !Array.isArray(book.sets)) {
 throw new Error('not a scan book');
 }
@@ -17854,7 +17919,9 @@ const byId = new Map();
 const byNum = new Map();
 const byFront = new Map();
 const byWord = new Map();
+let done = 0;
 for (const row of book.cards) {
+if (++done % 100 === 0) yield done;
 if (!Array.isArray(row)) continue;
 const set = sets[row[1]];
 if (!set) continue;
@@ -18202,6 +18269,7 @@ fixDigits: fixDigits,
 imageUrl: imageUrl,
 readCardText: readCardText,
 indexBook: indexBook,
+indexBookSoon: indexBookSoon,
 identify: identify,
 mergePhotoMatch: mergePhotoMatch,
 searchCards: searchCards,
@@ -22579,7 +22647,10 @@ bookLoading = getJson('singles-book.json', 60000).then(function (raw) {
 var wait = on ? Math.max(0, enteredAt + SETTLE_MS - now()) : 0;
 return wait ? new Promise(function (r) { setTimeout(function () { r(raw); }, wait); }) : raw;
 }).then(function (raw) {
-idx = window.SinglesMatch.indexBook(raw);
+return window.SinglesMatch.indexBookSoon(raw).then(function (made) { return { raw: raw, idx: made }; });
+}).then(function (got) {
+var raw = got.raw;
+idx = got.idx;
 bookInfo = { cards: raw.cards.length, date: shortDate(raw.syncedAt || raw.build) || 'unknown', asOf: raw.syncedAt || raw.build || null };
 bookFailed = false;
 }).catch(function () {
@@ -22658,7 +22729,9 @@ if (!flow || !settings || mtgIdx || mtgLoading || !flow.sheetHasMagic(settings))
 if (mtgTriedAt && now() - mtgTriedAt < RETRY_MS) return;
 mtgTriedAt = now();
 mtgLoading = getJson('singles-book-mtg.json', 60000).then(function (raw) {
-mtgIdx = window.SinglesMatch.indexBook(raw);
+return window.SinglesMatch.indexBookSoon(raw);
+}).then(function (made) {
+mtgIdx = made;
 }).catch(function () { mtgIdx = null; }).then(function () { mtgLoading = null; render(); });
 }
 function ensureJaBook() {
@@ -22666,7 +22739,9 @@ if (buyLanguages() === 'english' || jaIdx || jaLoading) return;
 if (jaTriedAt && now() - jaTriedAt < RETRY_MS) return;
 jaTriedAt = now();
 jaLoading = getJson('singles-book-ja.json', 60000).then(function (raw) {
-jaIdx = window.SinglesMatch.indexBook(raw, { lang: 'ja' });
+return window.SinglesMatch.indexBookSoon(raw, { lang: 'ja' });
+}).then(function (made) {
+jaIdx = made;
 }).catch(function () { jaIdx = null; }).then(function () { jaLoading = null; render(); });
 }
 function ratesDue() {
@@ -23781,7 +23856,8 @@ render();
 requestFrame(function () { el.track.classList.remove('sc-sg-drag'); });
 }
 var deckFit = null, deckFitOn = null;
-function fitDeck() { try { fitDeckNow(); } catch (e) { } }
+function newLook() { try { return document.body.classList.contains('u3'); } catch (e) { return false; } }
+function fitDeck() { if (newLook()) return; try { fitDeckNow(); } catch (e) { } }
 function fitDeckNow() {
 var slide = el.track && el.track.children ? el.track.children[Math.max(0, trackBase())] : null;
 if (!slide || el.track.children.length < 2) { el.card.style.height = ''; slide = null; capDeck(el.track && el.track.children[0] ? el.track.children[0].offsetHeight : 0); }
@@ -23815,7 +23891,7 @@ return true;
 }
 var oneTrim = -1, oneFitKey = '';
 function fitOneIfMoved() {
-if (!on || !one()) return;
+if (!on || !one() || newLook()) return;
 var side = document.getElementById('sc-scanside');
 var key = (window.innerWidth || 0) + 'x' + (window.innerHeight || 0) + '|' + (side && !side.hidden ? 1 : 0) + '|' + (host && host.layout && host.layout.classList.contains('sc-side-on') ? 1 : 0);
 if (key === oneFitKey) return;
@@ -33696,6 +33772,7 @@ var c = cert || (item && item.cert);
 if (!c) return Promise.resolve();
 return lkCall('unqueue', { certs: [c] }).then(function (r) {
 lk.dataAt = 0;
+if (r.ok && r.body && r.body.ok === false && r.body.unclear) { lk.note = r.body.error; lk.resent = r.body.error; lkLoadLocks(true); lkPaintByHand(); return; }
 if (LockMode.answerUnknown('unqueue', r)) { lk.note = LockMode.UNKNOWN_TEXT; lkLoadLocks(true); renderLock(); return; }
 if (!r.ok) { lk.note = lkFailWords(r); renderLock(); return; }
 if (item && item.cert === c) item.mine = null;
@@ -33709,6 +33786,9 @@ if (act.indexOf('alloc-') === 0 && lkAllocAct(act)) return;
 if (act === 'role-retry') { lkRoleAsk(); return; }
 if (act === 'pl-alloc') { plToggleAlloc(); return; }
 if (act === 'pl-rates') { if (plOn()) openRates(); return; }
+if (act === 'resend') { lkResend(cert); return; }
+if (act === 'byhand-clear') { lkResend(cert, 'clearUnclear'); return; }
+if ((act === 'lock' || act === 'queue' || act === 'confirm-yes') && lk.item && lk.item.checkByHand) { lk.phase = 'ready'; lk.note = BY_HAND_WORDS; lkOpenByHand(); renderLock(); return; }
 if (act === 'lock') { if (lk.item && lk.phase === 'ready' && LockMode.cardPhase(lk.item, lk.ctx).act === 'lock') { lk.phase = 'confirm'; lk.note = ''; renderLock(); } return; }
 if (act === 'confirm-no') { if (lk.phase === 'confirm') { lk.phase = 'ready'; renderLock(); } return; }
 if (act === 'confirm-yes') { if (lk.phase === 'confirm') lkDo(); return; }
@@ -33921,6 +34001,58 @@ item.payoutStatus = row.payoutStatus;
 item.youGetPct = review ? null : row.yourPct;
 item.youGetDollars = review ? null : row.yourDollars;
 }
+var BY_HAND_WORDS = 'This card was already sent to Triumph with no clear answer, so nothing was sent now. Check it under Check by hand in Locks.';
+var RESEND_UNSURE = 'No clear answer. Check Triumph before doing anything else.';
+function lkTakeByHand(d, unclear) {
+lk.byHand = lk.byHand || {};
+var here = {};
+var rows = unclear.slice();
+rows.forEach(function (u) { here[u.cert] = true; lk.byHand[u.cert] = true; });
+d.pending.forEach(function (p) { if (!here[p.cert] && lk.byHand[p.cert]) { here[p.cert] = true; rows.push(p); } });
+d.unclear = rows;
+d.queued = d.queued.filter(function (q) { return !here[q.cert]; });
+d.pending = d.pending.filter(function (p) { return !here[p.cert]; });
+}
+function lkByHandHtml() {
+var rows = (lk.data && lk.data.unclear) || [];
+if (!rows.length && !lk.resent) return '';
+var h = '<section class="sc-card sc-lk-sec sc-lk-byhand" role="alert"><div class="sc-lk-sec-h"><h3 class="sc-h">Check by hand</h3><span class="sc-lk-sec-n">' + (rows.length || '') + '</span></div>' +
+(lk.resent ? '<p class="sc-lk-fine">' + esc(lk.resent) + '</p>' : '') + '<ul class="sc-lk-list">';
+rows.forEach(function (u) {
+var r = LockMode.lockRow(u, Date.now());
+h += '<li class="sc-lk-row sc-lk-pending"><span class="sc-lk-row-name">' + esc(r.name) + '</span>' +
+'<span class="sc-lk-row-when">Cert ' + esc(u.cert) + ' · sent ' + esc(r.when) + '</span>' +
+'<span class="sc-lk-row-you">' + esc(r.youGet) + '</span><span class="sc-lk-row-rate">' + esc(r.rate) + '</span>' +
+'<span class="sc-lk-row-why">We sent this to Triumph and got no clear answer. Check Triumph before doing anything with it.' + (u.who ? ' Sent by ' + esc(u.who) + '.' : '') + '</span>' +
+(u.canResend ? '<button type="button" class="sc-lk-rm" data-lk-act="resend" data-cert="' + esc(u.cert) + '"' + (lk.resending ? ' disabled' : '') + '>' + (lk.resending === u.cert ? 'Checking' : 'Not on Triumph, send again') + '</button>' : '') +
+(u.canClear ? '<button type="button" class="sc-lk-rm" data-lk-act="byhand-clear" data-cert="' + esc(u.cert) + '"' + (lk.resending ? ' disabled' : '') + '>Clear this</button>' : '') +
+'</li>';
+});
+return h + '</ul></section>';
+}
+function lkPaintByHand() { renderLock(); if (ux3.on) ux3Render(); }
+function lkResend(cert, action) {
+if (!cert || !lkView() || lk.resending) return Promise.resolve();
+lk.resending = cert; lk.resent = '';
+lkPaintByHand();
+var gen = lk.gen;
+var done = function (text) {
+if (gen !== lk.gen) return;
+lk.resending = ''; lk.resent = text; lk.dataAt = 0;
+lkLoadLocks(true);
+lkPaintByHand();
+};
+return lkSend(action || 'resend', { certs: [cert] }).then(function (r) {
+var x = r && r.ok && r.body && r.body.results && r.body.results[0];
+if (x && x.state === 'cleared' && lk.byHand) delete lk.byHand[cert];
+done(x && x.text ? x.text : RESEND_UNSURE);
+}, function () { done(RESEND_UNSURE); });
+}
+function lkOpenByHand() {
+if (ux3.on) ux3SetTab('locks');
+else if (!plOn()) lkSetTab('locks');
+lkLoadLocks(true);
+}
 function lkLoadLocks(force) {
 if (lk.dataBusy) { if (force) lk.dataReload = true; return Promise.resolve(); }
 if (!force && lk.data && Date.now() - lk.dataAt < LK_STALE_MS) { renderLock(); return Promise.resolve(); }
@@ -33932,6 +34064,7 @@ if (gen !== lk.gen) return;
 lk.dataBusy = false;
 if (r.ok && r.body && r.body.ok === true) {
 lk.data = { locks: r.body.locks || [], queued: r.body.queued || [], notLocked: r.body.notLocked || [], pending: r.body.pending || [] };
+lkTakeByHand(lk.data, r.body.unclear || []);
 lk.dataAt = Date.now();
 var savedPayout = false;
 lk.data.locks.forEach(function (row) {
@@ -34007,6 +34140,7 @@ h = '<div class="sc-card sc-lk-sum">' +
 lkButton('copy', n ? 'Copy ' + n + ' for ticket' : 'Copy for ticket', 'sc-btn-primary sc-lk-copy', n ? '' : ' disabled') +
 lkButton('csv', 'Download CSV', 'sc-btn-quiet sc-lk-csv', n ? '' : ' disabled') + '</div>' +
 '<p class="sc-lk-notice" role="status" aria-live="polite">' + esc(lk.notice || '') + '</p></div>';
+h = lkByHandHtml() + h;
 if (d.queued.length) {
 h += '<section class="sc-card sc-lk-sec"><div class="sc-lk-sec-h"><h3 class="sc-h">Queued for 3 AM</h3><span class="sc-lk-sec-n">' + d.queued.length + '</span></div><ul class="sc-lk-list">';
 d.queued.forEach(function (q) { h += lkRowHtml(q, now, 'queued'); });
@@ -34022,7 +34156,7 @@ if (n) {
 h += '<section class="sc-card sc-lk-sec"><div class="sc-lk-sec-h"><h3 class="sc-h">Locked</h3><span class="sc-lk-sec-n">' + n + '</span></div><ul class="sc-lk-list">';
 scoped.forEach(function (l) { h += lkRowHtml(l, now, 'locked'); });
 h += '</ul></section>';
-} else if (!d.queued.length && !(d.pending && d.pending.length)) {
+} else if (!d.queued.length && !(d.pending && d.pending.length) && !(d.unclear && d.unclear.length)) {
 h += '<div class="sc-card sc-lk-empty"><p class="sc-sub">Nothing here yet. Scan a slab on the Scan tab and lock it, and it shows up here.</p></div>';
 }
 var missed = LockMode.locksInScope(d.notLocked, now, lk.scope, 'at');
@@ -34225,9 +34359,10 @@ var d = lk.data;
 if (!d) return '';
 var scoped = LockMode.locksInScope(d.locks, Date.now(), 'week');
 var queued = d.queued ? d.queued.length : 0;
-if (!scoped.length && !queued) return '';
+var byHand = lkByHandHtml();
+if (!scoped.length && !queued) return byHand;
 var n = scoped.length;
-return '<section class="sc-card sc-lk-sum sc-pl-locks-card" aria-label="My locks">' +
+return byHand + '<section class="sc-card sc-lk-sum sc-pl-locks-card" aria-label="My locks">' +
 '<div class="sc-lk-sec-h"><h3 class="sc-h">My locks</h3>' + (n ? '<span class="sc-lk-sec-n">this week</span>' : '') + '</div>' +
 '<div class="sc-lk-sum-text">' + esc(LockMode.locksSummary(scoped).text) + '</div>' +
 (queued ? '<p class="sc-lk-fine">' + esc(queued + (queued === 1 ? ' card is' : ' cards are') + ' queued for 3 AM. They lock when the window opens.') + '</p>' : '') +
@@ -34452,6 +34587,7 @@ var run = function () { ux3.rs = 0; try { window.dispatchEvent(new Event('resize
 try { ux3.rs = window.requestAnimationFrame(run); } catch (e) { ux3.rs = 0; run(); }
 }
 function ux3Align() {
+if (ux3.tab !== 'scan') return;
 try {
 var vf = ux3.root && ux3.root.querySelector ? ux3.root.querySelector('[data-u3-vf]') : null;
 var cam = document.getElementById('sc-sg-cam');
@@ -34647,9 +34783,13 @@ return words;
 }
 function ux3WhyNot(e) {
 try {
-if (!e || !e.price || !e.price.rejected || e.price.why !== PriceCore.REJECT_WHY) return '';
+if (!e || !e.price || !e.price.rejected || (e.price.why !== PriceCore.REJECT_WHY && e.price.why !== PriceCore.REJECT_WHY_FAMILY)) return '';
 var meta = pileMeta[pileMetaKey(e.grader, e.certKey)], f = meta && meta.facts;
 if (!f) return '';
+if (e.price.why === PriceCore.REJECT_WHY_FAMILY) {
+var fam = PriceCore.oddPokemonFamily(f);
+return fam === 'jumbo' ? 'we do not buy jumbo cards' : fam === 'stamped' ? 'we do not buy stamped or prerelease cards' : '';
+}
 var ctx = offerCtx(), consignor = e.price.rule === 'consignor', sheet = consignor ? ctx.consignorSettings : ctx.settings;
 if (!sheet || !Array.isArray(sheet.rates)) return '';
 var all = sheet.rates, conf = 'Triumph confidence is ' + (f.confidence == null ? 'missing' : f.confidence + ' out of 5');
@@ -35530,6 +35670,8 @@ var scoped = LockMode.locksInScope(d.locks, now, 'week'), sum = LockMode.locksSu
 m.rows = ux3Newest(scoped).map(function (l) { return ux3LockRow(l, now); });
 m.queued = ux3Newest(d.queued).map(function (l) { return ux3LockRow(l, now); });
 m.pending = ux3Newest(d.pending).map(function (l) { return ux3LockRow(l, now); });
+m.byHand = (d.unclear || []).map(function (u) { var r = LockMode.lockRow(u, now); return { cert: String(u.cert), name: r.name, when: r.when, you: r.youGet, rate: r.rate, who: u.who || '', canResend: !!u.canResend, canClear: !!u.canClear }; });
+m.resent = lk.resent || ''; m.resending = lk.resending || '';
 m.q = ux3.lockQ || '';
 m.marketText = !sum.underReview && scoped.length && sum.market > 0 ? money(Math.round(sum.market * 100)).replace(/\.00$/, '') : '';
 m.missed = ux3Newest(LockMode.locksInScope(d.notLocked, now, 'week', 'at')).map(function (l) { return ux3LockRow(l, now); });
@@ -36689,6 +36831,7 @@ try { SheetPane.addLocked([{ cert: cert, grader: String(grader || '').toLowerCas
 feedback.play('ok'); bridge.haptic('success');
 return done(b.ledger === false ? 'Locked. Check Triumph: it was not written to our list.' : 'Locked.');
 }
+if (b.unclear && b.unclear.indexOf(cert) >= 0) { done(OL_UNSURE); return lkOpenByHand(); }
 if (b.unconfirmed || !st || st === 408 || st >= 500 || typeof b.ok !== 'boolean') return done(OL_UNSURE);
 feedback.play('bad');
 if (b.windowClosed) { lk.ctx.open = false; if (b.weekShut) lk.ctx.weekShut = true; return back('Locking is closed now. Nothing was locked.'); }
@@ -36801,6 +36944,8 @@ if (act === 'info') { ux3.info = !ux3.info; ux3Render(); return; }
 if (act === 'calc') { ux3.calcOpen = !ux3.calcOpen; ux3Render(); return; }
 if (act === 'copy' || act === 'csv') { lkAct(act, null); return; }
 if (act === 'unq') { lkAct('unqueue', a.getAttribute('data-cert')); return; }
+if (act === 'resend') { lkAct('resend', a.getAttribute('data-cert')); return; }
+if (act === 'byhand-clear') { lkAct('byhand-clear', a.getAttribute('data-cert')); return; }
 if (act === 'refresh-alloc') { lkAct('alloc-refresh'); ux3Render(); return; }
 if (act === 'refresh-locks') { lkAct('locks-refresh'); ux3Render(); return; }
 if (act === 'sheet1') { ux3AddToSheet(currentKey, 'single'); return; }
@@ -40160,6 +40305,7 @@ if (ids.length) root.classList.add('sc-has-tabbar'); else root.classList.remove(
 }
 function placeTabPill() {
 try {
+if (document.body.classList.contains('u3')) return;
 var on = dom.tabbar.querySelector ? dom.tabbar.querySelector('[aria-current="page"]') : null;
 if (!on || dom.tabbar.hidden || !on.offsetWidth) { dom.tabbar.classList.remove('sc-tab-ind'); return; }
 dom.tabbar.style.setProperty('--sc-tab-x', Math.round(on.offsetLeft + on.offsetWidth / 2) + 'px');
