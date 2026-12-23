@@ -2987,6 +2987,7 @@ dom.toggle.addEventListener('click', function () { setOpen(dom.body.hidden); });
 }
 var base = null;
 var rows = [];
+var stamp = null;
 var busy = false;
 function setStatus(text, isErr) {
 dom.status.textContent = text || '';
@@ -3104,10 +3105,11 @@ return res.json().catch(function () { return {}; }).then(function (body) { retur
 }).then(function (out) {
 if (out.status === 200 && out.body && out.body.settings) {
 base = out.body.settings;
+stamp = out.body.updatedAt || null;
 rows = S.toFormRows(base);
 setStatus('These are the saved Scanner rates.');
 } else if (out.status === 404 && out.body && out.body.error === 'no-settings') {
-base = null; rows = [];
+base = null; rows = []; stamp = null;
 setStatus('No Scanner rates saved yet: the app uses the consignor rates. Start from the consignor rates to make a copy you can change.');
 } else if (out.status === 404 || out.status === 401) {
 base = null; rows = [];
@@ -3154,7 +3156,7 @@ setStatus('Saving…');
 fetch(api('scanner'), {
 method: 'PUT',
 headers: { 'content-type': 'application/json', 'x-edit-key': key },
-body: JSON.stringify(checked.settings)
+body: JSON.stringify(Object.assign({}, checked.settings, stamp ? { expectedUpdatedAt: stamp } : {}))
 }).then(function (res) {
 return res.json().catch(function () { return {}; }).then(function (body) { return { status: res.status, body: body }; });
 }).then(function (out) {
@@ -3162,7 +3164,9 @@ busy = false;
 if (out.status === 401) { forgetKey(); showLock('The key stopped working, enter it again'); return; }
 if (out.status === 400 && out.body && out.body.errors) { showErrors(out.body.errors); setStatus('The server rejected the sheet.', true); render(); return; }
 if (out.status === 404) { setStatus('The rates server does not know Scanner rates yet: the slab-rates function needs its update.', true); render(); return; }
+if (out.status === 409) { setStatus('The Scanner rates changed since you opened this page, so nothing was saved. Refresh the page to see the newer rates, then make your change again.', true); render(); return; }
 if (out.status < 200 || out.status >= 300) { setStatus('Save failed (' + out.status + ').', true); render(); return; }
+stamp = out.body.updatedAt || null;
 base = out.body.settings;
 rows = S.toFormRows(base);
 if (scannerKeptClvCap(out.body, checked.settings.clvCapPct)) setStatus('Saved. The Scanner prices Normal on these now.');

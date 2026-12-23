@@ -1971,6 +1971,7 @@ var SV = window.SinglesValidate || {};
 var SINGLES_JAPANESE_LIVE = false;
 var SG_BUY_LANGS = [['english', 'English'], ['japanese', 'Japanese'], ['both', 'Both']];
 var state = null, baseline = null, savedAt = null, apiUp = true, busy = false, justSaved = false, uidSeq = 0;
+var stamp = null;
 var msgCache = { text: '', kind: '' };
 function isActive() { return activeTab === 'singles'; }
 var dom = {
@@ -2979,6 +2980,7 @@ return res.json();
 }).then(function (body) {
 apiUp = true;
 savedAt = body ? body.updatedAt : null;
+stamp = body && body.updatedAt ? body.updatedAt : null;
 applySettings(SV.normalize(body && body.settings ? body.settings : SV.defaults()));
 justSaved = false;
 updateDirty();
@@ -3013,7 +3015,7 @@ setMsg('Saving…');
 fetch(api('singles'), {
 method: 'PUT',
 headers: { 'content-type': 'application/json', 'x-edit-key': key },
-body: JSON.stringify(checked.settings)
+body: JSON.stringify(Object.assign({}, checked.settings, stamp ? { expectedUpdatedAt: stamp } : {}))
 }).then(function (res) {
 return res.json().catch(function () { return {}; }).then(function (body) {
 return { status: res.status, body: body };
@@ -3031,11 +3033,16 @@ showErrors(out.body.errors);
 setMsg('The server rejected the sheet.', 'err');
 return;
 }
+if (out.status === 409) {
+setMsg('The singles rates changed since you opened this page, so nothing was saved. Press Reload to see the newer rates, then make your change again.', 'err');
+return;
+}
 if (out.status < 200 || out.status >= 300) {
 setMsg('Save failed (' + out.status + ').', 'err');
 return;
 }
 savedAt = out.body.updatedAt || new Date().toISOString();
+stamp = out.body.updatedAt || null;
 applySettings(out.body.settings ? SV.normalize(out.body.settings) : SV.normalize(checked.settings));
 justSaved = true;
 updateDirty();

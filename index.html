@@ -1742,6 +1742,7 @@ return !s || typeof s !== 'object' || s.clvCapPct != null;
 var state = null;
 var baseline = null;
 var savedAt = null;
+var stamp = null;
 var botSeenAt = null;
 var apiUp = true;
 var busy = false;
@@ -1943,6 +1944,7 @@ pausedMessage: state.pausedMessage,
 paused: !!state.paused,
 ticketTimeZone: state.ticketTimeZone,
 ticketsClosedMessage: state.ticketsClosedMessage,
+consignorCardWeek: state.consignorCardWeek,
 ticketsOpen: !!state.ticketsOpen,
 ticketWindows: JSON.stringify(state.ticketWindows),
 buyLanguages: state.buyLanguages.slice().sort().join(',')
@@ -1953,7 +1955,7 @@ function countChanges() {
 if (!baseline || !state) return 0;
 var n = 0;
 ['vintageMaxYear', 'specialKeywords', 'maxSlabsPerComp', 'minLotMarket', 'overlapPoints', 'clvCapPct', 'pausedMessage',
-'ticketTimeZone', 'ticketsClosedMessage'].forEach(function (k) {
+'ticketTimeZone', 'ticketsClosedMessage', 'consignorCardWeek'].forEach(function (k) {
 if (str(state[k]) !== str(baseline.top[k])) n++;
 });
 if (!!state.paused !== !!baseline.top.paused) n++;
@@ -2234,7 +2236,8 @@ return d.toLocaleString(undefined, sameDay
 function renderStatus() {
 if (activeTab !== 'rules') return;
 var saved = fmtTime(savedAt);
-el.stSaved.textContent = saved ? 'Last saved ' + saved : 'Nothing saved yet';
+var week = state && /^\d{4}-(\d\d)-(\d\d)$/.exec(state.consignorCardWeek || '');
+el.stSaved.textContent = (saved ? 'Last saved ' + saved : 'Nothing saved yet') + (week ? ', consignment card of ' + Number(week[1]) + '/' + Number(week[2]) : '');
 var seen = fmtTime(botSeenAt);
 if (!apiUp) {
 el.botPill.className = 'helper-pill down';
@@ -2512,6 +2515,7 @@ var body = out[0];
 var status = out[1];
 apiUp = true;
 savedAt = body ? body.updatedAt : null;
+stamp = body && body.updatedAt ? body.updatedAt : null;
 botSeenAt = status ? status.botSeenAt : null;
 applySettings(V.normalize(body && body.settings ? body.settings : V.defaults()));
 justSaved = false;
@@ -2650,7 +2654,7 @@ setMsg('Saving…');
 fetch(api('settings'), {
 method: 'PUT',
 headers: { 'content-type': 'application/json', 'x-edit-key': key },
-body: JSON.stringify(checked.settings)
+body: JSON.stringify(Object.assign({}, checked.settings, stamp ? { expectedUpdatedAt: stamp } : {}))
 }).then(function (res) {
 return res.json().catch(function () { return {}; }).then(function (body) {
 return { status: res.status, body: body };
@@ -2668,11 +2672,16 @@ showErrors(out.body.errors);
 setMsg('The server rejected the sheet.', 'err');
 return;
 }
+if (out.status === 409) {
+setMsg('The rates changed since you opened this page, so nothing was saved. Press Reload to see the newer rates, then make your change again.', 'err');
+return;
+}
 if (out.status < 200 || out.status >= 300) {
 setMsg('Save failed (' + out.status + ').', 'err');
 return;
 }
 savedAt = out.body.updatedAt || new Date().toISOString();
+stamp = out.body.updatedAt || null;
 var week = checked.settings.consignorCardWeek || '';
 var weekLost = !!week && !!out.body.settings && out.body.settings.consignorCardWeek !== week;
 applySettings(out.body.settings ? V.normalize(out.body.settings) : V.normalize(checked.settings));
