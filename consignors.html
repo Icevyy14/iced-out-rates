@@ -1184,6 +1184,7 @@ ticketWindows: Array.isArray(src.ticketWindows)
 : (src.ticketWindows == null ? DEFAULT_TICKET_WINDOWS.map((w) => ({ ...w, days: w.days.slice() })) : src.ticketWindows),
 ticketTimeZone: src.ticketTimeZone == null ? DEFAULT_TICKET_TIMEZONE : src.ticketTimeZone,
 ticketsClosedMessage: src.ticketsClosedMessage == null ? '' : String(src.ticketsClosedMessage),
+...(src.consignorCardWeek == null || src.consignorCardWeek === '' ? {} : { consignorCardWeek: src.consignorCardWeek }),
 };
 return out;
 }
@@ -1559,10 +1560,19 @@ ticketsClosedMessage = s.ticketsClosedMessage;
 }
 }
 if (errors.length) return { ok: false, errors };
+let consignorCardWeek = '';
+if (s.consignorCardWeek != null && s.consignorCardWeek !== '') {
+const w = s.consignorCardWeek;
+const at = typeof w === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w) ? new Date(w + 'T00:00:00Z') : null;
+if (at && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === w) consignorCardWeek = w ;
+else errors.push('consignorCardWeek must be a real date written YYYY-MM-DD (for example 2026-12-18).');
+}
+if (errors.length) return { ok: false, errors };
 return {
 ok: true,
 settings: {
 schema: SCHEMA,
+...(consignorCardWeek ? { consignorCardWeek } : {}),
 rates,
 buyLanguages,
 vintageMaxYear,
