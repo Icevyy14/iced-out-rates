@@ -4103,7 +4103,7 @@ font-size:var(--sc-fs-row);font-weight:800;line-height:1.3;color:var(--sc-ink);
       <label class="u3-tolabel" for="sc-sh-to-cost">Paid for pile <small>Optional</small></label>
       <div class="u3-money">$<input id="sc-sh-to-cost" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="0.00" aria-label="Paid for pile, in dollars"></div>
       <p class="u3-toerr" id="sc-sh-to-err" role="alert" hidden></p>
-      <p class="u3-tonote">One total for all the cards here. Private: never in an export, a copy or the seller view.</p>
+      <p class="u3-tonote">One total for all the cards here. Only you see it.</p>
     </div>
     <div id="sc-sh-to-sum"></div>
     <button type="button" class="u3-btn" data-kind="primary" id="sc-sh-to-save">Save pile</button>
@@ -14453,7 +14453,8 @@ if (k.startsWith(prefix) && !live.has(k)) { delete edits[k]; delete exact[k]; ch
 });
 if (changed) save();
 }
-return { uid, read, set, setExact, setDefault, reset, keep, dest, setDest };
+function keys(prefix) { return Object.keys(Object.assign({}, edits, exact)).filter(k => k.startsWith(prefix)); }
+return { uid, read, set, setExact, setDefault, reset, keep, keys, dest, setDest };
 }
 function slab(key, price, lockMarketCents) {
 if (!key || !price || price.rejected || price.awaitingAverage || price.weeklyBuyingClosed ||
@@ -14713,7 +14714,7 @@ return { uid, get, set, keep };
 function rawToggle(model, open) {
 const c = comparison(model.quote, model.pref.cut, model.pref.exact);
 return '<button class="pv-raw" type="button" data-u3-act="pv:raw" data-pv-key="' + encoded(model.quote.key) +
-'" aria-expanded="' + !!open + '">' + (open ? 'Close offer' : 'Offer ' + dollars(c.offer)) + '</button>';
+'" aria-expanded="' + !!open + '">' + (open ? 'Close offer' : 'You pay ' + dollars(c.offer)) + '</button>';
 }
 function paint(input, model) {
 const box = input.closest('.pv-offer');
@@ -15307,7 +15308,7 @@ R + '.u3-rprint{display:flex;flex-wrap:wrap;gap:6px;margin:0}',
 R + '.u3-rprint .u3-pchip{min-height:36px;padding:0 11px;font-size:12.5px}',
 R + '.u3-rr>.u3-rm{grid-area:rm;width:44px;height:44px;margin:-8px -8px 0 0;justify-self:end;align-self:start}',
 R + '.u3-rr>.u3-val{grid-area:val;justify-self:end;text-align:right;display:block;max-width:40vw;margin:0}',
-R + '.u3-rr>.u3-val .v{font-size:18px}',
+R + '.u3-rr>.u3-val .v{font-size:18px}' + R + '.u3-rr>.u3-val .p{text-align:right}',
 R + '.u3-rr>.u3-val .v[data-tone=neg],' + R + '.u3-rr>.u3-val .v[data-tone=warn]{font-size:14px}',
 R + '.u3-rr>.u3-raw-why{grid-area:wh;margin:0;font-size:12.5px;color:' + C('neg') + '}',
 '@media(max-height:660px){' + R + '.u3-rawc{gap:5px}' + R + '.u3-rawc .u3-cm .pic{width:70px;height:98px}' + R + '.u3-rawc .u3-cm .w b{font-size:17px}' + R + '.u3-crow{min-height:38px}' + R + '.u3-condsel select{height:38px}' + R + '.u3-crow .u3-pchip{min-height:34px}' + R + '.u3-alt .pc{width:30px;height:42px}' + R + '.u3-alt small{display:none}' + R + '.u3-alt{width:38px}' + R + '.u3-rawc .u3-hintline{display:none}' + R + '.u3-rawc .pv-cell{padding:6px 10px 5px}}',
@@ -15470,6 +15471,7 @@ R + '.u3-mpair small{font-size:12px;font-weight:650;color:' + C('text') + ';line
 R + '.u3-mpair b{font-size:clamp(19px,6.6vw,30px);font-weight:760;line-height:1.1;overflow-wrap:anywhere}',
 R + '.u3-mpair[data-one]{grid-template-columns:1fr}',
 R + '.u3-mnote{margin:6px 0 0;font-size:13px;line-height:1.4;color:' + C('text2') + '}',
+R + '.u3-mnote::first-letter{text-transform:uppercase}',
 R + '.u3-mnote.u3-old{margin:0 0 8px;font-weight:700;color:' + C('warn') + '}',
 R + '.pv-flag{margin:6px 0 0;padding:6px 9px;border-radius:9px;border:1px solid ' + C('warn') + ';color:' + C('warn') + ';font-size:13px;font-weight:650;line-height:1.35}',
 R + '.pv-how{margin:8px 0 2px;font-size:13px;line-height:1.45;color:' + C('text2') + '}',
@@ -15483,67 +15485,64 @@ var C = function (n) { return 'var(--u3-c-' + n + ')'; };
 var R = '#ux3-root ';
 return [
 R + '.u3-plist{padding:0 14px;display:block}',
-R + '.u3-pitem{padding:12px 0;border-top:1px solid ' + C('line') + '}',
+R + '.u3-pitem{padding:11px 0 10px;border-top:1px solid ' + C('line') + '}',
 R + '.u3-pitem:first-child{border-top:0}',
-R + '.u3-row.u3-prow{display:grid;grid-template-columns:48px minmax(0,1fr) auto;grid-template-areas:"th nm nm" "th meta val";column-gap:12px;row-gap:6px;align-items:start;min-height:0;padding:0;border:0;width:100%;text-align:left;background:none}',
-R + '.u3-row.u3-prow[data-rm]{grid-template-columns:48px minmax(0,1fr) auto 36px;grid-template-areas:"th nm nm rm" "th meta val val"}',
-R + '.u3-prow>.u3-thumb{grid-area:th;width:48px;height:67px}',
+R + '.u3-pitem{min-height:86px}',
+R + '.u3-row.u3-prow{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nm val" "meta val" "wh wh";column-gap:10px;row-gap:3px;align-items:start;min-height:42px;padding:0 0 0 57px;border:0;width:100%;text-align:left;background:none}',
+R + '.u3-prow>.u3-thumb{position:absolute;left:0;top:0;width:46px;height:64px}',
+R + '.u3-pitem>.u3-rfoot{margin-left:57px}',
 R + '.u3-prow>.u3-pmain,' + R + '.u3-prow>div:nth-child(2){grid-area:nm;min-width:0;display:contents}',
 R + '.u3-prow .u3-name{grid-area:nm;font-size:15px;font-weight:700;line-height:1.3;display:block;overflow:visible;white-space:normal;overflow-wrap:anywhere;-webkit-line-clamp:unset}',
-R + '.u3-prow .u3-meta{grid-area:meta;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;align-self:center;min-width:0;font-size:12.5px;line-height:1.35;color:' + C('text2') + '}',
-R + '.u3-prow>div:nth-child(2)>.u3-note{grid-area:meta}',
-R + '.u3-row.u3-prow{grid-template-areas:"th nm nm" "th meta val" "th sub val"}',
-R + '.u3-row.u3-prow[data-rm]{grid-template-areas:"th nm nm rm" "th meta val val" "th sub val val"}',
-R + '.u3-prow .u3-meta+.u3-meta{grid-area:sub;margin-top:0}',
+R + '.u3-row .u3-thumb .art em{display:none}',
+R + '.u3-prow .u3-meta{margin-left:-14px;clip-path:inset(-3px -3px -3px 14px);grid-area:meta;display:flex;flex-wrap:wrap;gap:2px 0;align-items:center;align-self:center;min-width:0;font-size:12.5px;line-height:1.35;color:' + C('text2') + '}',
+R + '.u3-prow .u3-chip[data-kind=grade]{padding:0;border:0;background:none;min-height:0;font-size:12.5px;font-weight:750;line-height:1.35;color:' + C('text') + '}' + R + '.u3-prow .u3-chip[data-kind=grade] em{font-size:inherit;font-weight:inherit}' + R + '.u3-prow .u3-meta>.u3-g{font-weight:750;color:' + C('text') + '}' + R + '.u3-prow .u3-meta>*{position:relative;margin-left:14px}' + R + '.u3-prow .u3-meta>*+span::before{content:"\\b7";position:absolute;left:-14px;width:14px;text-align:center}',
 R + '.u3-buys .u3-hero>.u3-side{margin-left:auto;text-align:right}',
 R + '.u3-acts:has(>[data-u3=pnew]){flex-wrap:wrap}',
 R + '.u3-acts:has(>[data-u3=pnew])>.u3-btn{flex:1 1 0}',
-R + '.u3-bar:has(>[data-u3-act=psheet]){flex-wrap:wrap}',
-R + '.u3-bar>[data-u3-act=psheet]{flex:1 1 100%;order:-1}',
-R + '.u3-main:has(~.u3-bar>[data-u3-act=psheet]) .u3-scroll{padding-bottom:190px}',
-R + '.u3-prow>.u3-val{grid-area:val;display:block;max-width:44vw;text-align:right;margin:0;align-self:center}',
-R + '.u3-prow>.u3-val .v{font-size:18px}',
+'#ux3-root[data-tab=pile] .u3-main .u3-scroll{padding-bottom:96px}',
+R + '.u3-bar{padding-bottom:12px}' + R + '.u3-bar>[data-u3-act=psheet]{flex:1 1 auto;white-space:nowrap}' + R + '.u3-bar>[data-u3-act=pnew]{flex:none}',
+R + '.u3-prow>.u3-val{grid-area:val;display:block;max-width:44vw;text-align:right;margin:0;align-self:start}',
+R + '.u3-prow>.u3-val .v{font-size:18px}' + R + '.u3-prow>.u3-val .v small{font-size:12px;font-weight:600;letter-spacing:0;color:' + C('text2') + '}',
 R + '.u3-prow>.u3-val .v[data-tone=neg],' + R + '.u3-prow>.u3-val .v[data-tone=warn]{font-size:14px}',
 R + '.u3-prow>.u3-val .v[data-tone=ice]{color:' + C('ice') + '}',
 R + '.u3-prow>.u3-val .p{margin-top:3px;font-size:12px;line-height:1.3}',
-R + '.u3-prow>.u3-rm{grid-area:rm;width:44px;height:44px;margin:-8px -8px 0 0;justify-self:end;align-self:start}',
-R + '.u3-prow>.u3-raw-why{grid-column:1 / -1;margin:0}',
-R + '.u3-row.u3-prow.u3-rawp[data-rm]{grid-template-areas:"th nm nm rm" "th sub sub sub" "th meta val val"}',
-R + '.u3-rawp>div:nth-child(2)>.u3-note{grid-area:sub;margin:0}',
-R + '.u3-rfoot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px;min-height:32px}',
+R + '.u3-prow>.u3-raw-why{grid-area:wh;margin:0;font-size:12.5px;color:' + C('neg') + '}',
+R + '.u3-rfoot{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;min-height:32px}',
+R + '.u3-pitem>.ctl{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:10px}' + R + '.u3-pitem>.ctl .u3-condmini{height:44px;min-width:76px}' + R + '.u3-pitem>.ctl .u3-rqty button{width:44px;height:44px}' + R + '.u3-pitem>.ctl .u3-rprint .u3-pchip{min-height:44px}',
+R + '.u3-prow>.u3-val .pv-raw{display:block;margin:2px 0 0 auto;padding:0;min-height:0;position:relative;font-size:13.5px;font-weight:750;line-height:1.35}' + R + '.u3-prow>.u3-val .pv-raw::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)}',
+R + '.u3-rend{margin-left:auto;display:inline-flex;align-items:center;gap:2px}' + R + '.u3-rend>.u3-rm{width:44px;height:44px;margin:-6px -6px -6px 0}' + R + '.u3-rend>.u3-rm span{width:30px;height:30px}',
 R + '.u3-route{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;font-size:12px;font-weight:700;line-height:1.25;border:1px solid ' + C('ice-line') + ';background:' + C('ice-bg') + ';color:' + C('ice') + '}',
 R + '.u3-route .u3-ic{width:14px;height:14px}',
 R + '.u3-route[data-tone=unl]{background:rgba(255,80,90,.14);border-color:rgba(255,90,100,.55);color:' + C('neg') + '}',
 R + '.u3-route[data-tone=ok]{background:transparent;border-color:' + C('line2') + ';color:' + C('pos') + '}',
 R + '.u3-rfacts{flex:1 1 60px;min-width:0;font-size:12.5px;line-height:1.35;color:' + C('text2') + '}',
-R + '.u3-redit{margin-left:auto;min-width:64px;min-height:44px;margin-top:-6px;margin-bottom:-6px;padding:0 14px;border-radius:12px;border:1px solid ' + C('line2') + ';background:' + C('surface2') + ';font-size:13px;font-weight:700;color:' + C('text') + '}',
+R + '.u3-redit,' + R + '.u3-portalline{position:relative}' + R + '.u3-redit::after,' + R + '.u3-portalline::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}',
+R + '.u3-redit{min-width:48px;min-height:32px;padding:0 11px;border-radius:9px;border:1px solid ' + C('line2') + ';background:' + C('surface2') + ';font-size:13px;font-weight:700;color:' + C('text') + '}',
 R + '.u3-redit[aria-expanded=true]{background:' + C('ice-bg') + ';border-color:' + C('ice-line') + ';color:' + C('ice') + '}',
-R + '.u3-portalline{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin-top:8px;padding:8px 12px;border-radius:12px;border:1px solid ' + C('ice-line') + ';background:' + C('ice-bg') + ';color:' + C('ice') + ';font-size:13.5px;font-weight:700;text-align:left;line-height:1.3}',
-R + '.u3-portalline span{flex:1;min-width:0}' + R + '.u3-portalline .u3-ic{width:17px;height:17px}',
+R + '.u3-portalline{text-align:left;font-variant-numeric:tabular-nums}',
 R + '.u3-pitem .u3-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;padding:0}',
 R + '.u3-pitem .u3-tools .u3-tbtn{flex:1 1 auto;min-height:44px;padding:0 12px;border-radius:12px;font-size:13px;white-space:nowrap}',
 R + '.u3-pitem>.u3-card{margin-top:10px}' + R + '.u3-pitem .pv-offer{margin-top:10px}',
 R + '.u3-pitem .u3-form{display:flex;gap:8px}' + R + '.u3-pitem .u3-form .u3-in{flex:1;min-width:0}',
 R + '.u3-pitem .u3-acts{margin-top:8px}',
-R + '.u3-pilewhy{margin:0 2px;font-size:12px;line-height:1.45}',
-R + '[data-u3=pile-total]{padding:15px 16px}',
+R + '.u3-pready{display:flex;align-items:center;gap:4px 12px;margin-top:2px}' + R + '.u3-pready .u3-note{flex:1;min-width:0;margin:0}' + R + '.u3-pready .u3-link{flex:none;min-height:44px;gap:5px;font-size:13.5px}' + R + '.u3-pready .u3-link:disabled{opacity:.45}',
+R + '[data-u3=pile-total]{padding:12px 14px 6px}',
 R + '[data-u3=pile-total] .u3-note{margin-top:6px}' + R + '[data-u3=pile-total] .u3-acts{margin-top:10px}',
 R + '.u3-sechd{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;margin:4px 2px -4px}',
 R + '.u3-sechd h2{font:700 18px/1.25 var(--u3-display);letter-spacing:-.02em}',
 R + '.u3-sechd .u3-link{min-height:44px;margin:-6px 0;font-size:13px}',
-R + '.u3-tot{padding:16px}',
-R + '.u3-tothd{display:flex;justify-content:space-between;gap:6px 12px;align-items:center;flex-wrap:wrap}.u3-tothd>.u3-totside{margin-left:auto}',
+R + '.u3-tot{padding:13px 14px 8px}',
+R + '.u3-tothd{display:flex;justify-content:space-between;gap:6px 12px;align-items:baseline}' + R + '.u3-tothd>.u3-eyebrow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' + R + '.u3-totn{flex:none;font-size:14px}',
 R + '.u3-tot .u3-hero{margin-top:4px}',
-R + '.u3-totside{text-align:right;display:flex;flex-direction:column;gap:3px;font-size:15px}',
-R + '.u3-totside span{font-size:12.5px;color:' + C('text2') + '}',
 R + '.u3-sub1{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:12px;padding-top:12px;border-top:1px solid ' + C('ice-line') + ';font-size:14px}',
 R + '.u3-sub1+.u3-sub1{margin-top:8px;padding-top:0;border-top:0}',
 R + '.u3-sub1 .u3-ic{width:18px;height:18px}' + R + '.u3-sub1 b{font-weight:750}',
 R + '.u3-sub1 .u3-of{margin-left:auto;font-size:12.5px;color:' + C('text2') + '}' + R + '.u3-sub1 .u3-of+.u3-of{flex-basis:100%;text-align:right}',
-R + '.u3-pcost{padding:14px 15px}',
+R + '.u3-pcost{padding:8px 0 0;margin:8px 0 0;border-top:1px solid ' + C('ice-line') + '}' + R + '.u3-pcost+.u3-pcost{margin-top:6px}',
+R + '.u3-parts{display:flex;flex-wrap:wrap;gap:3px 14px;margin-top:6px;font-size:13.5px;color:' + C('text2') + '}' + R + '.u3-parts b{color:' + C('text') + '}' + R + '.u3-parts i{font-style:normal}' + R + '.u3-parts>[data-u3=total-market]{flex:1 1 100%}',
 R + '.u3-pchd{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-bottom:8px;font-size:12.5px;color:' + C('text2') + '}' + R + '.u3-pchd b{color:' + C('text') + ';font-size:13.5px}',
-R + '.u3-pcrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px}',
-R + '.u3-pcrow .c{display:flex;flex-direction:column;gap:3px;min-width:0}' + R + '.u3-pcrow .c small{font-size:12px;color:' + C('text2') + '}' + R + '.u3-pcrow .c b{font-size:20px;line-height:1.15}',
+R + '.u3-pcrow{display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px;min-height:44px}',
+R + '.u3-pcrow .c{display:flex;flex-direction:column;gap:2px;min-width:0}' + R + '.u3-pcrow .c small{font-size:12px;color:' + C('text2') + '}' + R + '.u3-pcrow .c b{font-size:16px;line-height:1.2}',
 R + '.u3-pcrow .c b[data-tone=pos]{color:' + C('pos') + '}' + R + '.u3-pcrow .c b[data-tone=neg]{color:' + C('neg') + '}',
 R + '.u3-pcrow .u3-link{margin-left:auto;min-height:44px;gap:6px}',
 R + '.u3-pcform{margin-top:12px;display:flex;flex-direction:column;gap:8px}' + R + '.u3-pcform .u3-in{width:100%}',
@@ -15572,7 +15571,7 @@ R + '#sc-sh-to[data-u3-panel] #sc-sh-to-list{display:flex;flex-direction:column;
 R + '#sc-sh-to-list .sc-sh-sheet-opt{flex:none;display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 14px;border-radius:13px;border:1px solid ' + C('line') + ';background:' + C('surface2') + ';color:' + C('text') + ';font-size:14px;font-weight:700;text-align:left}',
 R + '#sc-sh-to-list .sc-sh-sheet-opt[aria-pressed=true]{background:' + C('ice-bg') + ';border-color:' + C('ice') + '}',
 R + '#sc-sh-to-list .sc-sh-sheet-opt-name{flex:1;min-width:0;overflow-wrap:anywhere}' + R + '#sc-sh-to-list .sc-sh-sheet-opt-n{font-size:12.5px;font-weight:600;color:' + C('text2') + '}',
-R + '#sc-sh-to-cards{border:1px solid ' + C('line') + ';border-radius:16px;background:' + C('surface2') + ';padding:0 13px;max-height:34vh;overflow-y:auto}',
+R + '#sc-sh-to-cards{border:1px solid ' + C('line') + ';border-radius:16px;background:' + C('surface2') + ';padding:0 13px;max-height:clamp(112px,calc(var(--u3-vh,100vh) - 605px),34vh);overflow-y:auto}',
 R + '.u3-tocard{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid ' + C('line') + '}' + R + '.u3-tocard:first-child{border-top:0}',
 R + '.u3-tocard .u3-thumb{width:36px;height:50px}' + R + '.u3-tocard b{font-size:14px;line-height:1.3;display:block;overflow-wrap:anywhere}' + R + '.u3-tocard span{font-size:12px;color:' + C('text2') + ';display:block}' + R + '.u3-tocard .r{text-align:right}',
 R + '.u3-money{display:flex;align-items:center;gap:8px;min-height:56px;padding:0 14px;border-radius:13px;border:1px solid ' + C('line2') + ';background:' + C('bg') + ';font-size:20px;font-weight:700;color:' + C('text2') + '}',
@@ -15582,11 +15581,10 @@ R + '.u3-tonote{font-size:12.5px;line-height:1.45;color:' + C('text2') + '}' + R
 R + '#sc-sh-to-sum{border:1px solid ' + C('ice-line') + ';border-radius:16px;background:' + C('ice-bg') + ';padding:4px 15px}',
 R + '.u3-sum{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;font-size:14px}' + R + '.u3-sum+.u3-sum{border-top:1px solid ' + C('ice-line') + '}' + R + '.u3-sum b{font:700 18px var(--u3-display)}',
 R + '.u3-sum b[data-tone=pos]{color:' + C('pos') + ';font-size:22px}' + R + '.u3-sum b[data-tone=neg]{color:' + C('neg') + ';font-size:22px}',
-R + '#sc-sh-to-save{min-height:52px;width:100%;flex:none;position:sticky;bottom:0;z-index:2;box-shadow:0 0 0 8px ' + C('surface') + '}',
+R + '#sc-sh-to-save{min-height:52px;width:100%;flex:none;position:sticky;bottom:0;z-index:2;box-shadow:0 0 0 8px ' + C('surface') + ',0 44px 0 8px ' + C('surface') + '}',
 R + '#sc-sh-to[data-u3-panel] #sc-sh-to-form{display:flex;gap:8px}',
 R + '#sc-sh-to-name.sc-input{flex:1 1 0;min-width:0;width:100%;min-height:48px;padding:0 14px;border-radius:13px;border:1px solid ' + C('line2') + ';background:' + C('bg') + ';color:' + C('text') + ';font-size:16px}',
 R + '#sc-sh-to-new.sc-btn{flex:none;min-height:48px;padding:0 14px;border-radius:13px;border:1px solid ' + C('line2') + ';background:' + C('surface2') + ';color:' + C('text') + ';font-size:13.5px;font-weight:700;white-space:nowrap}',
-R + '#sc-sh-to[data-only] #sc-sh-to-form{flex-direction:column}' + R + '#sc-sh-to[data-only] #sc-sh-to-name.sc-input{flex:none}' + R + '#sc-sh-to[data-only] #sc-sh-to-new.sc-btn{min-height:52px;background:' + C('ice') + ';border-color:' + C('ice') + ';color:' + C('ice-ink') + ';font-size:15px}',
 '@media(max-width:380px){' + R + '[data-u3=sheet] .u3-lists .u3-fchip,' + R + '[data-u3=sheet] .u3-newchip{padding:0 11px;font-size:13px}}',
 '@media(max-width:345px){' + R + '.u3-plist{padding:0 11px}' + R + '.u3-row.u3-prow,' + R + '.u3-row.u3-prow[data-rm]{column-gap:9px}' + R + '.u3-prow>.u3-val .v{font-size:16px}' + R + '.u3-pcrow{gap:8px 14px}' + R + '.u3-pcrow .c b{font-size:17px}}'
 ].join('\n');
@@ -16167,7 +16165,7 @@ button('Show camera', 'tab:scan', { kind: 'secondary', icon: 'camera', grow: tru
 function batchRow(r, hidden) {
 var bad = r.payKind === 'no', wait = r.payKind === 'chk';
 return '<div class="u3-row u3-rowtap" data-rm="1" data-u3-row="' + esc(r.key) + '" data-u3-act="pick" data-key="' + esc(r.key) + '" role="button" tabindex="0" aria-label="Show ' + esc(r.name) + ' again">' + thumbHtml(r.imageUrl, r.grader, r.name) + '<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, String(r.grade || '').replace(/^[A-Za-z]+\s+/, ''), r.grade) + '</div></div>' +
-'<div class="u3-val"><div class="v u3-num"' + (bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + esc(r.payText || '') + '</div>' + (!hidden && r.marketText && !bad && !wait ? '<div class="p">' + (r.pctText ? esc(r.pctText) + ' ' : '') + 'of ' + esc(r.marketText) + ' market</div>' : '') + (!hidden && r.offerText && !bad && !wait ? '<div class="u3-moffer u3-num" data-u3="rowoffer">offer ' + esc(r.offerText) + '</div>' : '') + '</div>' +
+'<div class="u3-val"><div class="v u3-num"' + (bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + esc(r.payText || '') + '</div>' + (!hidden && r.marketText && !bad && !wait ? '<div class="p">' + (r.pctText ? esc(r.pctText) + ' ' : '') + 'of ' + esc(r.marketText) + ' market</div>' : '') + (!hidden && r.offerText && !bad && !wait ? '<div class="u3-moffer u3-num" data-u3="rowoffer">You pay ' + esc(r.offerText) + '</div>' : '') + '</div>' +
 '<button type="button" class="u3-rm" data-u3-act="brm" data-key="' + esc(r.key) + '" aria-label="Remove ' + esc(r.name) + '"><span>' + icon('close', 16) + '</span></button></div>';
 }
 function batchBody(m) {
@@ -16249,22 +16247,48 @@ if (s.held) return '';
 var why = !hidden && !s.buying ? (s.rejectionNote || (s.pick && s.pickable === false ? 'No version of this card is one we buy this week' : '')) : '';
 return why ? '<div class="u3-note u3-raw-why">' + esc(why) + '</div>' : '';
 }
-function rawLineRow(s, hidden, first, conds, inPile) {
+var GET_LABEL = '<small>You get</small> ';
+function rawRowHtml(s, hidden, o) {
+var many = (s.quantity || 1) > 1, pct = hidden ? '' : String(s.pctWords || ''), mk = isNum(o.marketCents) && o.marketCents > 0 ? usd(o.marketCents) : '';
+var bits = [s.lang && s.lang !== 'EN' ? s.lang : '', s.printing || '', mk ? pct.replace(/ of market$/, ' of ' + mk) : pct].filter(Boolean);
+return '<div class="u3-row u3-prow u3-rawp' + (o.cls || '') + '"' + o.attrs + '>' +
+'<div class="u3-thumb u3-rthumb">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>' +
+'<div class="u3-pmain"><div class="u3-name">' + esc(s.name) + (s.num ? ' ' + esc(s.num) : '') + '</div><div class="u3-meta"><span class="u3-g">' + esc((s.condition || 'NM') + (many ? ' \u00d7' + s.quantity : '')) + '</span>' + bits.map(function (b) { return '<span>' + esc(b) + '</span>'; }).join('') + '</div></div>' +
+'<div class="u3-val' + (o.pv ? ' pv-raw-value' : '') + '"><div class="v u3-num"' + (o.tone ? ' data-tone="' + o.tone + '"' : '') + '>' + (o.pv && !o.tone ? GET_LABEL : '') + esc(o.pay || '') + '</div>' + (o.under || '') + (o.pv ? PreviewOffer.rawToggle(o.pv, o.open) : '') + '</div>' + (o.why || '') + '</div>';
+}
+function rawPileRow(s, hidden, conds, onSheet) {
+var pv = !hidden && s.pv, open = !!(pv && s.pvOpen), stuck = !s.buying && s.pick && s.pickable === false, fold = !hidden && s.tools && s.tools.fold || null;
+var row = rawRowHtml(s, hidden, {
+cls: ' u3-rowtap', attrs: ' data-u3-act="rawpick" data-sid="' + esc(s.id) + '" role="button" tabindex="0" aria-label="Show ' + esc(s.name) + ' again" data-u3-slide="' + esc(s.id) + '"',
+tone: !s.buying ? (s.ask || s.held ? 'warn' : 'neg') : s.pick ? 'warn' : '', pay: hidden ? offerTextOf(s.pv) : stuck ? 'Not buying' : s.payText,
+under: hidden && offerTextOf(s.pv) ? '<div class="p">You Pay Them</div>' : '', pv: pv, open: open, why: rawRejection(s, hidden), marketCents: isNum(s.marketCents) ? s.marketCents * (s.quantity || 1) : null
+});
+var prints = arr(s.printings).length > 1 && !stuck ? '<div class="u3-chips u3-printings u3-rprint" role="group" aria-label="Printing">' + s.printings.map(function (p) {
+return '<button type="button" class="u3-chip u3-pchip" data-u3-raw="lprint" data-sid="' + esc(s.id) + '" data-val="' + esc(p.val) + '" aria-pressed="' + (p.on ? 'true' : 'false') + '"' + (p.on ? ' data-on="1"' : '') + '>' + esc(p.label) + '</button>';
+}).join('') + '</div>' : '';
+var edit = fold && fold.open ? '<div class="ctl">' + (arr(conds).length > 1 ? '<select class="u3-condmini" data-u3-rawsel="cond" data-sid="' + esc(s.id) + '" aria-label="Condition">' + arr(conds).map(function (c) { return '<option value="' + esc(c) + '"' + (c === (s.condition || 'NM') ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' : '') + rawQty(s) + prints + '</div>' : '';
+var rm = '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button>';
+return '<div class="u3-pitem">' + row + rowFoot({ tags: s.buying && !s.pick && !hidden ? [onSheet ? { tone: 'ok', icon: 'check', text: 'On sheet' } : { tone: 'unl', icon: 'infinity', text: 'Unlimited' }] : [], facts: hidden ? [] : toolFacts(s.tools), fold: fold, rm: rm }) + edit + (open ? PreviewOffer.html(pv) : '') + cardTools(s.tools, hidden) + '</div>';
+}
+function rawQty(s) {
+return '<span class="u3-step u3-rqty" role="group" aria-label="How many"><button type="button" data-u3-raw="qty" data-sid="' + esc(s.id) + '" data-val="-1" aria-label="One fewer"' + ((s.quantity || 1) <= 1 ? ' disabled' : '') + '>−</button><b class="u3-num">×' + (s.quantity || 1) + '</b><button type="button" data-u3-raw="qty" data-sid="' + esc(s.id) + '" data-val="1" aria-label="One more">+</button></span>';
+}
+function rawLineRow(s, hidden, first, conds) {
 var pv = !hidden && s.pv, open = !!(pv && s.pvOpen);
 var stuck = !s.buying && s.pick && s.pickable === false;
 var sub = [s.num, s.set].filter(Boolean).join(' · ');
-var qty = hidden ? '' : '<span class="u3-step u3-rqty" role="group" aria-label="How many"><button type="button" data-u3-raw="qty" data-sid="' + esc(s.id) + '" data-val="-1" aria-label="One fewer"' + ((s.quantity || 1) <= 1 ? ' disabled' : '') + '>−</button><b class="u3-num">×' + (s.quantity || 1) + '</b><button type="button" data-u3-raw="qty" data-sid="' + esc(s.id) + '" data-val="1" aria-label="One more">+</button></span>';
+var qty = hidden ? '' : rawQty(s);
 var prints = hidden ? '' : arr(s.printings).length > 1 && !stuck ? '<div class="u3-chips u3-printings u3-rprint" role="group" aria-label="Printing">' + s.printings.map(function (p) {
 return '<button type="button" class="u3-chip u3-pchip" data-u3-raw="lprint" data-sid="' + esc(s.id) + '" data-val="' + esc(p.val) + '" aria-pressed="' + (p.on ? 'true' : 'false') + '"' + (p.on ? ' data-on="1"' : '') + '>' + esc(p.label) + '</button>';
 }).join('') + '</div>' : '';
-return '<div class="u3-row u3-rr' + (inPile ? ' u3-rowtap" data-u3-act="rawpick" data-sid="' + esc(s.id) + '" role="button" tabindex="0" aria-label="Show ' + esc(s.name) + ' again' : '') + '"' + (first ? ' data-u3-peekend="1"' : '') + ' data-rm="1" data-u3-slide="' + esc(s.id) + '">' +
+return '<div class="u3-row u3-rr"' + (first ? ' data-u3-peekend="1"' : '') + ' data-rm="1" data-u3-slide="' + esc(s.id) + '">' +
 '<div class="u3-thumb">' + (s.imageUrl ? '<img src="' + esc(s.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>' +
 '<div class="mn"><div class="u3-name">' + esc(s.name) + '</div>' + (sub ? '<div class="u3-note sub">' + esc(sub) + '</div>' : '') + '</div>' +
 '<div class="ctl"><div class="u3-meta">' + chip(s.lang || 'EN', { kind: 'quiet' }) + (s.printing && !prints ? chip(s.printing) : '') + (arr(conds).length > 1 && !hidden ? '<select class="u3-condmini" data-u3-rawsel="cond" data-sid="' + esc(s.id) + '" aria-label="Condition">' + arr(conds).map(function (c) { return '<option value="' + esc(c) + '"' + (c === (s.condition || 'NM') ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' : (s.condition ? chip(s.condition) : '')) + qty + '</div>' + prints + '</div>' +
 '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(s.id) + '" aria-label="Take ' + esc(s.name) + ' off the list"><span>' + icon('close', 16) + '</span></button>' +
 '<div class="u3-val' + (pv ? ' pv-raw-value' : '') + '"><div class="v u3-num"' + (!s.buying ? ' data-tone="' + (s.ask || s.held ? 'warn' : 'neg') + '"' : s.pick ? ' data-tone="warn"' : '') + '>' + esc(hidden ? offerTextOf(s.pv) : stuck ? 'Not buying' : s.payText) + '</div>' + (hidden && offerTextOf(s.pv) ? '<div class="p">You Pay Them</div>' : '') + (!hidden && s.pctWords ? '<div class="p">' + esc(s.pctWords) + '</div>' : '') + (pv ? PreviewOffer.rawToggle(pv, open) : '') + '</div>' +
 rawRejection(s, hidden) + '</div>' +
-(open ? PreviewOffer.html(pv) : '') + (inPile && s.tools ? cardTools(s.tools, hidden) : '');
+(open ? PreviewOffer.html(pv) : '');
 }
 function gamesSeg(g) {
 g = g || {};
@@ -16282,7 +16306,7 @@ var loading = sl.filter(function (s) { return s.kind === 'loading'; })[0];
 var lines = sl.filter(function (s) { return s.kind === 'line'; });
 var busy = !!(check || failed || loading);
 var gamesRow = !hidden && m.games && !busy ? '<div class="u3-peekrow">' + gamesSeg(m.games) + '</div>' : '';
-var h = !busy && (r.cards || 0) > 0 ? '<div class="u3-peekrow" style="justify-content:space-between"><span class="u3-eyebrow">Raw &middot; ' + r.cards + (r.cards === 1 ? ' card' : ' cards') + (!hidden && (r.headText || r.payText) ? ' &middot; ' + esc(r.headLabel || 'You pay them') + ' <b class="u3-num" data-u3="rawhead" style="color:var(--u3-c-text)">' + esc(r.headText || r.payText) + '</b>' : '') + '</span></div>' : '';
+var h = !busy && m.pile && m.pile.count ? pileStrip({ pile: m.pile, hidden: hidden }) : '';
 h += oldLine(r.oldText, hidden || busy || !lines.some(function (s) { return s.buying; }) || lines.some(function (s) { return s.pv && s.pvOpen; }));
 h += gamesRow;
 if (r.note && !hidden) h += '<div class="u3-note u3-rawnote" role="status" data-u3="rawnote">' + esc(r.note) + '</div>';
@@ -16393,10 +16417,10 @@ return h;
 }
 function rowFoot(f) {
 var tags = arr(f.tags), facts = arr(f.facts).filter(Boolean);
-if (!tags.length && !facts.length && !f.fold) return '';
-return '<div class="u3-rfoot">' + tags.map(function (t) { return '<span class="u3-route" data-tone="' + esc(t.tone) + '">' + (t.icon ? icon(t.icon, 14) : '') + esc(t.text) + '</span>'; }).join('') +
-'<span class="u3-rfacts">' + esc(facts.join(' · ')) + '</span>' +
-(f.fold ? '<button type="button" class="u3-redit" data-u3-act="rowtools" data-key="' + esc(f.fold.id) + '" aria-expanded="' + (f.fold.open ? 'true' : 'false') + '">' + (f.fold.open ? 'Done' : 'Edit') + '</button>' : '') + '</div>';
+if (!tags.length && !facts.length && !f.fold && !f.more && !f.rm) return '';
+return '<div class="u3-rfoot">' + tags.map(function (t) { return '<span class="u3-route" data-tone="' + esc(t.tone) + '">' + (t.icon ? icon(t.icon, 14) : '') + esc(t.text) + '</span>'; }).join('') + (f.more || '') +
+(facts.length ? '<span class="u3-rfacts">' + esc(facts.join(' · ')) + '</span>' : '') +
+(f.fold || f.rm ? '<span class="u3-rend">' + (f.fold ? '<button type="button" class="u3-redit" data-u3-act="rowtools" data-key="' + esc(f.fold.id) + '" aria-expanded="' + (f.fold.open ? 'true' : 'false') + '">' + (f.fold.open ? 'Done' : 'Edit') + '</button>' : '') + (f.rm || '') + '</span>' : '') + '</div>';
 }
 function toolFacts(t, offerSaid) {
 var out = [];
@@ -16414,54 +16438,50 @@ if (gradeNum === String(r.grade || '') && !/\d/.test(gradeNum)) gradeNum = '';
 var rt = !hidden && r.route ? r.route : null, tags = [];
 if (rt) {
 if (rt.locked) tags.push({ tone: 'portal', icon: 'lock', text: rt.locked });
-else if (r.dest === 'portal' && rt.portal) tags.push({ tone: 'portal', icon: 'lock', text: (rt.sheet ? 'Portal lock' : 'Portal only') + (rt.portal.pct ? ' ' + rt.portal.pct : '') });
-else if (rt.sheet) tags.push({ tone: 'unl', icon: 'infinity', text: 'Unlimited' });
-else if (rt.portal) tags.push({ tone: 'portal', icon: 'lock', text: 'Portal only' + (rt.portal.pct ? ' ' + rt.portal.pct : '') });
-if (rt.onSheet) tags.push({ tone: 'ok', icon: 'check', text: 'On the sheet' });
+else if (r.dest === 'portal' && rt.portal && rt.sheet) tags.push({ tone: 'portal', icon: 'lock', text: 'Portal lock' + (rt.portal.pct ? ' ' + rt.portal.pct : '') });
+else if (rt.sheet && !rt.onSheet) tags.push({ tone: 'unl', icon: 'infinity', text: 'Unlimited' });
+if (rt.onSheet) tags.push({ tone: 'ok', icon: 'check', text: 'On sheet' });
 }
 var only = rt && !rt.sheet && !rt.locked && rt.portal && !r.dest ? rt.portal : null;
 var line = '';
 if (rt && rt.portal && !rt.locked && (only || (rt.portal.more && r.dest !== 'portal') || (r.dest === 'portal' && !rt.sheet))) {
-var words = only || !rt.sheet ? 'Lock it to buy it' : 'Portal lock pays ' + (rt.portal.pct ? rt.portal.pct + ' · ' : '') + rt.portal.payText;
-line = '<button type="button" class="u3-portalline" data-u3="portalline" data-u3-act="pick" data-key="' + esc(r.key) + '">' + icon('lock', 16) + '<span>' + esc(words) + '</span>' + icon('chevron', 16) + '</button>';
+var alone = only || !rt.sheet;
+var words = alone ? 'Portal only' + (rt.portal.pct ? ' ' + rt.portal.pct : '') + ' · Lock it to buy it' : 'Lock ' + (rt.portal.pct ? rt.portal.pct + ' · ' : '') + rt.portal.payText;
+line = '<button type="button" class="u3-route u3-portalline" data-tone="portal" data-u3="portalline" data-u3-act="pick" data-key="' + esc(r.key) + '" aria-label="' + esc((alone ? words : 'Portal lock pays ' + (rt.portal.pct ? rt.portal.pct + ', ' : '') + rt.portal.payText) + '. Open the card') + '">' + icon('lock', 14) + '<span>' + esc(words) + '</span></button>';
 }
-var foot = hidden ? '' : rowFoot({ tags: tags, facts: toolFacts(r.tools, !!r.offerText && (only || (!bad && !wait))), fold: r.tools && r.tools.fold || null });
-return '<div class="u3-pitem">' + pileRowCard(r, hidden, bad && !only, wait && !only, gradeNum, only) + foot + cardTools(r.tools, hidden) + line + '</div>';
+var rm = '<button type="button" class="u3-rm" data-u3-act="rm" data-key="' + esc(r.key) + '" data-cert="' + esc(r.cert) + '" data-grader="' + esc(r.grader) + '" aria-label="Remove ' + esc(r.name) + ' from the pile"><span>' + icon('close', 16) + '</span></button>';
+var foot = rowFoot(hidden ? { rm: rm } : { tags: tags, more: line, facts: toolFacts(r.tools, !!r.offerText && (only || (!bad && !wait))), fold: r.tools && r.tools.fold || null, rm: rm });
+return '<div class="u3-pitem">' + pileRowCard(r, hidden, bad && !only, wait && !only, gradeNum, only) + foot + cardTools(r.tools, hidden) + '</div>';
 }
 function pileRowCard(r, hidden, bad, wait, gradeNum, only) {
-return '<div class="u3-row u3-rowtap u3-prow" data-rm="1" data-u3-row="' + esc(r.key) + '" data-u3-act="pick" data-key="' + esc(r.key) + '" role="button" tabindex="0" aria-label="Show ' + esc(r.name) + ' again">' + thumbHtml(r.imageUrl, r.grader) +
-'<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, gradeNum, r.grade) + (r.set ? '<span>' + esc(r.set) + '</span>' : '') + '</div></div>' +
-'<div class="u3-val"><div class="v u3-num"' + (only ? ' data-tone="ice"' : bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + esc(only ? only.payText : r.payText || (r.pending ? 'Pricing' : '')) + '</div>' + (only ? '<div class="p">portal pays</div>' : !hidden && r.pctText && r.marketText && !bad && !wait ? '<div class="p">' + esc(r.pctText) + ' of ' + esc(r.marketText) + ' market</div>' : '') +
-(!hidden && r.offerText && !bad && !wait ? '<div class="u3-moffer u3-num" data-u3="rowoffer">offer ' + esc(r.offerText) + '</div>' : '') + (!hidden && r.flagText ? '<div class="u3-mflag">' + esc(r.flagText) + '</div>' : '') + '</div>' +
-'<button type="button" class="u3-rm" data-u3-act="rm" data-key="' + esc(r.key) + '" data-cert="' + esc(r.cert) + '" data-grader="' + esc(r.grader) + '" aria-label="Remove ' + esc(r.name) + ' from the pile"><span>' + icon('close', 16) + '</span></button></div>';
+var pct = !only && !hidden && r.pctText && r.marketText && !bad && !wait ? r.pctText + ' of ' + r.marketText : '';
+return '<div class="u3-row u3-rowtap u3-prow" data-u3-row="' + esc(r.key) + '" data-u3-act="pick" data-key="' + esc(r.key) + '" role="button" tabindex="0" aria-label="Show ' + esc(r.name) + ' again">' + thumbHtml(r.imageUrl, r.grader) +
+'<div><div class="u3-name">' + esc(r.name) + (r.number ? ' ' + esc(r.number) : '') + '</div><div class="u3-meta">' + gradeChip(r.grader, gradeNum, r.grade) + (pct ? '<span class="p">' + esc(pct) + '</span>' : !hidden && bad && r.why ? '<span data-u3="rowwhy">' + esc(r.why.charAt(0).toUpperCase() + r.why.slice(1)) + '</span>' : r.set ? '<span>' + esc(r.set) + '</span>' : '') + '</div></div>' +
+'<div class="u3-val"><div class="v u3-num"' + (only ? ' data-tone="ice"' : bad ? ' data-tone="neg"' : wait ? ' data-tone="warn"' : '') + '>' + (!hidden && r.offerText && !bad && !wait && !only ? GET_LABEL : '') + esc(only ? only.payText : r.payText || (r.pending ? 'Pricing' : '')) + '</div>' + (only ? '<div class="p">portal pays</div>' : '') +
+(!hidden && r.offerText && !bad && !wait ? '<div class="u3-moffer u3-num" data-u3="rowoffer">You pay ' + esc(r.offerText) + '</div>' : '') + (!hidden && r.flagText ? '<div class="u3-mflag">' + esc(r.flagText) + '</div>' : '') + '</div></div>';
 }
 function pileSheetActions(m) {
 var c = m.sheetCounts || {};
-var counts = [
-m.addable ? m.addable + ' ready for a sheet' : '',
+var words = [
 c.needLock ? c.needLock + (c.needLock === 1 ? ' needs a lock' : ' need a lock') : '',
 c.queued ? c.queued + ' in the 3 AM list' : '',
 c.locked ? c.locked + ' locked' : '',
 c.notBuying ? c.notBuying + ' not buying' : '',
 c.unpriced ? c.unpriced + ' without a price' : '',
+c.rawNot ? c.rawNot + ' raw not buying' : '',
+c.rawUnpriced ? c.rawUnpriced + ' raw without a price' : '',
 c.onSheet ? c.onSheet + ' already on ' + (c.onSheet === 1 ? 'a sheet' : 'sheets') : '',
 c.removing ? c.removing + ' pending removal' : '',
 c.badCert ? c.badCert + (c.badCert === 1 ? ' invalid cert' : ' invalid certs') : '',
 c.repeat ? c.repeat + (c.repeat === 1 ? ' repeat cert' : ' repeat certs') : ''
-].filter(Boolean);
-var words = counts.join(' · ') || 'No cards ready for a sheet';
-if (m.held && !m.addable) words = 'A new sheet needs a price. ' + (c.onSheet ? c.onSheet + ' already on ' + (c.onSheet === 1 ? 'a sheet.' : 'sheets.') : 'The prices come back by themselves.');
-else if (!m.addable) words += '. Scan a card with an offer to start a new sheet.';
-return '<p id="u3-pile-sheet-status" class="u3-note" role="status">' + esc(words) + '</p>' +
-'<div class="u3-acts">' + button('New sheet from this pile', 'pnewsheet', {
-kind: 'secondary', icon: 'plus', grow: true, disabled: !m.addable, describedBy: 'u3-pile-sheet-status'
-}) + '</div>';
+].filter(Boolean).join(' · ');
+return words ? '<p id="u3-pile-sheet-status" class="u3-note" role="status">' + esc(words) + '</p>' : '';
 }
 function oldLine(text, hidden) { return text && !hidden ? '<p class="u3-mnote u3-old" role="status" data-u3="oldrates">' + esc(text) + '</p>' : ''; }
 function moneyPair(t, hidden) {
 if (hidden) return '<div class="u3-mpair" data-one="1" data-u3="pair"><div data-ice="1"><small>Our offer</small><b class="u3-num" data-u3="pair-offer">' + esc(t.offerText) + '</b></div></div>';
 return '<div class="u3-mpair" data-u3="pair"><div><small>You Get Paid</small><b class="u3-num" data-u3="pair-pay">' + esc(t.payText) + '</b></div><div data-ice="1"><small>You Pay Them</small><b class="u3-num" data-u3="pair-offer">' + esc(t.offerText) + '</b></div></div>' +
-'<p class="u3-mnote" data-u3="pair-note">' + esc([t.makeText, t.countText, t.ofText].filter(Boolean).join(' · ')) + '</p>';
+'<p class="u3-mnote" data-u3="pair-note">' + esc([t.makeText, t.ofText, t.countText].filter(Boolean).join(' · ')) + '</p>';
 }
 RENDER.pile = function (m) {
 m = m || {};
@@ -16469,17 +16489,17 @@ var rows = arr(m.rows);
 var n = rows.length;
 var hidden = !!m.hidden;
 var rawLines = m.raw ? arr(m.raw.slides).filter(function (s) { return s.kind === 'line'; }) : [];
+var rawCount = rawLines.reduce(function (a, s) { return a + (s.quantity || 1); }, 0);
 var total = typeof m.total === 'number' ? m.total : n;
-var h = header('Pile', { back: 'tab:scan', right: CALC_DISC + '<button type="button" class="u3-disc" data-u3-act="hide" aria-label="' + (hidden ? 'Numbers are hidden' : 'Hide the numbers') + '">' + icon(hidden ? 'eye-off' : 'eye') + '</button>', sub: 'This visit · ' + total + (total === 1 ? ' card' : ' cards') + (m.sentCount ? ' · ' + m.sentCount + ' on the Sheet' : n ? ' · nothing sent yet' : '') });
-if (!n && !rawLines.length) return h + '<div class="u3-scroll">' + card(empty('Nothing in the pile yet', 'Scan a slab and it lands here with what it pays.', '', { icon: 'box', button: { text: 'Scan a slab', act: 'tab:scan' } })) + '</div>';
+var h = header('Pile', { back: 'tab:scan', right: CALC_DISC + '<button type="button" class="u3-disc" data-u3-act="hide" aria-label="' + (hidden ? 'Numbers are hidden' : 'Hide the numbers') + '">' + icon(hidden ? 'eye-off' : 'eye') + '</button>', sub: (n && rawLines.length ? (total - rawCount) + (total - rawCount === 1 ? ' slab' : ' slabs') + ' · ' + rawCount + ' raw' : total + (total === 1 ? ' card' : ' cards')) });
+if (!n && !rawLines.length) return h + '<div class="u3-scroll">' + card(empty('Nothing in the pile yet', 'Every card you scan for a seller lands here with its price. Add the pile to a sheet to keep it for the week.', '', { icon: 'box', button: { text: 'Scan a slab', act: 'tab:scan' } })) + '</div>';
 h += '<div class="u3-scroll">';
 if (m.added && !m.addable) h += '<section class="u3-block" data-u3="pile-added" role="status"><p style="display:flex;gap:8px;align-items:center;margin:0 0 10px;font-weight:700">' + icon('check', 20) + '<span>' + esc(m.added) + '</span></p><div class="u3-acts">' + button('View sheet', 'tab:sheet', { icon: 'sheet', grow: true }) + '</div></section>';
-h += '<p class="u3-note u3-pilewhy" data-u3="pile-why"><b>Pile</b>: the cards you are pricing for the seller in front of you right now. <b>Sheet</b>: where cards are saved for the week.</p>';
 if (n || (m.offerText && rawLines.length)) {
 h += '<section class="u3-block" data-u3="pile-total">';
 if (m.offerText || m.payText) h += oldLine(m.oldText, hidden);
 if (m.offerText) {
-h += moneyPair(m, hidden);
+h += moneyPair(m.canSheet && n ? { payText: m.payText, offerText: m.offerText, makeText: m.makeText, ofText: m.ofText } : m, hidden);
 } else if (m.payText) {
 h += '<div class="u3-eyebrow">' + esc(m.payLabel || 'You pay') + '</div><div class="u3-hero">' + heroNumber(m.payText, { size: 'md' }) +
 (!hidden && m.pctText ? '<div class="u3-pctcol"><div class="u3-pct u3-num" style="font-size:26px">' + esc(m.pctText) + '</div>' + (m.marketText ? '<div class="u3-of">of ' + esc(m.marketText) + ' market</div>' : '') + '</div>' : '') + '</div>';
@@ -16490,25 +16510,30 @@ h += '<p class="u3-note">No prices available</p>';
 }
 var po = hidden || m.offerText ? 0 : rows.filter(function (r) { return r.route && !r.route.sheet && !r.route.locked && r.route.portal; }).length;
 if (po) h += '<p class="u3-note" data-u3="pile-only">' + esc(po === 1 ? '1 card is portal only and not in this total.' : po + ' cards are portal only and not in this total.') + '</p>';
-if (m.canSheet && m.sheetNote && !hidden) h += '<p class="u3-note" data-u3="sheetnote">' + esc(m.sheetNote) + '</p>';
 if (m.canSheet && n) h += pileSheetActions(m);
 h += '</section>';
 if (n) h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-list">' + rows.map(function (r) { return pileRow(r, hidden); }).join('') + '</section>';
 if (m.checkNote) h += '<p class="u3-note" style="display:flex;gap:8px;align-items:flex-start;color:var(--u3-c-warn)">' + icon('alert', 18) + '<span>' + esc(m.checkNote) + '</span></p>';
 }
 if (rawLines.length) {
-h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-raw"><h2 style="padding:10px 0 2px">' + icon('box', 16) + 'Raw cards' + (!hidden && m.raw.payText && !m.offerText ? '<span style="margin-left:auto;font-weight:700">You pay them ' + esc(m.raw.payText) + '</span>' : '') + '</h2>' + rawLines.map(function (s) { return rawLineRow(s, hidden, false, m.raw && m.raw.conditions, true); }).join('') + '</section>';
+h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-raw"><h2 style="padding:10px 0 2px">' + icon('box', 16) + 'Raw cards' + (!hidden && m.raw.payText && !m.offerText ? '<span style="margin-left:auto;font-weight:700">You pay them ' + esc(m.raw.payText) + '</span>' : '') + '</h2>' + rawLines.map(function (s) { return rawPileRow(s, hidden, m.raw && m.raw.conditions, !!m.canSheet); }).join('') + '</section>';
 }
 h += '</div>';
 return h;
 };
+function newSellerWords(m) {
+var c = m.sheetCounts || { addable: m.addable }, k = function (w) { return c[w] || 0; };
+var n = m.canSheet ? k('addable') + k('needLock') + k('unpriced') + k('badCert') : 0, look = arr(m.raw && m.raw.slides).filter(function (s) { return s.kind !== 'line'; }).length;
+var lost = [n ? n + (n === 1 ? ' card is' : ' cards are') + ' not on a sheet yet.' : '', look ? look + (look === 1 ? ' raw card still needs' : ' raw cards still need') + ' a look on Scan.' : ''].filter(Boolean).join(' ');
+return lost ? lost + ' Clear the pile anyway?' : 'Clear the pile for a new seller? ' + (m.canSheet || (m.raw && arr(m.raw.slides).length) ? 'Your sheet keeps its cards.' : '');
+}
 function pileBar(m) {
 m = m || {};
 var n = arr(m.rows).length;
 if (!n && !(m.raw && arr(m.raw.slides).length)) return '';
-if (m.confirmNew) return '<p class="u3-note" role="status" data-u3="pnew" style="flex:1 1 100%;text-align:center;margin:0">Clear this pile for a new seller?</p>' +
+if (m.confirmNew) return '<p class="u3-note" role="status" data-u3="pnew" style="flex:1 1 100%;text-align:center;margin:0">' + esc(newSellerWords(m)) + '</p>' +
 button('Keep it', 'pnewno', { kind: 'secondary' }) + button('Yes, clear it', 'pnewyes', {});
-return button('New seller', 'pnew', { kind: 'secondary' }) + button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan' }) + (m.canSheet && m.addable ? button('Add all to sheet', 'psheet', { icon: 'sheet' }) : '');
+return button('New seller', 'pnew', { kind: 'secondary' }) + (m.canSheet && m.addable ? button('Add ' + m.addable + (m.addable === 1 ? ' slab' : ' slabs') + ' to sheet', 'psheet', { icon: 'sheet' }) : button('Scan next', 'tab:scan', { kind: 'secondary', icon: 'scan', grow: true }));
 }
 function greetingText(hour, name) {
 var h = Number(hour);
@@ -16878,34 +16903,28 @@ function pileCostBlock(p) {
 if (!p || !arr(p.items).length) return '';
 var items = arr(p.items), many = items.length > 1;
 var profitOf = function (it) { return isNum(it.paidCents) && isNum(it.payoutCents) ? it.payoutCents - it.paidCents : null; };
-var cell = function (label, text, tone) { return '<div class="c"><small>' + esc(label) + '</small><b class="u3-num"' + (tone ? ' data-tone="' + tone + '"' : '') + '>' + esc(text) + '</b></div>'; };
-var h = '';
-items.forEach(function (it) {
-var pr = profitOf(it);
-h += '<section class="u3-card u3-pcost" data-u3="pilecost" data-pile="' + esc(it.id) + '">' +
-(many || it.review ? '<div class="u3-pchd">' + (many ? '<b>Buy ' + esc(it.n) + '</b>' + (it.at ? '<span>' + esc(whenText(it.at)) + '</span>' : '') + '<span>' + esc(it.count) + (it.count === 1 ? ' card' : ' cards') + '</span>' : '') + (it.review ? chip('Check this cost', { tone: 'warn' }) : '') + '</div>' : '') +
-'<div class="u3-pcrow">' + cell('Paid for pile', isNum(it.paidCents) ? usd2(it.paidCents) : 'Not entered') + cell('Expected profit', pr === null ? '-' : usd2(pr), pr === null ? '' : pr < 0 ? 'neg' : 'pos') +
-(it.editing ? '' : '<button type="button" class="u3-link" data-u3-act="pcost:edit:' + esc(it.id) + '">' + icon('sheet', 16) + (isNum(it.paidCents) ? 'Edit cost' : 'Add cost') + '</button>') + '</div>';
-if (it.review) h += '<p class="u3-note" data-u3="pcost-review">Cards were taken off this buy. The cost you entered is kept. Check it, then Save.</p>';
-if (it.editing) {
-h += '<div class="u3-pcform"><label class="u3-fl"><span>Paid for pile ($)</span><input class="u3-in" data-pcost="1" data-u3-keep="pilecost" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="490.00" value="' + esc(it.draft || '') + '" aria-label="Paid for pile, in dollars"></label>' +
+var cell = function (label, text, tone) { return '<div class="c"><small>' + esc(label) + '</small> <b class="u3-num"' + (tone ? ' data-tone="' + tone + '"' : '') + '>' + esc(text) + '</b></div>'; };
+var form = function (it) {
+return '<div class="u3-pcform"><label class="u3-fl"><span>You paid ($)</span><input class="u3-in" data-pcost="1" data-u3-keep="pilecost" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="490.00" value="' + esc(it.draft || '') + '" aria-label="What you paid for these cards, in dollars"></label>' +
 '<p class="u3-note">Optional. One total for all these cards. ' + paidStays(p.google, true) + '</p>' +
 (it.err ? '<p class="u3-pcerr" role="alert" data-u3="pcost-err">' + esc(it.err) + '</p>' : '') +
 '<div class="u3-acts">' + button('Save', 'pcost:save:' + it.id, { icon: 'check', grow: true, sm: true }) + button('Cancel', 'pcost:cancel', { kind: 'secondary', grow: true, sm: true }) + '</div></div>';
-}
-h += '</section>';
-});
-if (many) {
+};
+var row = function (it) {
+var pr = profitOf(it);
+return '<div class="u3-pcost" data-u3="pilecost" data-pile="' + esc(it.id) + '">' +
+(many || it.review ? '<div class="u3-pchd">' + (many ? '<b>Buy ' + esc(it.n) + '</b><span>' + esc(it.count) + (it.count === 1 ? ' card' : ' cards') + '</span>' + (it.at ? '<span>' + esc(whenText(it.at)) + '</span>' : '') : '') + (it.review ? chip('Check this cost', { tone: 'warn' }) : '') + '</div>' : '') +
+'<div class="u3-pcrow">' + cell('You paid', isNum(it.paidCents) ? usd2(it.paidCents) : 'Not entered') + (pr === null ? '' : cell('Expected profit', usd2(pr), pr < 0 ? 'neg' : 'pos')) +
+(it.editing ? '' : '<button type="button" class="u3-link" data-u3-act="pcost:edit:' + esc(it.id) + '">' + (isNum(it.paidCents) ? 'Edit cost' : 'Add cost') + '</button>') + '</div>' +
+(it.review ? '<p class="u3-note" data-u3="pcost-review">Cards were taken off this buy. The cost you entered is kept. Check it, then Save.</p>' : '') + (it.editing ? form(it) : '') + '</div>';
+};
+if (!many) return row(items[0]);
 var costed = items.filter(function (it) { return isNum(it.paidCents); }).length;
+var busy = items.some(function (it) { return it.editing || it.review; }), open = !!p.open || busy;
 var allOk = costed === items.length && items.every(function (it) { return isNum(it.payoutCents); });
-if (allOk) {
-var paid = items.reduce(function (a, it) { return a + it.paidCents; }, 0), pay = items.reduce(function (a, it) { return a + it.payoutCents; }, 0), net = pay - paid;
-h += '<section class="u3-card u3-pcost" data-u3="pilecost-all"><div class="u3-pchd"><b>All buys</b></div><div class="u3-pcrow">' + cell('Paid', usd2(paid)) + cell('Expected profit', usd2(net), net < 0 ? 'neg' : 'pos') + '</div></section>';
-} else {
-h += '<p class="u3-note" data-u3="pilecost-all">' + esc(costed + ' of ' + items.length + ' costs entered') + '</p>';
-}
-}
-return h;
+var paid = items.reduce(function (n, it) { return n + (it.paidCents || 0); }, 0), pay = items.reduce(function (n, it) { return n + (it.payoutCents || 0); }, 0), net = pay - paid;
+return '<div class="u3-pcost" data-u3="pilecost-all"><div class="u3-pcrow">' + (allOk ? cell('You paid', usd2(paid)) + cell('Expected profit', usd2(net), net < 0 ? 'neg' : 'pos') : cell('You paid', costed + ' of ' + items.length + ' costs entered')) +
+'<button type="button" class="u3-link" data-u3-act="pcost:fold" aria-expanded="' + (open ? 'true' : 'false') + '"' + (busy ? ' disabled' : '') + '>' + items.length + ' buys' + icon('chevron', 16) + '</button></div></div>' + (open ? items.map(row).join('') : '');
 }
 function sheetRow(c, hidden, coll, titles, photos) {
 var nm = titles && titles[c.cert] ? titles[c.cert] : '';
@@ -16913,10 +16932,10 @@ var title = c.uiName ? esc(c.uiName) : nm ? esc(nm) : esc((c.grader ? String(c.g
 var paid = c.costCents;
 var pct = paid !== null && paid !== undefined && c.mvCents ? pctOf(paid, c.mvCents) : '';
 var sub = '';
-if (!hidden) sub = pct ? esc(pct) + ' of ' + esc(usd(c.mvCents)) + ' market' : c.mvCents ? 'Market ' + esc(usd(c.mvCents)) : c.why ? esc(c.why) : '';
+if (!hidden) sub = pct ? esc(pct) + ' of ' + esc(usd(c.mvCents)) : c.mvCents ? 'Market ' + esc(usd(c.mvCents)) : c.why ? esc(c.why) : '';
 if (c.bad) { title = 'Cert number missing'; sub = esc(c.bad); }
 if (c.lockChip && !c.bad && c.lockChip !== 'Locked') sub += (sub ? ' &middot; ' : '') + esc(c.lockChip);
-var right = '<div class="u3-val"><div class="v u3-num"' + (paid === null || paid === undefined ? ' data-tone="warn"' : '') + '>' + (paid === null || paid === undefined ? (c.payoutReview ? 'Payout under review' : 'No price') : esc(usd(paid))) + '</div></div>';
+var right = '<div class="u3-val"><div class="v u3-num"' + (paid === null || paid === undefined ? ' data-tone="warn"' : '') + '>' + (paid === null || paid === undefined ? (c.payoutReview ? 'Payout under review' : 'No price') : esc(usd2(paid))) + '</div></div>';
 var gr = c.grader ? String(c.grader).toUpperCase() + (c.uiGrade ? ' ' + c.uiGrade : '') : '';
 var tags = [];
 if (!hidden && !c.bad) { if (c.uiDest === 'locked' || c.lockChip === 'Locked') tags.push({ tone: 'portal', icon: 'lock', text: 'Locked' }); else if (c.uiDest === 'unl') tags.push({ tone: 'unl', icon: 'infinity', text: 'Unlimited' }); }
@@ -16924,30 +16943,26 @@ var facts = [coll && c.listName ? c.listName : '', c.uiBuy || ''];
 if (!hidden && c.uiOffer) facts.push('Offer ' + c.uiOffer);
 if (!hidden) facts = facts.concat(toolFacts(c.tools).filter(function (x) { return /^Paid/.test(x); }));
 return '<div class="u3-pitem"><button type="button" class="u3-row u3-srow u3-prow" data-u3-act="detail" data-key="' + esc(c.key) + '" data-u3-row="' + esc(c.key) + '" aria-label="Open ' + esc(nm || 'cert ' + c.cert) + '">' + thumbHtml(photos && photos[String(c.cert).replace(/^0+(?=\d)/, '')] || '', c.grader, nm || ((c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert)) +
-'<div class="u3-pmain"><div class="u3-name">' + title + '</div><div class="u3-meta"><span>' + esc([gr, c.uiSet || 'Added ' + dayText(c.at)].filter(Boolean).join(' \u00b7 ')) + '</span></div>' + (sub ? '<div class="u3-meta"><span class="p">' + sub + '</span></div>' : '') + '</div>' + right + '</button>' + rowFoot({ tags: tags, facts: facts, fold: !hidden && c.tools && c.tools.fold || null }) + cardTools(c.tools, hidden) + '</div>';
+'<div class="u3-pmain"><div class="u3-name">' + title + '</div><div class="u3-meta">' + (gr ? '<span class="u3-g">' + esc(gr) + '</span>' : '') + (sub ? '<span class="p">' + sub + '</span>' : '<span>' + esc('Added ' + dayText(c.at)) + '</span>') + '</div></div>' + right + '</button>' + rowFoot({ tags: tags, facts: facts, fold: !hidden && c.tools && c.tools.fold || null }) + cardTools(c.tools, hidden) + '</div>';
 }
 function rawSheetRow(r, hidden) {
-var pct = !hidden && r.pctWords ? r.pctWords : '';
-var sub = [r.num, r.set].filter(Boolean).join(' · ');
-var mk = !hidden && isNum(r.marketCents) && r.marketCents > 0 ? 'market ' + usd(r.marketCents) : '';
 var tags = !hidden && r.buying && !r.pick ? [{ tone: 'unl', icon: 'infinity', text: 'Unlimited' }] : [];
 var facts = hidden ? [] : toolFacts(r.tools).filter(function (x) { return /^Paid/.test(x); });
 var pvr = !hidden && r.pv ? r.pv : null, pvOpen = !!(pvr && r.pvOpen);
-var meta = chip('Raw', { kind: 'quiet' }) + chip(r.lang || 'EN', { kind: 'quiet' }) + (r.printing ? chip(r.printing) : '') + chip((r.condition || 'NM') + (r.quantity > 1 ? ' x' + r.quantity : ''));
-var why = rawRejection(r, hidden);
-return '<div class="u3-pitem"><div class="u3-row u3-rr u3-rsr" data-rm="1" data-u3-rawrow="' + esc(r.id) + '"><div class="u3-thumb u3-rthumb" data-u3-act="rawpick" data-sid="' + esc(r.id) + '">' + (r.imageUrl ? '<img src="' + esc(r.imageUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>' +
-'<div class="mn" data-u3-act="rawpick" data-sid="' + esc(r.id) + '"><div class="u3-name">' + esc(r.name) + '</div>' + (sub ? '<div class="u3-note sub">' + esc(sub) + '</div>' : '') + '<div class="u3-meta">' + meta + '</div></div>' +
-'<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(r.id) + '" aria-label="Take ' + esc(r.name) + ' off the Sheet"><span>' + icon('close', 16) + '</span></button>' +
-'<div class="u3-val"><div class="v u3-num"' + (r.held ? ' data-tone="warn"' : !r.buying ? ' data-tone="neg"' : r.pick ? ' data-tone="warn"' : '') + '>' + esc(r.payText || '') + '</div>' + ((pct || mk) ? '<div class="p">' + esc(pct || mk) + '</div>' : '') + (pvr ? PreviewOffer.rawToggle(pvr, pvOpen) : '') + '</div>' + why + '</div>' +
-rowFoot({ tags: tags, facts: facts, fold: !hidden && r.tools && r.tools.fold || null }) + (pvOpen ? PreviewOffer.html(pvr) : '') + cardTools(r.tools, hidden) + '</div>';
+var rm = '<button type="button" class="u3-rm" data-u3-raw="remove" data-sid="' + esc(r.id) + '" aria-label="Take ' + esc(r.name) + ' off the Sheet"><span>' + icon('close', 16) + '</span></button>';
+return '<div class="u3-pitem">' + rawRowHtml(r, hidden, {
+cls: ' u3-rowtap', attrs: ' data-u3-act="rawpick" data-sid="' + esc(r.id) + '" role="button" tabindex="0" aria-label="Open ' + esc(r.name) + '" data-u3-rawrow="' + esc(r.id) + '"',
+tone: r.held ? 'warn' : !r.buying ? 'neg' : r.pick ? 'warn' : '', pay: r.payText || '', pv: pvr, open: pvOpen, why: rawRejection(r, hidden), marketCents: r.marketCents
+}) +
+rowFoot({ tags: tags, facts: facts, fold: !hidden && r.tools && r.tools.fold || null, rm: rm }) + (pvOpen ? PreviewOffer.html(pvr) : '') + cardTools(r.tools, hidden) + '</div>';
 }
 function rawSheetBlock(raw, hidden, asking) {
 var h = '<div class="u3-sechd"><h2>Raw cards · ' + (raw.cards || 0) + '</h2>' + (asking ? '' : '<button type="button" class="u3-link" data-u3-act="clearraw">Clear raw cards</button>') + '</div>';
 h += '<section class="u3-card u3-plist" data-u3="raw-list">' + arr(raw.rows).map(function (r) { return rawSheetRow(r, hidden); }).join('') + '</section>';
 return h;
 }
-function sheetTotal(v, raw, hidden, label) {
-var t = v.totals || { count: 0, costed: 0, costCents: 0, bothMarketCents: 0, marketCents: 0, pct: null };
+function sheetTotal(v, raw, hidden, label, foot) {
+var t = v.totals || { count: 0, costed: 0, costCents: 0, bothCostCents: 0, bothMarketCents: 0, marketCents: 0, pct: null };
 var hasS = arr(v.cards).length > 0, hasR = !!(raw && arr(raw.rows).length);
 var rawKnown = hasR && isNum(raw.payCents);
 var slabPay = hasS && t.costed ? t.costCents : 0;
@@ -16958,16 +16973,16 @@ var market = (hasS ? t.marketCents || 0 : 0) + (hasR && !some ? raw.marketCents 
 var pctWord = function (n) { return (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10) + '%'; };
 var sPct = isNum(t.pct) ? pctWord(t.pct) : '';
 var rPct = rawKnown && isNum(raw.marketCents) ? pctOf(raw.payCents, raw.marketCents) : '';
-var of = function (pct, mk) { return !hidden && (pct || mk) ? '<span class="u3-of">' + (pct ? '<b data-u3-pct="1">' + esc(pct) + '</b> ' : '') + (mk ? 'of ' + esc(usd(mk)) + ' market value' : '') + '</span>' : ''; };
-var h = '<section class="u3-block u3-tot" data-u3="total"><div class="u3-tothd"><div><div class="u3-eyebrow">' + esc(label) + '</div><div class="u3-hero">' +
+var both = hasS && hasR, known = (hasS ? t.bothMarketCents || 0 : 0) + (rawKnown ? raw.marketCents || 0 : 0), knownPay = (hasS ? t.bothCostCents || 0 : 0) + (rawKnown ? raw.payCents : 0), pct = known > 0 && knownPay > 0 ? pctOf(knownPay, known) : '';
+var part = function (word, amount, p, attr) { return '<span data-u3="' + attr + '">' + word + ' <b class="u3-num">' + esc(amount) + '</b>' + (!hidden && p ? ' at <i data-u3-pct="1">' + esc(p) + '</i>' : '') + '</span>'; };
+var h = '<section class="u3-block u3-tot" data-u3="total"><div class="u3-tothd"><div class="u3-eyebrow">' + esc(label) + '</div><b class="u3-totn">' + (some ? t.count + ' of ' : '') + count + (count === 1 ? ' card' : ' cards') + '</b></div><div class="u3-hero">' +
 (!hasS && !rawKnown ? '<b role="status">' + (raw.unavailable ? 'Pricing unavailable' : raw.held ? 'No price yet' : 'Checking prices...') + '</b>' : heroNumber(usd(big) || '$0', { size: 'md', label: 'Offers total ' + (usd(big) || '$0') })) +
-'</div></div><div class="u3-totside"><b>' + (some ? t.count + ' of ' : '') + count + (count === 1 ? ' card' : ' cards') + '</b>' + (!hidden && market ? '<span class="u3-num">' + esc(usd(market)) + ' market</span>' : '') + '</div></div>';
-if (hasS) h += '<div class="u3-sub1" data-u3="sheet-total">' + icon('box', 18) + '<span>Slabs <b class="u3-num">' + esc(usd(slabPay) || '$0') + '</b></span>' + of(sPct, t.bothMarketCents) +
-(t.costed < t.count ? '<span class="u3-of">' + t.costed + ' of ' + t.count + ' with a price</span>' : '') + '</div>';
-if (hasR) h += '<div class="u3-sub1" data-u3="raw-total">' + icon('sheet', 18) + '<span>Raw ' + (rawKnown ? '<b class="u3-num">' + esc(usd(raw.payCents) || '$0') + '</b>' : '<b role="status">' + (raw.unavailable ? 'Pricing unavailable' : raw.held ? 'No price yet' : 'Checking prices...') + '</b>') + '</span>' + of(rPct, raw.marketCents) +
-(raw.picks ? '<span class="u3-of">' + raw.picks + ' to pick a version</span>' : '') + '</div>';
+'</div>';
+var lines = [!hidden && (known || market) ? '<span class="u3-num" data-u3="total-market">' + (pct ? '<i data-u3-pct="1">' + esc(pct) + '</i> of ' : '') + esc(usd(pct ? known : market)) + ' market</span>' : '', both ? part('Slabs', usd(slabPay) || '$0', sPct, 'sheet-total') : '', both || (hasR && !rawKnown && hasS) ? (rawKnown ? part('Raw', usd(raw.payCents) || '$0', rPct, 'raw-total') : '<span data-u3="raw-total">Raw <b role="status">' + (raw.unavailable ? 'Pricing unavailable' : raw.held ? 'No price yet' : 'Checking prices...') + '</b></span>') : '',
+hasS && t.costed < t.count ? '<span>' + t.costed + ' of ' + t.count + ' slabs with a price</span>' : '', hasR && raw.picks ? '<span>' + raw.picks + ' raw to pick a version</span>' : ''].filter(Boolean);
+if (lines.length) h += '<div class="u3-parts">' + lines.join('') + '</div>';
 if (hasR && raw.held && !hidden) h += '<p class="u3-mnote u3-old" role="status" data-u3="rawheld">' + esc(raw.held) + '</p>';
-return h + '</section>';
+return h + (foot || '') + '</section>';
 }
 function rawExportCard(m) {
 var raw = m.rawSheet;
@@ -17369,9 +17384,8 @@ if (!cards.length && !rawRows.length) {
 var lockedHere = /^Locked/i.test(String(v.name || ''));
 h += card(empty(lockedHere ? 'No locked cards on this sheet' : 'Nothing on this sheet yet', lockedHere ? 'Cards you lock go on the sheet for their lock week by themselves.' : 'Scan a slab or a raw card, then tap Add to Sheet and it shows up here with what it pays.', '', { icon: 'sheet', button: { text: 'Scan a card', act: 'tab:scan' } }), { id: 'empty' });
 }
-if (cards.length || rawRows.length) h += sheetTotal(v, rawRows.length ? m.rawSheet : null, hidden, 'On this sheet' + (v.name ? ' · ' + v.name : ''));
+if (cards.length || rawRows.length) h += sheetTotal(v, rawRows.length ? m.rawSheet : null, hidden, 'On this sheet' + (v.name ? ' · ' + v.name : ''), !hidden && cards.length ? pileCostBlock(m.piles) : '');
 if (cards.length) {
-if (!hidden && m.piles) h += pileCostBlock(m.piles);
 h += '<div class="u3-sechd"><h2>Slabs · ' + cards.length + '</h2></div>';
 h += '<section class="u3-card u3-plist" data-u3="sheet-list">' + cards.map(function (c) { return sheetRow(c, hidden, false, m.titles, m.photos); }).join('') + '</section>';
 }
@@ -18752,7 +18766,8 @@ reclassifyOther: reclassifyOther,
 const CONDITIONS = ['NM', 'LP', 'MP', 'HP', 'DMG'];
 const MAX_QUANTITY = 999;
 const NO_PRINTING = '?';
-const lineKey = (productId, printing, condition) => String(productId) + '|' + (printing ? String(printing) : NO_PRINTING) + '|' + String(condition);
+const lineKey = (productId, printing, condition, buy) => String(productId) + '|' + (printing ? String(printing) : NO_PRINTING) + '|' + String(condition) + (buy ? '|b' + buy : '');
+const buyOf = v => (Number.isInteger(v) && v > 0 && v < 1e6 ? v : 0);
 const centsOrNull = v => (Number.isInteger(v) ? v : null);
 const clampQty = n => Math.max(0, Math.min(MAX_QUANTITY, Math.floor(Number(n) || 0)));
 function cardFields(card) {
@@ -18789,14 +18804,15 @@ addedAt: Number.isFinite(raw.addedAt) ? raw.addedAt : 0,
 });
 if (raw.assumed === true && line.printing) line.assumed = true;
 if (raw.assumedStamp === true) line.assumedStamp = true;
-line.key = lineKey(line.productId, line.printing, line.condition);
+if (buyOf(raw.buy)) line.buy = buyOf(raw.buy);
+line.key = lineKey(line.productId, line.printing, line.condition, line.buy);
 return line;
 }
-function createSinglesList(initialLines) {
-let lines = [];
+function createSinglesList(initialLines, buyNow) {
+let lines = [], buy = buyOf(buyNow);
 for (const raw of Array.isArray(initialLines) ? initialLines : []) {
 const line = readLine(raw);
-if (line) merge(line);
+if (line) { merge(line); buy = Math.max(buy, line.buy || 0); }
 }
 function find(key) { return lines.find(l => l.key === key) || null; }
 function merge(line) {
@@ -18811,7 +18827,7 @@ const o = opts || {};
 const line = readLine(Object.assign(cardFields(card || {}), {
 printing: o.printing, assumed: o.assumed === true, assumedStamp: o.assumedStamp === true, condition: o.condition || 'NM', quantity: o.quantity == null ? 1 : o.quantity,
 marketCents: o.marketCents, lowCents: o.lowCents, priceSource: o.priceSource, priceAsOf: o.priceAsOf,
-addedAt: o.now,
+addedAt: o.now, buy: o.buy == null ? buy : o.buy,
 }));
 if (!line) return { line: null, merged: false };
 return merge(line);
@@ -18856,15 +18872,21 @@ return n;
 },
 remove(key) { const before = lines.length; lines = lines.filter(l => l.key !== key); return lines.length < before; },
 clear() { lines = []; },
+nextBuy() { return ++buy; },
+buyNow() { return buy; },
+current() { return this.lines().filter(l => (l.buy || 0) === buy); },
 get(key) { const l = find(key); return l ? Object.assign({}, l) : null; },
 lines() { return lines.slice().sort((a, b) => (b.addedAt - a.addedAt)).map(l => Object.assign({}, l)); },
-toJSON() { return { v: 1, lines: lines.map(l => Object.assign({}, l)) }; },
+toJSON() { return Object.assign({ v: 1, lines: lines.map(l => Object.assign({}, l)) }, buy ? { buy } : {}); },
 };
 }
 function fromJSON(saved) {
 let obj = saved;
 if (typeof saved === 'string') { try { obj = JSON.parse(saved); } catch (e) { obj = null; } }
-return createSinglesList(obj && Array.isArray(obj.lines) ? obj.lines : []);
+return createSinglesList(obj && Array.isArray(obj.lines) ? obj.lines : [], obj && obj.buy);
+}
+function joined(lines) {
+return createSinglesList((lines || []).map(l => { const c = Object.assign({}, l); delete c.buy; return c; })).toJSON().lines;
 }
 function tierRangeLabel(tier) {
 const from = '$' + (tier.from || 0).toLocaleString('en-US');
@@ -18982,6 +19004,7 @@ return { rows, totals };
 function exportBlockers(lines) {
 return (Array.isArray(lines) ? lines : []).filter(l => l && (!l.printing || l.assumedStamp === true)).map(l => l.key);
 }
+function forSeller(lines, buy) { return joined(lines).map(l => (buyOf(buy) ? Object.assign(l, { buy: buyOf(buy) }) : l)); }
 window.SinglesList = {
 CONDITIONS: CONDITIONS,
 MAX_QUANTITY: MAX_QUANTITY,
@@ -18989,6 +19012,8 @@ NO_PRINTING: NO_PRINTING,
 lineKey: lineKey,
 createSinglesList: createSinglesList,
 fromJSON: fromJSON,
+joined: joined,
+forSeller: forSeller,
 priceLines: priceLines,
 payoutOfExact: payoutOfExact,
 tierRangeLabel: tierRangeLabel,
@@ -20385,7 +20410,7 @@ function swapLineCard(pile, line, card, printing, live) {
 if (!line || !card || !printing) return null;
 var pr = priceFor(card, printing, live || {});
 var r = pile.add(card, { printing: printing, condition: line.condition, quantity: line.quantity, marketCents: pr.market, lowCents: pr.low,
-priceSource: pr.source, priceAsOf: pr.asOf, now: line.addedAt });
+priceSource: pr.source, priceAsOf: pr.asOf, now: line.addedAt, buy: line.buy || 0 });
 if (!r || !r.line) return null;
 pile.remove(line.key);
 return r.line;
@@ -20506,7 +20531,7 @@ var stamp = next.assumedStamp === true;
 var moves = printing !== line.printing || next.condition !== line.condition || (line.assumed === true && !assumed) || (line.assumedStamp === true && !stamp);
 if (line.quantity > pick.quantity) {
 if (!moves) return Object.assign({}, next, { lineKey: line.key });
-var moved = pile.add(next.card, Object.assign({ printing: printing, assumed: assumed, assumedStamp: stamp, condition: next.condition, quantity: pick.quantity }, price, { now: line.addedAt })).line;
+var moved = pile.add(next.card, Object.assign({ printing: printing, assumed: assumed, assumedStamp: stamp, condition: next.condition, quantity: pick.quantity }, price, { now: line.addedAt, buy: line.buy || 0 })).line;
 if (moved) {
 pile.setQuantity(line.key, line.quantity - pick.quantity);
 return Object.assign({}, next, { lineKey: moved.key });
@@ -20771,6 +20796,7 @@ function savePile(pile) {
 var s = needStorage();
 try {
 var prev = JSON.parse(s.getItem(PILE_KEY) || '{}');
+delete prev.buy;
 s.setItem(PILE_KEY, JSON.stringify(Object.assign({}, prev, pile.toJSON())));
 return true;
 } catch (e) { return false; }
@@ -23685,6 +23711,7 @@ var line = pile.get(sid.slice(2));
 if (!line || line.condition === cond) return;
 var p = flow.editPick(pile, pickOfLine(line), { condition: cond }, liveMap);
 if (p.lineKey) jumpTo = 'l:' + p.lineKey;
+if (peekKey === line.key) peekKey = p.lineKey;
 if (lastAdded && lastAdded.lineKey === line.key) lastAdded = p.lineKey ? p : null;
 commitPile();
 } else {
@@ -23915,6 +23942,7 @@ var was = line.key;
 var next = flow.swapLineCard(pile, line, card, printing, liveMap);
 if (!next) return;
 if (lastAdded && lastAdded.lineKey === was) lastAdded = null;
+if (peekKey === was) peekKey = next.key;
 jumpTo = 'l:' + next.key;
 commitPile();
 good();
@@ -24031,7 +24059,7 @@ closeSheets();
 openType(words);
 }
 function goNextAmber() {
-var lines = pile.lines();
+var lines = pile.current();
 var to = deck.nextAmber(deck.slides(lines, queue), deckCur);
 if (!to || to === deckCur) return;
 tick();
@@ -24043,6 +24071,7 @@ var line = pile.get(key);
 if (!line || !printing) return;
 var p = flow.editPick(pile, pickOfLine(line), { printing: printing, assumedStamp: false }, liveMap);
 if (p.lineKey) jumpTo = 'l:' + p.lineKey;
+if (peekKey === key) peekKey = p.lineKey;
 if (lastAdded && lastAdded.lineKey === key) lastAdded = p.lineKey ? p : null;
 commitPile();
 good();
@@ -24366,7 +24395,7 @@ if (wasLast) lastAdded = lastAddedFrom = null;
 commitPile();
 showToast('Removed: ' + flow.cardLabel(line), function () {
 var r = pile.add(line, { printing: line.printing, assumed: line.assumed === true, assumedStamp: line.assumedStamp === true, condition: line.condition, quantity: line.quantity, marketCents: line.marketCents,
-lowCents: line.lowCents, priceSource: line.priceSource, priceAsOf: line.priceAsOf, now: line.addedAt });
+lowCents: line.lowCents, priceSource: line.priceSource, priceAsOf: line.priceAsOf, now: line.addedAt, buy: line.buy || 0 });
 var back = r && r.line ? r.line.key : null;
 if (back && wasLast && !lastAdded) { lastAdded = Object.assign({}, wasLast, { lineKey: back }); lastAddedFrom = wasFrom; }
 if (back) jumpTo = 'l:' + back;
@@ -24435,7 +24464,7 @@ el.confirm.hidden = true;
 try {
 var C = window.IOPCollections;
 if (C && typeof C.releaseOpen === 'function') {
-var k = C.releaseOpen({ v: 1, lines: pile.toJSON().lines });
+var k = C.releaseOpen({ v: 1, lines: window.SinglesList.joined(pile.toJSON().lines) });
 if (k && k.kept === 'failed') { bad(); showToast(k.why + ' The list was not cleared.', null, true); return; }
 }
 } catch (e) { }
@@ -24454,8 +24483,33 @@ closeSheets(true);
 say('New seller: the list is empty.');
 render();
 }
+function nextSeller() {
+if (!rawCurrent()) { showToast(rawConflict, null, true); return false; }
+ensureEngine();
+closeZoom();
+el.confirm.hidden = true;
+seller++;
+clearShots();
+queue = [];
+loading = []; placed = {}; ownPhotos = {}; syncPending();
+flips = {}; itemOpts = {};
+lastAdded = lastAddedFrom = null; peekKey = null;
+pile.nextBuy();
+commitPile();
+saveQueue();
+closeSheets(true);
+render();
+return true;
+}
+var peekKey = null, peekHad = {};
+function peekMarks() { return pile.current().map(function (l) { return l.key + ':' + l.quantity; }).concat(queue.concat(loading).map(function (x) { return x.id; })); }
+function peek(sid) {
+peekKey = sid && String(sid).indexOf('l:') === 0 ? String(sid).slice(2) : null;
+peekHad = {};
+if (peekKey && pile) peekMarks().forEach(function (k) { peekHad[k] = true; });
+}
 function copyList() {
-var lines = pile.lines();
+var lines = window.SinglesList.joined(pile.lines());
 var blockers = window.SinglesList.exportBlockers(lines);
 if (blockers.length) { bad(); showToast('Pick a version for ' + flow.plural(blockers.length, 'card') + ' first', null, true); return; }
 var textOut = flow.shareText(lines, settings ? flow.pricePile(lines, payBy()) : null);
@@ -24540,13 +24594,13 @@ if (k < 1) window.requestAnimationFrame(step);
 }
 function render() {
 if (!on || !flow) return;
-var lines = pile.lines();
+var lines = pile.current();
 var priced = settings ? flow.pricePile(lines, payBy()) : null;
 renderCam();
 var slides = renderDeck(lines, priced);
 renderSlabs();
 renderReview(lines, priced, slides);
-renderVersions(lines);
+renderVersions(pile.lines());
 var rs = ratesState === 'loading' ? 'loading' : ratesState === 'failed' ? 'failed' : 'live';
 try { fitOneIfMoved(); } catch (e) { }
 backMoved();
@@ -24567,8 +24621,12 @@ function trayShows() { return on && one() ? pileShownNow : null; }
 function rawIsUp() { return !!on && (rawUpNow || trayUpNow); }
 function v3Model() {
 if (!on || !flow || !one()) return null;
-var lines = pile.lines();
-var priced = settings ? flow.pricePile(lines, payBy()) : null;
+var mine = pile.current(), lines = mine, all = pile.lines();
+var seen = peekKey ? pile.get(peekKey) : null;
+if (seen && mine.some(function (l) { return l.key === peekKey; })) seen = null;
+if (seen && peekMarks().some(function (k) { return !peekHad[k]; })) { peekKey = null; seen = null; }
+if (seen) lines = [seen].concat(mine);
+var priced = settings ? flow.pricePile(all, payBy()) : null;
 var byKey = {};
 if (priced) priced.rows.forEach(function (r) { byKey[r.key] = r; });
 var hidden = sellerHidden();
@@ -24579,6 +24637,7 @@ if (s.kind === 'line') {
 var line = pile.get(s.key);
 if (!line) return null;
 var row = byKey[s.key], lp = flow.linePay(row);
+if (seen && s.key === peekKey) o.past = true;
 o.name = motion.displayName(line.name, line.num); o.num = line.num ? String(line.num) : ''; o.set = flow.setTitle(line.setName) || line.setAbbr || '';
 o.imageUrl = line.productId ? flow.imageUrl(line.productId) : ''; o.lang = line.lang === 'ja' ? 'JP' : line.kind === 'magic' ? 'MTG' : 'EN';
 o.printing = line.printing ? flow.printingLabel(line.printing) : ''; o.condition = line.condition; o.quantity = line.quantity;
@@ -24593,7 +24652,7 @@ o.rejectionNote = flow.rejectionNote(row, line, settings);
 var lcard = cardOfLine(line), lpr = flow.printingsOf(lcard);
 o.multi = lpr.length > 1;
 if (lpr.length > 1) o.printings = lpr.map(function (p) { return { val: p, label: flow.printingLabel(p), on: p === line.printing }; });
-if (!line.printing && settings && lpr.length) { var lq = flow.variantQuotes(lines, lcard, { skipKey: line.key, condition: line.condition, quantity: 1 }, settings, liveMap); o.pickable = lq.some(function (q) { return q.buying; }); }
+if (!line.printing && settings && lpr.length) { var lq = flow.variantQuotes(all, lcard, { skipKey: line.key, condition: line.condition, quantity: 1 }, settings, liveMap); o.pickable = lq.some(function (q) { return q.buying; }); }
 } else if (s.kind === 'check') {
 var item = queued(s.qid);
 if (!item) return null;
@@ -24618,7 +24677,7 @@ if (card.groupId === 24722 || card.groupId === 24837 || /30th Celebration/i.test
 o.condition = oo.condition; o.quantity = oo.quantity;
 if (/^Check the logo/.test(o.hint)) o.hint = 'Stamped copies are not bought. Check the logo.';
 var plist = !off && flow.buysCard(buyLanguages(), card) ? flow.printingsOf(card) : [];
-var quotes = settings && !off ? flow.variantQuotes(lines, card, { condition: oo.condition, quantity: 1 }, settings, liveMap) : null;
+var quotes = settings && !off ? flow.variantQuotes(all, card, { condition: oo.condition, quantity: 1 }, settings, liveMap) : null;
 var buyer = function (p) { var qq = quotes ? quotes.filter(function (x) { return x.printing === p; })[0] : null; return !quotes || !!(qq && qq.buying); };
 if (fo.list.length > 1) {
 var ix = [0, 1, 2, 3].filter(function (n) { return n < fo.list.length; });
@@ -24642,7 +24701,7 @@ o.printing = psel;
 o.printings = plist.map(function (p) { return { val: p, label: flow.printingLabel(p), on: p === psel, buy: buyer(p) }; });
 if (settings && psel) {
 var prc = flow.priceFor(card, psel, liveMap);
-var prow = flow.pickQuote(lines, { card: card, printing: psel, condition: oo.condition, quantity: oo.quantity, lineKey: null }, prc, payBy());
+var prow = flow.pickQuote(all, { card: card, printing: psel, condition: oo.condition, quantity: oo.quantity, lineKey: null }, prc, payBy());
 o.marketCents = prc.market == null ? null : prc.market;
 var pfig = flow.offerFigures(prow);
 if (pfig) { o.payCents = pfig.payCents; o.payText = flow.fmt(pfig.payCents); o.offerBasis = pfig.basis; o.offerRate = pfig.rate; }
@@ -24661,8 +24720,17 @@ o.qid = fi.id; o.reason = fi.reason ? String(fi.reason) : ''; o.retryable = !!(f
 }
 return o;
 }).filter(Boolean);
-var t = priced ? priced.totals : null;
-return { slides: out, hidden: hidden, held: lines.length || queue.length ? heldWords() : '', payCents: t && lines.length && !heldWords() ? t.payoutCents : null, payText: t && lines.length && !heldWords() ? flow.fmt(t.payoutCents) : '', marketCents: t ? t.acceptedMarketCents : null, cards: lines.reduce(function (a, l) { return a + l.quantity; }, 0), conditions: flow.CONDITIONS.slice(), note: v3note && v3note.until > now() ? v3note.text : '' };
+var t = null;
+if (priced) {
+t = { payoutCents: 0, acceptedMarketCents: 0 };
+mine.forEach(function (l) {
+var r = byKey[l.key];
+if (!r || r.outcome !== 'priced') return;
+t.payoutCents += r.lineCents;
+if (typeof l.marketCents === 'number' && isFinite(l.marketCents)) t.acceptedMarketCents += l.marketCents * l.quantity;
+});
+}
+return { all: all.map(function (l) { return 'l:' + l.key + ':' + l.addedAt; }), slides: out, hidden: hidden, held: lines.length || queue.length ? heldWords() : '', payCents: t && mine.length && !heldWords() ? t.payoutCents : null, payText: t && mine.length && !heldWords() ? flow.fmt(t.payoutCents) : '', marketCents: t ? t.acceptedMarketCents : null, cards: mine.reduce(function (a, l) { return a + l.quantity; }, 0), conditions: flow.CONDITIONS.slice(), note: v3note && v3note.until > now() ? v3note.text : '' };
 }
 function v3Act(sid, act, val) {
 if (!flow || !sid || (!on && act !== 'remove')) return false;
@@ -24739,7 +24807,7 @@ result.count = arg.count;
 var changed = switching || map[id] !== doc.lines;
 if (changed) {
 var C = window.IOPCollections;
-if (C && C.releaseOpen && C.releaseOpen({ v: 1, lines: doc.lines }).kept === 'failed') return fail;
+if (C && C.releaseOpen && C.releaseOpen({ v: 1, lines: window.SinglesList.joined(doc.lines) }).kept === 'failed') return fail;
 }
 doc.lines = map[id]; doc.rawSheet = id;
 doc.rawOther = Object.keys(map).filter(function (k) { return k !== id && map[k].length; })
@@ -24791,7 +24859,7 @@ function plainDollars(c) { return c == null ? '' : flow.fmt(c).replace(/[$,]/g, 
 function v3SheetText(kind) {
 if (!host || !allowed()) return { ok: false, words: 'Raw cards are not on for this login.' };
 try { ensureEngine(); } catch (e) { return { ok: false, words: 'Raw cards are not ready yet.' }; }
-var lines = pile.lines();
+var lines = window.SinglesList.joined(pile.lines());
 if (!lines.length) return { ok: false, words: 'No raw cards on the Sheet yet.' };
 var blockers = window.SinglesList.exportBlockers(lines);
 if (blockers.length) return { ok: false, words: 'Pick a version for ' + flow.plural(blockers.length, 'card') + ' first.' };
@@ -25155,11 +25223,11 @@ return '<button type="button" class="sc-sg-ver iop-press" data-id="' + card.prod
 function currentList() {
 if (!host) return null;
 ensureEngine();
-var lines = pile.lines();
+var lines = window.SinglesList.joined(pile.lines());
 var priced = settings ? flow.pricePile(lines, payBy()) : null;
 var t = priced ? priced.totals : null;
 return {
-v: 1, lines: pile.toJSON().lines, toCheck: flow.toCheckCount(queue), blockers: window.SinglesList.exportBlockers(lines),
+v: 1, lines: window.SinglesList.joined(pile.toJSON().lines), toCheck: flow.toCheckCount(queue), blockers: window.SinglesList.exportBlockers(lines),
 totals: {
 cards: lines.reduce(function (a, l) { return a + l.quantity; }, 0),
 marketCents: t ? t.acceptedMarketCents : null, payoutCents: t && !heldWords() ? t.payoutCents : null, pickLines: t ? t.pickLines : window.SinglesList.exportBlockers(lines).length,
@@ -25173,14 +25241,16 @@ var s = snapshot && typeof snapshot === 'object' ? snapshot : {};
 var lines = Array.isArray(s.lines) ? s.lines : s.list && Array.isArray(s.list.lines) ? s.list.lines : [];
 seller++;
 clearShots();
-pile = flow.pileFrom({ lines: lines });
+var buy = pile.buyNow();
+pile = flow.pileFrom({ lines: window.SinglesList.forSeller(lines, buy), buy: buy });
 queue = [];
 loading = []; placed = {}; ownPhotos = {}; syncPending();
 flips = {}; itemOpts = {};
 lastAdded = lastAddedFrom = null;
 liveMap = flow.freshLive(liveMap, now());
 deckIds = []; deckAt = 0; deckCur = null;
-var focus = opts && typeof opts.focus === 'string' && pile.get(opts.focus) ? 'l:' + opts.focus : null;
+var at = opts && typeof opts.focus === 'string' ? opts.focus + (buy ? '|b' + buy : '') : '';
+var focus = at && pile.get(at) ? 'l:' + at : null;
 jumpTo = focus || deck.nextAmber(deck.slides(pile.lines(), []), null);
 commitPile();
 saveQueue();
@@ -25286,7 +25356,7 @@ cameraState: cameraState, say: sayFrom, openType: openType, slabTaken: slabTaken
 backWanted: backWanted, back: backStep,
 rawCount: rawCount, trayShows: trayShows, isUp: rawIsUp,
 v3: function (sid, act, val) { return act === undefined ? v3Model() : v3Act(sid, act, val); },
-newSeller: function () { newSeller(); },
+newSeller: function () { newSeller(); }, nextSeller: nextSeller, peek: peek,
 rawSheets: rawSheets,
 games: gamesInfo, gameSwitch: gameSwitch,
 v3Sheet: function (act, kind) { return act === 'text' ? v3SheetText(kind) : v3Sheet(); },
@@ -27328,20 +27398,19 @@ function panelSaveWords() {
 var s = toPicked ? book.get(toPicked) : null;
 if (el['to-save'] && s) el['to-save'].textContent = 'Save to ' + s.name;
 }
-function panelDress(panel, newOnly) {
+function panelDress(panel) {
 var on = !!(panel && panel.host && panel.host.appendChild && el['to-x'] && el.to.setAttribute);
 toPanel = on ? panel : null;
 if (!el['to-x']) return;
 el['to-x'].hidden = !on;
 if (!on) {
 if (toHome && el.to.parentNode !== toHome) toHome.appendChild(el.to);
-if (el.to.removeAttribute) { el.to.removeAttribute('data-u3-panel'); el.to.removeAttribute('data-only'); }
+if (el.to.removeAttribute) el.to.removeAttribute('data-u3-panel');
 return;
 }
 if (!toHome) toHome = el.to.parentNode;
 if (el.to.parentNode !== panel.host) panel.host.appendChild(el.to);
 el.to.setAttribute('data-u3-panel', '1');
-if (newOnly) el.to.setAttribute('data-only', '1'); else el.to.removeAttribute('data-only');
 var rows = panel.rows || [];
 el['to-cards'].innerHTML = rows.map(function (r) {
 return '<div class="u3-tocard"><div class="u3-thumb">' + (r.imageUrl ? '<img src="' + escHtml(r.imageUrl) + '" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</div>' +
@@ -27349,22 +27418,18 @@ return '<div class="u3-tocard"><div class="u3-thumb">' + (r.imageUrl ? '<img src
 }).join('');
 el['to-costwrap'].hidden = !!panel.hidden;
 el['to-cost'].value = '';
-el['to-save'].hidden = !!newOnly;
-toPicked = null;
-if (!newOnly) { var open = book.open(); toPicked = open ? open.id : null; }
+var open = book.open();
+toPicked = open ? open.id : null;
 panelSum();
 }
-function openAddPicker(input, onConfirm, newOnly, panel) {
+function openAddPicker(input, onConfirm, panel) {
 if (!canAdd()) return false;
 var certs = distinctCerts(input);
 if (!certs.length) return false;
 ensureBook();
 toPending = certs;
 toOnConfirm = onConfirm || null;
-el['to-title'].textContent = newOnly ? 'New sheet from this pile' : 'Add to sheet';
-el['to-sub'].textContent = plural(certs.length, 'cert', 'certs') + ' from this pile.' +
-(newOnly ? '' : ' Pick a list, or start a new one.');
-el['to-list'].hidden = !!newOnly;
+el['to-sub'].textContent = plural(certs.length, 'cert', 'certs') + ' from this pile. Pick a list, or start a new one.';
 if (el['to-paid']) {
 if (el['to-paid-wrap']) el['to-paid-wrap'].hidden = !!toOnConfirm;
 el['to-paid'].value = '';
@@ -27374,10 +27439,8 @@ el['to-preview'].textContent = '';
 el['to-preview'].className = 'sc-sh-to-preview';
 }
 el['to-name'].value = window.SheetBook.defaultName(now());
-panelDress(panel, newOnly);
-if (toPanel && !newOnly) el['to-name'].value = '';
-if (el['to-new']) el['to-new'].textContent = toPanel && newOnly ? 'Save to new sheet' : 'New sheet';
-if (toPanel) el['to-title'].textContent = newOnly ? 'New sheet from this pile' : 'Add to sheet';
+panelDress(panel);
+if (toPanel) el['to-name'].value = '';
 renderPicker();
 panelSaveWords();
 if (!toPanel && host.layout.parentNode && el.to.parentNode === host.layout) host.layout.parentNode.appendChild(el.to);
@@ -27770,7 +27833,7 @@ offReset();
 sync.unlink().then(function () { linkNote('Stopped. Your Google Sheet was left exactly as it is.'); renderSync(); });
 }
 return {
-onSheet: function (cert) { try { return !!(v3Ready() && book.whereIs(String(cert == null ? '' : cert).replace(/^0+(?=d)/, ''))); } catch (e) { return false; } },
+onSheet: function (cert) { try { return !!(v3Ready() && book.whereIs(String(cert == null ? '' : cert).replace(/^0+(?=\d)/, ''))); } catch (e) { return false; } },
 canAdd: canAdd, lists: lists, addCerts: addCerts, addBatch: addBatch, addLocked: addLocked, openAddPicker: openAddPicker,
 attach: attach, activate: paneActivate, deactivate: paneDeactivate, refresh: refresh, isOn: isOn,
 enter: enter, leave: leave, scanned: scanned, v3: v3,
@@ -29702,7 +29765,12 @@ return { v: 1, lines: C.readLines(raw) };
 },
 openList: function (snapshot) {
 var s = store();
-try { if (s) s.setItem('iopSinglesPile', JSON.stringify(Object.assign({}, JSON.parse(s.getItem('iopSinglesPile') || '{}'), { v: 1, lines: C.readLines(snapshot) }))); } catch (e) { return false; }
+try {
+if (s) {
+var held = JSON.parse(s.getItem('iopSinglesPile') || '{}'), L = window.SinglesList, lines = C.readLines(snapshot);
+s.setItem('iopSinglesPile', JSON.stringify(Object.assign({}, held, { v: 1, lines: L && L.forSeller ? L.forSeller(lines, held.buy) : lines })));
+}
+} catch (e) { return false; }
 return true;
 },
 price: function () { return null; },
@@ -30699,6 +30767,7 @@ slabTaken: call('slabTaken'), barcodeSeen: call('barcodeSeen'), slabTick: call('
 trayUp: call('trayUp'), backWanted: call('backWanted', false), back: call('back', false),
 rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null), backoff: call('backoff', null), ratesSaved: call('ratesSaved', false),
 games: call('games', null), gameSwitch: call('gameSwitch', null),
+nextSeller: call('nextSeller', false), peek: call('peek'),
 };
 })(window.SinglesPane);
 var SheetPane = (function (pane) {
@@ -33181,6 +33250,7 @@ var LOOKUP_RETRY_MS = 12000;
 var LOOKUP_BODY_MS = 15000;
 var LOOKUP_TOTAL_MS = 20000;
 var scanQueue = [];
+var pileSeller = 0;
 var slabPending = [];
 function pendKeyOf(cert, grader) { return 'pending:' + pileMetaKey(String(grader || '').toLowerCase(), Certs.certKey(String(cert))); }
 function pendFind(cert, grader) {
@@ -33433,7 +33503,13 @@ return false;
 busy = true;
 renderLoading(cert, grader);
 lookupStarted(cert, grader);
+var forSeller = pileSeller, gone = function () {
+if (forSeller === pileSeller) return false;
+busy = false; lookupEnded(cert); removePending(pendKeyOf(cert, grader));
+return true;
+};
 ensureSettings().then(function (ready) {
+if (gone()) return;
 if (!ready.ok) {
 busy = false;
 var failed = [];
@@ -33448,6 +33524,7 @@ return;
 if (!session) { busy = false; renderNotSignedIn(cert, grader); return; }
 prefetchAverage(cert, grader);
 return lookupFor(cert, grader).then(function (r) {
+if (gone()) return;
 busy = false;
 lookupEnded(cert);
 if (!r.res.ok) {
@@ -33466,6 +33543,7 @@ if (ux3) ux3.lastAns = { cert: Certs.certKey(cert), at: Date.now() };
 plTake(cert, grader, lookup, r.body.lock);
 onLookup(cert, grader, lookup);
 }, function (e) {
+if (gone()) return;
 busy = false;
 if (e && e.cancelled) { lookupEnded(cert); removePending(pendKeyOf(cert, grader)); return; }
 if (e && e.signedOut) { renderNotSignedIn(cert, grader, Signal.SIGNED_OUT_MESSAGE); return; }
@@ -35195,6 +35273,14 @@ var o = ux3OfferLine(mm);
 if (o) words.push(o);
 return words;
 }
+function ux3RowWhy(e) { return ux3WhyKept(e) || (e && e.price && e.price.rejected && e.price.why ? String(e.price.why) : ''); }
+function ux3WhyKept(e) {
+var p = e && e.price;
+if (!p || typeof WeakMap !== 'function') return ux3WhyNot(e);
+if (!ux3WhyKept.of) ux3WhyKept.of = new WeakMap();
+if (!ux3WhyKept.of.has(p)) ux3WhyKept.of.set(p, ux3WhyNot(e));
+return ux3WhyKept.of.get(p);
+}
 function ux3WhyNot(e) {
 try {
 if (!e || !e.price || !e.price.rejected || (e.price.why !== PriceCore.REJECT_WHY && e.price.why !== PriceCore.REJECT_WHY_FAMILY)) return '';
@@ -35349,7 +35435,7 @@ p.certs.forEach(function (ct) { var c = present[ct]; if (c && typeof c.costCents
 var ed = ux3.pileEdit && ux3.pileEdit.id === p.id ? ux3.pileEdit : null;
 return { id: p.id, n: i + 1, certs: p.certs.slice(), at: p.at || ux3BuyTime(p.id), count: p.certs.length, payoutCents: known ? sum : null, paidCents: p.cents, review: p.review, editing: !!ed, err: ed ? ed.err || '' : '', draft: ed ? ed.draft : '' };
 });
-return items.length ? { sheetId: visit.id, items: items, google: ux3ProvOn() } : null;
+return items.length ? { sheetId: visit.id, items: items, google: ux3ProvOn(), open: ux3.buysOpen === visit.id } : null;
 }
 function arr0(a) { return Array.isArray(a) ? a : []; }
 function ux3BuyTime(id) { var n = parseInt(String(id || '').slice(1, 9), 36); return n > 1.5e12 && n < 4e12 ? n : null; }
@@ -35360,6 +35446,7 @@ if (rest === 'cancel') { ux3.pileEdit = null; ux3Render(); return; }
 var m = rest.split(':'), kind = m[0], id = m.slice(1).join(':');
 try { var raw = SheetPane.v3(); sid = raw && raw.open ? raw.open.id : null; } catch (e) { sid = null; }
 if (!sid) return;
+if (kind === 'fold') { ux3.buysOpen = ux3.buysOpen === sid ? '' : sid; ux3Render(); return; }
 var cur = pb.list(sid).filter(function (p) { return p.id === id; })[0];
 if (!cur) { ux3.pileEdit = null; ux3Render(); return; }
 if (kind === 'edit') { ux3.pileEdit = { id: id, err: '', draft: typeof cur.cents === 'number' ? (cur.cents / 100).toFixed(2) : '' }; ux3Render(); return; }
@@ -35479,7 +35566,7 @@ return;
 if (s.kind !== 'line') return;
 keys.push('r:' + s.id + ':' + s.offerAddedAt);
 s.pv = ux3PvModel(book, PreviewOffer.raw(s));
-if (s.pv) { var rm = ux3RawMoney(s), q = s.pv.quote; s.pv.how = ['Weekly sheet: ' + money(q.basis) + ' x ' + rm.payPct + '%' + (q.qty > 1 ? ' = ' + money(q.paid) + ', x ' + q.qty : '') + ' = ' + money(rm.payCents) + '.', ux3OfferLine(rm)].filter(Boolean); }
+if (s.pv) { var rm = ux3RawMoney(s), q = s.pv.quote; s.pv.how = ['Weekly sheet: ' + money(q.basis) + ' x ' + rm.payPct + '%' + (q.qty > 1 ? ' = ' + money(Math.round(rm.payCents / q.qty)) + ', x ' + q.qty : '') + ' = ' + money(rm.payCents) + '.', ux3OfferLine(rm)].filter(Boolean); }
 s.pvOpen = !!s.pv && s.pv.quote.key === ux3PvRawOpen;
 });
 var sum = 0, have = 0, miss = 0;
@@ -35489,7 +35576,7 @@ var c = s.pv && PreviewOffer.comparison(s.pv.quote, s.pv.pref.cut, s.pv.pref.exa
 if (c && ux3Num(c.offer)) { sum += c.offer; have++; } else miss++;
 });
 if (have) { raw.headLabel = miss ? 'You get paid' : 'You pay them'; raw.headText = miss ? raw.payText : money(sum); }
-book.keep('r:', keys);
+book.keep('r:', keys.concat((raw.all || []).map(function (k) { return 'r:' + k; })));
 }
 function ux3OfferKey() { return currentKey || (lkOn() && lk.item && lk.item.cert ? String(lk.item.cert) : null); }
 function ux3RawCarryBefore(sid) {
@@ -35822,7 +35909,7 @@ if (Date.now() - ux3.camOffAt > 1200) m.camera = { off: true, text: 'Turn it on,
 } else ux3.camOffAt = 0;
 } catch (e) { }
 if (m.phase === 'card') ux3CardExtra(m);
-if (!m.noPile && !lkOn()) {
+if ((!m.noPile || m.raw) && !lkOn()) {
 try {
 var rawAll = null; try { rawAll = SinglesPane.v3(); } catch (eR) { rawAll = null; }
 var all = ux3PileMoney(rawAll);
@@ -35899,7 +35986,7 @@ if (mm.basisCents > 0) { row.marketText = money(mm.basisCents).replace(/\.00$/, 
 return mm;
 }
 function ux3PileMoney(raw) {
-var t = { pay: 0, offer: 0, market: 0, cards: 0, counted: 0 };
+var t = { pay: 0, offer: 0, market: 0, cards: 0, counted: 0, rawNot: 0, rawUnpriced: 0 };
 function add(mm, n, mk) {
 t.cards += n;
 if (!mm || mm.payCents === null || mm.offerCents === null) return;
@@ -35911,7 +35998,7 @@ if (!mm.dest) { var fg = ux2BatchFigures(c); if (fg.has && fg.shown.payoutCents 
 add(mm, 1, mm.basisCents || 0);
 });
 try {
-(raw && raw.slides || []).forEach(function (s) { if (s.kind !== 'line') return; var mm = ux3RawMoney(s), n = s.quantity || 1; add(mm, n, mm.basisCents ? mm.basisCents * n : 0); });
+(raw && raw.slides || []).forEach(function (s) { if (s.kind !== 'line' || s.past) return; var mm = ux3RawMoney(s), n = s.quantity || 1, was = t.counted; add(mm, n, mm.basisCents ? mm.basisCents * n : 0); if (t.counted === was) t[s.buying || s.held || s.ask || (s.pick && s.pickable !== false) ? 'rawUnpriced' : 'rawNot'] += n; });
 } catch (e) { }
 return t;
 }
@@ -35941,17 +36028,16 @@ per[key] = { market: money(fg.fig.marketCents).replace(/\.00$/, ''), pct: Ux2.pc
 sheetCounts.unpriced += pm.rows.filter(function (r) { return r.pending; }).length;
 var raw = null;
 try { raw = SinglesPane.v3(); } catch (e) { raw = null; }
+if (raw && raw.slides) raw.slides = raw.slides.filter(function (s) { return !s.past; });
 ux3PvRaw(raw);
 var all = ux3PileMoney(raw);
-try { (raw && raw.slides || []).forEach(function (s) { if (s.kind === 'line') { var pd = ux3PaidModel('r:' + s.id); if (pd) { pd.id = 'r:' + s.id; s.tools = { id: 'r:' + s.id, paid: pd }; } } }); } catch (eT) { }
-var sheetSum = 0, sheetN = 0, seen2 = {};
-pile.list().forEach(function (c) { var fg = ux2BatchFigures(c); if (ux3PileSheetStatus(c, pileMetaKey(c.grader, c.certKey), fg, seen2) === 'addable') { sheetSum += fg.shown.payoutCents; sheetN++; } });
+try { (raw && raw.slides || []).forEach(function (s) { if (s.kind === 'line') { var pd = ux3PaidModel('r:' + s.id); if (pd) pd.id = 'r:' + s.id; s.tools = ux3Fold({ id: 'r:' + s.id, paid: pd || undefined }); } }); } catch (eT) { }
 var mkAll = all.market;
+sheetCounts.rawNot = all.rawNot; sheetCounts.rawUnpriced = all.rawUnpriced;
 return {
 oldText: sellerMode ? '' : ux3OldTotal(pm.count, raw && raw.slides.length),
 total: all.cards, offerText: all.counted ? money(all.offer) : '', makeText: all.counted ? ux3Makes(all.pay, all.offer) : '', countText: all.counted && all.counted < all.cards ? all.counted + ' of ' + all.cards + ' cards counted' : '',
 ofText: mkAll > 0 && all.pay > 0 ? Ux2.pctText(Math.round(all.pay / mkAll * 1000) / 10) + ' of ' + money(mkAll).replace(/\.00$/, '') + ' market' : '',
-sheetNote: sheetN && sheetSum !== all.pay ? 'Add all to sheet records the weekly sheet payout. Sheet total ' + money(sheetSum) + '.' : '',
 count: pm.count, payText: all.counted ? money(all.pay) : hasPrice ? pm.total || money(pay) : '', payLabel: ux2PayLabel() === 'We pay' ? 'You get paid' : 'Your offer', hidden: !!sellerMode,
 marketText: mkAll > 0 ? money(mkAll).replace(/\.00$/, '') : '', pctText: mkAll > 0 && all.pay > 0 ? Ux2.pctText(Math.round(all.pay / mkAll * 1000) / 10) : '', underText: mkAll > all.pay && all.pay > 0 ? money(mkAll - all.pay).replace(/\.00$/, '') : '',
 held: all.counted || hasPrice ? '' : (raw && raw.held) || (pm.rows.some(function (r) { return heldPrice(r.key); }) ? RateWeek.WORDS.none : ''),
@@ -35964,7 +36050,7 @@ route: r.pending ? null : ux3Route(r.key),
 key: r.key, name: r.name, number: r.number, set: r.set, grade: r.grade, cert: r.cert, grader: r.grader, imageUrl: r.imageUrl,
 payText: st && st.text ? String(st.text).replace(/^(Your offer|We pay)\s+/, '') : '', payKind: st && (st.kind === 'chk' || st.kind === 'no') ? st.kind : '',
 marketText: r.market || (per[r.key] ? per[r.key].market : ''), pctText: r.pct || (per[r.key] ? per[r.key].pct : ''), pending: r.pending,
-tools: tools
+why: st && st.kind === 'no' ? ux3RowWhy(pileEntry(r.key)) : '', tools: tools
 };
 ux3RowMoney(row);
 return row;
@@ -36301,13 +36387,13 @@ if (f && f.lc) o.lockChip = f.lc;
 if ((o.mvCents === null || o.mvCents === undefined)) o.why = f ? (f.miss || 'No market value yet') : (lkLocks(lk.mode) && !ux3Offline() ? 'Looking up the value' : 'No market value yet');
 return o;
 });
-var t = { count: cards.length, costed: 0, costCents: 0, marketCents: 0, bothMarketCents: 0, pct: null };
+var t = { count: cards.length, costed: 0, costCents: 0, marketCents: 0, bothCostCents: 0, bothMarketCents: 0, pct: null };
 cards.forEach(function (c) {
 var hasMv = typeof c.mvCents === 'number', hasPay = typeof c.costCents === 'number';
 if (hasMv) t.marketCents += c.mvCents;
-if (hasPay) { t.costed++; t.costCents += c.costCents; if (hasMv) t.bothMarketCents += c.mvCents; }
+if (hasPay) { t.costed++; t.costCents += c.costCents; if (hasMv) { t.bothCostCents += c.costCents; t.bothMarketCents += c.mvCents; } }
 });
-if (t.bothMarketCents > 0) t.pct = Math.round(cards.filter(function (c) { return typeof c.costCents === 'number' && typeof c.mvCents === 'number'; }).reduce(function (s, c) { return s + c.costCents; }, 0) / t.bothMarketCents * 1000) / 10;
+if (t.bothMarketCents > 0) t.pct = Math.round(t.bothCostCents / t.bothMarketCents * 1000) / 10;
 return Object.assign({}, list, { cards: cards, totals: t });
 }
 var ux3g = { uid: '', sync: null };
@@ -36418,7 +36504,7 @@ function ux3ProvAddNote() {
 try {
 var el = document.querySelector('#sc-sh-to-costwrap .u3-tonote'), was = el.getAttribute('data-was') || el.textContent;
 el.setAttribute('data-was', was);
-el.textContent = ux3ProvOn() ? 'One total for all the cards here. ' + Ux3.paidStays(true, true) : was;
+el.textContent = ux3ProvOn() ? 'One total for all the cards here. ' + Ux3.paidStays(true, true).replace(/ Never in .*$/, '') : was;
 } catch (e) { }
 }
 function ux3RawSheet(act, kind) { try { var rp = window.SinglesPane; return rp && typeof rp.v3Sheet === 'function' ? rp.v3Sheet(act, kind) : null; } catch (e) { return null; } }
@@ -36468,7 +36554,7 @@ try { ux3SheetRowWords(m); } catch (eW) { }
 return m;
 }
 function ux3SheetRowWords(m) {
-var open = m.visit, buys = m.piles && m.piles.items.length > 1 ? m.piles.items : [];
+var open = m.visit, buys = m.piles && m.piles.open && m.piles.items.length > 1 ? m.piles.items : [];
 var byCert = {};
 try { pile.list().forEach(function (c) { byCert[String(c.cert)] = pileMeta[pileMetaKey(c.grader, c.certKey)]; }); } catch (e) { }
 arr0(open && open.cards).forEach(function (c) {
@@ -36677,7 +36763,8 @@ function ux3SellerModel() {
 var out = { cards: [], sig: '', checking: false, failed: false };
 var rawCards = function (raw, only) {
 ux3PvRaw(raw);
-(raw && raw.slides || []).forEach(function (s) {
+var all = raw && raw.slides || [], past = only ? [] : all.filter(function (s) { return s.past; });
+(past.length ? past : all.filter(function (s) { return !s.past; })).forEach(function (s) {
 if (s.kind === 'loading') out.checking = true;
 else if (s.kind === 'line' || (s.kind === 'check' && !only)) { out.cards.push(ux3SellerRaw(s)); out.sig += '|r:' + s.id + ':' + (s.quantity || 1); }
 });
@@ -37124,7 +37211,7 @@ if (sellerMode && tab !== 'scan' && tab !== 'pile') return;
 ux3CalcAct('close');
 if (tab !== ux3.tab) {
 try { if (ux3.parts.main && ux3.tab !== 'scan') (ux3.scrollAt = ux3.scrollAt || {})[ux3.tab] = ux3.parts.main.scrollTop || 0; } catch (e) { }
-if (ux3.tab === 'scan') { ux3.rawFocus = null; ux3.picked = false; ux3.batchCard = null; }
+if (ux3.tab === 'scan') { ux3.rawFocus = null; SinglesPane.peek(null); ux3.picked = false; ux3.batchCard = null; }
 }
 if (tab === 'settings' && ux3.tab !== 'settings' && ux3.tab !== 'help' && ux3.tab !== 'system') {
 ux3.setFrom = ux3.tab || 'scan';
@@ -37485,11 +37572,12 @@ if (act === 'pnew' || act === 'pnewno') { ux3.pileNew = act === 'pnew'; ux3Rende
 if (act === 'pnewyes') {
 ux3.pileNew = false;
 ux3.pileDone = '';
+var rawGone = true;
+try { if (SinglesPane.rawAllowed()) rawGone = SinglesPane.nextSeller() !== false; } catch (eN) { }
+if (!rawGone) { ux3Toast('Raw cards changed in another window. Reopen this page, then clear the pile.'); ux3Render(); return; }
 if (dom.clearYes) dom.clearYes.click();
-try { if (SinglesPane.rawAllowed()) SinglesPane.newSeller(); } catch (e) { }
 ux3Render(); return;
 }
-if (act === 'pnewsheet') { ux3AddToSheet(null, 'new'); return; }
 }
 function ux3CalcEl() { try { return ux3.root.querySelector('[data-u3-calcp]'); } catch (e) { return null; } }
 function ux3CalcKeys(ev) {
@@ -37591,6 +37679,7 @@ ux3Render();
 }
 function ux3RawPick(sid) {
 try {
+SinglesPane.peek(sid);
 var rr = SinglesPane.v3();
 var sl = rr && rr.slides ? rr.slides.filter(function (s) { return s.id === sid; })[0] : null;
 if (SinglesPane.kind() !== 'raw') SinglesPane.setKind('raw', { tap: true });
@@ -37598,6 +37687,7 @@ if (sl) ux3PvRawOpen = 'r:' + sl.id + ':' + sl.offerAddedAt;
 } catch (e) { }
 ux2.last = '';
 ux3SetTab('scan');
+SinglesPane.peek(sid);
 ux3.rawFocus = sid; ux3.picked = true; ux3.stop = 'full';
 ux3Render();
 }
@@ -37656,11 +37746,11 @@ ux3Render();
 function ux3AddPanel(items, keys) {
 ux3ProvAddNote();
 try {
-var total = 0, hide = !!sellerMode;
+var total = 0, added = 0, hide = !!sellerMode;
 var rows = items.map(function (it, i) {
 var meta = pileMeta[keys[i]] || {}, t = CardView.shortCard(meta.card || (String(it.grader || '').toUpperCase() + ' ' + it.cert));
 var skip = String(it.cert).charAt(0) === '0';
-if (!skip) total += it.costCents;
+if (!skip) { total += it.costCents; added++; }
 return { name: [t.card, t.number].filter(Boolean).join(' '), imageUrl: CardView.photoSrc(meta.facts && meta.facts.imageUrl) || lkPhotoOf(it.cert) || '',
 price: hide ? '' : skip ? 'Not added' : money(it.costCents),
 detail: hide ? '' : skip ? 'Cert starts with 0' : it.marketCents ? Ux2.pctText(Math.round(it.costCents / it.marketCents * 1000) / 10) + ' of ' + money(it.marketCents).replace(/\.00$/, '') : '' };
@@ -37671,13 +37761,13 @@ host: ux3.root, rows: rows, hidden: hide,
 read: function (text) { var r = PreviewOffer.parseCost(text); return { cents: r.error || r.empty ? null : r.cents, error: r.error || '' }; },
 sum: function (cost) {
 var net = cost === null || cost === undefined ? null : total - cost;
-return '<div class="u3-sum"><span>Expected payout</span><b>' + say(total) + '</b></div><div class="u3-sum"><span>Expected profit</span><b' + (net === null ? '' : ' data-tone="' + (net < 0 ? 'neg' : 'pos') + '"') + '>' + (net === null ? '-' : say(net)) + '</b></div>';
+return '<div class="u3-sum"><span>Expected payout' + (added > 1 ? ', ' + added + ' slabs' : '') + '</span><b>' + say(total) + '</b></div>' + (net === null ? '' : '<div class="u3-sum"><span>Expected profit</span><b data-tone="' + (net < 0 ? 'neg' : 'pos') + '">' + say(net) + '</b></div>');
 }
 };
 } catch (e) { return null; }
 }
 function ux3AddToSheet(only, mode) {
-var single = mode === 'single', batch = mode === 'batch', newOnly = mode === 'new';
+var single = mode === 'single', batch = mode === 'batch';
 var fromPile = !single && !batch;
 var items = [], keys = [], left = 0, seen = {};
 if (single && lkOn() && lk.item) {
@@ -37739,7 +37829,7 @@ setTimeout(function () { if (ux3.added === only) { ux3.added = null; ux2.dismiss
 }
 try {
 if (single) added(SheetPane.addBatch(items));
-else if (!SheetPane.openAddPicker(items, added, newOnly, ux3AddPanel(items, keys))) added(null);
+else if (!SheetPane.openAddPicker(items, added, ux3AddPanel(items, keys))) added(null);
 } catch (e) {
 added(null);
 }
@@ -40250,8 +40340,10 @@ dom.clearYes.addEventListener('click', function () {
 stopAllAveragePolls();
 pile.clear();
 pileMeta = {};
-if (ux3PvStore) ux3PvStore.keep('s:', []);
-slabPending = slabPending.filter(function (p) { return p.state === 'pricing'; });
+if (ux3PvStore) ux3PvStore.keep('s:', ux3PvStore.keys('s:').filter(function (k) { var m = /^s:([a-z]*):(\d+)(~p)?$/.exec(k); return !!m && ux3Sheeted({ grader: m[1], certKey: m[2] }); }));
+pileSeller++;
+scanQueue.length = 0; slabPending = [];
+if (slowCert) lookupEnded(slowCert.cert);
 pileAdjust = PileRates.emptyAdjust();
 closeRates();
 closeEditor();
