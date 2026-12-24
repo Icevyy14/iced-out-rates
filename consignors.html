@@ -17,9 +17,11 @@
 
 <link rel="icon" type="image/png" href="vendor/brand/penguin-icon-180.png">
 <link rel="apple-touch-icon" href="vendor/brand/penguin-icon-180.png">
+<link rel="preconnect" href="https://ppfhgrurquvlyabtymbq.supabase.co" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
 <style>
  
 html{touch-action:manipulation}
@@ -56,7 +58,7 @@ html.iop-standalone body{padding-top:env(safe-area-inset-top);padding-left:env(s
  
 *{box-sizing:border-box;margin:0;padding:0;}
 body{background:var(--bg);color:var(--text);font-family:var(--font-ui);min-height:100vh;overflow-x:hidden;}
-::-webkit-scrollbar{width:6px;} ::-webkit-scrollbar-track{background:var(--s1);} ::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px;}
+::-webkit-scrollbar{width:6px;} ::-webkit-scrollbar-track{background:var(--sb-track, var(--s1));} ::-webkit-scrollbar-thumb{background:var(--sb-thumb, var(--border));border-radius:3px;}
  
 html::before{
 content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
@@ -1942,7 +1944,9 @@ fromFormRows: fromFormRows,
 'use strict';
 'use strict';
 const TZ = 'America/New_York';
-const WEEK_START = Object.freeze({ weekday: 5, hour: 20, minute: 0 });
+const WEEK_START = Object.freeze({ weekday: 5, hour: 18, minute: 0 });
+const SIX_PM_FROM = '2026-12-25';
+const startHour = key => (key >= SIX_PM_FROM ? WEEK_START.hour : 20);
 const WEEKDAY = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 const fmt = new Intl.DateTimeFormat('en-US', {
 timeZone: TZ, hourCycle: 'h23',
@@ -1974,15 +1978,17 @@ const ms = toMs(input);
 if (ms === null) return null;
 const p = parts(ms);
 let back = (p.wd - WEEK_START.weekday + 7) % 7;
-const secondOfDay = p.h * 3600 + p.mi * 60 + p.s;
-if (back === 0 && secondOfDay < WEEK_START.hour * 3600 + WEEK_START.minute * 60) back = 7;
+const pad = n => String(n).padStart(2, '0');
+const keyOf = (y, m, d) => String(y).padStart(4, '0') + '-' + pad(m) + '-' + pad(d);
+if (back === 0 && p.h < startHour(keyOf(p.y, p.m, p.d))) back = 7;
 const fri = new Date(Date.UTC(p.y, p.m - 1, p.d - back));
 const fy = fri.getUTCFullYear(), fm = fri.getUTCMonth() + 1, fd = fri.getUTCDate();
 const next = new Date(Date.UTC(fy, fm - 1, fd + 7));
-const start = wallToInstant(fy, fm, fd, WEEK_START.hour, WEEK_START.minute);
-const end = wallToInstant(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), WEEK_START.hour, WEEK_START.minute);
-const pad = n => String(n).padStart(2, '0');
-return { start, end, label: 'Week of Fri ' + fm + '/' + fd, key: String(fy).padStart(4, '0') + '-' + pad(fm) + '-' + pad(fd) };
+const key = keyOf(fy, fm, fd);
+const ny = next.getUTCFullYear(), nm = next.getUTCMonth() + 1, nd = next.getUTCDate();
+const start = wallToInstant(fy, fm, fd, startHour(key), WEEK_START.minute);
+const end = wallToInstant(ny, nm, nd, startHour(keyOf(ny, nm, nd)), WEEK_START.minute);
+return { start, end, label: 'Week of Fri ' + fm + '/' + fd, key };
 }
 function previousWeek(week) {
 return weekOf(week.start.getTime() - 1);
@@ -1995,6 +2001,7 @@ weekOf: weekOf,
 previousWeek: previousWeek,
 nextWeek: nextWeek,
 WEEK_START: WEEK_START,
+SIX_PM_FROM: SIX_PM_FROM,
 TZ: TZ,
 };
 })();
