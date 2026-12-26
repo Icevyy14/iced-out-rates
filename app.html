@@ -6160,12 +6160,12 @@ function isSpecialTitle(title, year, settings, lenient) {
 const raw = String(title ?? '');
 const t = plainWords(raw);
 if (!t) return false;
-if (/[★☆]/.test(raw)) return true;
-if (hasWord(t, 'gold star')) return true;
+const words = (settings && settings.specialKeywords) || [];
+if ((/[★☆]/.test(raw) || hasWord(t, 'gold star')) && words.some(w => /^gold stars?$/.test(plainWords(w)))) return true;
 if (hasWord(t, 'e reader') || hasWord(t, 'ereader') || hasWord(t, 'e card') || hasWord(t, 'ecard') || hasWord(t, 'e series')) return true;
 if ((year === 2002 || year === 2003) && hasWord(t, 'holo') && /(^| )h[0-9]{1,2}( |$)/.test(t)) return true;
 if ((year == null || (year >= 2001 && year <= 2003)) && E_CARD_JP_SETS.some(w => hasWord(t, w))) return true;
-return ((settings && settings.specialKeywords) || []).some(w => {
+return words.some(w => {
 const k = plainWords(w);
 if (!k || !(' ' + t + ' ').includes(' ' + k + ' ')) return false;
 if (year != null && settings && Number.isFinite(settings.vintageMaxYear) && year > settings.vintageMaxYear) return false;
@@ -6175,6 +6175,17 @@ return true;
 }
 function isSpecial(slab, settings) {
 return isSpecialTitle(slab.title, slab.year ?? null, settings, false);
+}
+const E_READER_SETS = { specialKeywords: ['Expedition', 'Aquapolis', 'Skyridge'] };
+const englishOnly = (row, settings) => { const list = row.languages || settings.buyLanguages; return Array.isArray(list) && list.length === 1 && list[0] === 'english'; };
+function englishDoubt(slab) {
+const names = [slab.title].concat(Array.isArray(slab.titles) ? slab.titles : []).filter(n => plainWords(n));
+if (names.some(n => languageOf(n) !== 'English')) return 'no';
+const year = slab.year ?? null;
+if (!names.some(n => isSpecialTitle(n, year, E_READER_SETS, false))) return null;
+const words = names.map(plainWords);
+if (words.some(t => E_CARD_JP_SETS.some(w => hasWord(t, w)))) return 'no';
+return slab.fullName === false || (year != null && year < 2002) || words.some(t => /\b(?:2001|japan|jp|(?:1st|first) ed(?:ition|n)?)\b/.test(t)) ? 'unclear' : null;
 }
 const UNOFFICIAL_BRANDS = ['topsun', 'top sun', 'carddass', 'card dass', 'amada', 'calbee', 'bandai'];
 function isUnofficialPokemon(slab) {
@@ -6388,6 +6399,7 @@ const now = opts?.now ?? Date.now();
 const buy = buySideOf(settings);
 let sawAnyValue = false;
 let needsSale = false;
+let unclear = false;
 let chosen = null;
 const hits = [];
 for (const row of orderedRates(settings.rates)) {
@@ -6397,6 +6409,7 @@ if (basisCents != null) sawAnyValue = true;
 if (basisCents == null && (basis === 'avg3' || basis === 'last')) needsSale = true;
 if (basisCents == null) continue;
 if (!rowMatches(row, slab, basisCents, settings, now)) continue;
+if (englishOnly(row, settings)) { const doubt = englishDoubt(slab); if (doubt) { unclear = unclear || doubt === 'unclear'; continue; } }
 const hit = {
 row, rateName: row.label, pct: row.pct, basis, basisCents,
 payoutCents: money.pctOf(basisCents, row.pct),
@@ -6414,6 +6427,7 @@ return onLowestSale(chosen, slab);
 }
 return capClvHit(chosen, slab, settings);
 }
+if (unclear) return { rejected: true, buySide: true, why: REJECT_WHY_LANGUAGE, ...(slab.fullName === false ? { dataGap: true } : {}) };
 if (!sawAnyValue) {
 const hasValue = typeof slab.clvCents === 'number' && slab.clvCents > 0;
 return { rejected: true, why: hasValue && needsSale ? REJECT_WHY_SALES : REJECT_WHY_NO_VALUE, dataGap: true };
