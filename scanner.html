@@ -12277,9 +12277,10 @@ return dollarsPlain(min) + ' to ' + dollarsPlain(max);
 }
 function rulesText(x) {
 var parts = [];
-if (x && x.minGrade !== null && x.minGrade !== undefined) parts.push('Grade ' + x.minGrade + '+');
-if (x && x.minConf !== null && x.minConf !== undefined) parts.push('Conf ' + x.minConf + '+');
+if (x && hasNum(x.minGrade) && Number(x.minGrade) > 0) parts.push('Grade ' + x.minGrade + '+');
+if (x && hasNum(x.minConf) && Number(x.minConf) > 0) parts.push('Conf ' + x.minConf + '+');
 if (x && x.certRule === 'seven') parts.push('7+ certs');
+else if (x && x.certRule === 'any' && parts.length) parts.push('Any cert');
 return parts.join(' · ');
 }
 function youGetSpan(pct, high) {
@@ -12649,7 +12650,8 @@ else if (!gradeOk) reason = 'Grade ' + haveGrade + ' is under the ' + needGrade 
 else if (typeof item.reason === 'string' && item.reason) reason = item.reason;
 }
 var confText = have === null && need === null ? '' : 'Confidence ' + (have === null ? 'unknown' : have + '/5') + (need !== null ? '. Lock needs ' + need + '/5 or more.' : '.');
-return { have: have, need: need, haveGrade: haveGrade, needGrade: needGrade, confOk: confOk, gradeOk: gradeOk, state: state,
+var certRule = item.allocation && (item.allocation.certRule === 'seven' || item.allocation.certRule === 'any') ? item.allocation.certRule : '';
+return { have: have, need: need, certRule: certRule, haveGrade: haveGrade, needGrade: needGrade, confOk: confOk, gradeOk: gradeOk, state: state,
 stateText: state === 'locked' ? 'Locked' : state === 'queued' ? 'Queued for 3 AM' : state === 'lockable' ? 'Lockable' : 'Not lockable', confText: confText, reason: reason };
 }
 function stateOfRange(r) {
@@ -13545,11 +13547,7 @@ if (!roomy) return 'Almost full: still pays this rate until a range fills';
 return 'Holds while a range has room' + (ov.length ? '. ' + pctText(ov[0]) + (ov.length > 1 ? ' to ' + pctText(ov[ov.length - 1]) : '') + ' once a range is full' : '');
 }
 function rulesOf(g) {
-var parts = [];
-if (hasNum(g.minGrade) && Number(g.minGrade) > 0) parts.push('Grade ' + g.minGrade + '+');
-if (hasNum(g.minConf) && Number(g.minConf) > 0) parts.push('Conf ' + g.minConf + '+');
-if (g.certRule === 'seven') parts.push('7+ certs');
-return parts.join(' \u00b7 ');
+return LockMode.rulesText(g);
 }
 function spanText(lo, hi) {
 var a = pctText(lo);
@@ -16016,7 +16014,10 @@ function plainWords(t) { return String(t || '').trim().replace(/[.\s]+$/, '').to
 function needsBlock(n, conf, said, told) {
 if (!n) return '';
 var v = confNumber(conf);
-var line = n.need !== null && n.need !== undefined ? 'Lock needs confidence ' + n.need + '/5 or more' + (n.needGrade !== null && n.needGrade !== undefined ? ' and grade ' + n.needGrade + ' or more' : '') + '.' : '';
+var asks = [];
+if (n.need !== null && n.need !== undefined) asks.push('confidence ' + n.need + '/5 or more');
+if (n.needGrade !== null && n.needGrade !== undefined) asks.push('grade ' + n.needGrade + ' or more');
+var line = asks.length ? 'Lock needs ' + asks.join(' and ') + '.' + (n.certRule === 'seven' ? ' 7+ certs only.' : n.certRule === 'any' ? ' Any cert.' : '') : '';
 var tone = n.state === 'lockable' || n.state === 'locked' || n.state === 'queued' ? 'pos' : 'neg';
 var h = '<div class="u3-needs" data-u3="needs" data-state="' + esc(n.state) + '">';
 if (v === null && n.confText) h += '<div class="u3-note">' + esc(n.confText) + '</div>';
@@ -16796,10 +16797,7 @@ var fullNow = hit.full === true || hit.fill === 'full';
 var table = hit.youGetPct !== null && hit.youGetPct !== undefined && isNum(Number(hit.youGetPct)) ? Number(hit.youGetPct) : null;
 var over = hit.overflowPct !== null && hit.overflowPct !== undefined && isNum(Number(hit.overflowPct)) && Number(hit.overflowPct) > 0 ? Number(hit.overflowPct) : null;
 var now = table;
-var rules = [];
-if (isNum(Number(grp.minGrade)) && Number(grp.minGrade) > 0) rules.push('Grade ' + grp.minGrade + '+');
-if (isNum(Number(grp.minConf)) && Number(grp.minConf) > 0) rules.push('Conf ' + grp.minConf + '+');
-return { ok: true, stale: !!(o && o.stale), label: cat.label, min: hit.min, max: hit.max, rules: rules.join(' \u00b7 '), fill: hit.fill || (fullNow ? 'full' : 'room'), full: fullNow,
+return { ok: true, stale: !!(o && o.stale), label: cat.label, min: hit.min, max: hit.max, rules: LockMode.rulesText(grp), fill: hit.fill || (fullNow ? 'full' : 'room'), full: fullNow,
 nowPct: now, nowCents: now === null ? null : centsOfPct(cents, now), fullPct: over, fullCents: over === null ? null : centsOfPct(cents, over) };
 }
 function calcResultHtml(q, cents) {
