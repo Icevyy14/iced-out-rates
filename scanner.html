@@ -16265,6 +16265,7 @@ if ((c.offer || pvOf(m)) && v.tone !== 'neg') h += offerBlock(c, hidden, m);
 else if (c.wait || c.avgPending) h += '<div class="u3-hero"><div class="u3-shim" style="width:200px;height:56px"></div></div>';
 h += dest.html;
 if (c.portalUnknown) h += '<div class="u3-acts u3-portalunk" data-u3="portalunknown"><span class="u3-note" style="flex:1;align-self:center">Could not check the portal</span>' + button('Try again', 'portal-retry', { kind: 'secondary', sm: true }) + '</div>';
+if (c.portalGone) h += '<div class="u3-acts u3-portalunk" data-u3="portalgone"><span class="u3-note" style="flex:1;align-self:center">The portal price is not loaded</span>' + button('Check again', 'portal-retry', { kind: 'secondary', sm: true }) + '</div>';
 if (c.portalOld) h += '<div class="u3-acts u3-portalunk" data-u3="portalold"><span class="u3-note" style="flex:1;align-self:center">The portal price was last week\'s</span>' + button('Check again', 'portal-retry', { kind: 'secondary', sm: true }) + '</div>';
 if (c.triumphLine && !hidden && !(dest.html && c.ownerRoute && c.ownerRoute.kind === 'open')) h += '<div class="u3-note" data-u3="triumphline">' + esc(c.triumphLine) + '</div>';
 var destPrimary = dest.html.indexOf('data-kind="primary"') >= 0;
@@ -16665,6 +16666,7 @@ h += '<p class="u3-note">No prices available</p>';
 var po = hidden || m.offerText ? 0 : rows.filter(function (r) { return r.route && !r.route.sheet && !r.route.locked && r.route.portal; }).length;
 if (po) h += '<p class="u3-note" data-u3="pile-only">' + esc(po === 1 ? '1 card is portal only and not in this total.' : po + ' cards are portal only and not in this total.') + '</p>';
 if (m.canSheet && n) h += pileSheetActions(m);
+if (m.portalGone && !hidden) h += '<div class="u3-acts u3-portalunk" data-u3="portalgone"><span class="u3-note" style="flex:1;align-self:center">' + esc(m.portalGone === 1 ? '1 card: check its portal price again' : m.portalGone + ' cards: check their portal price again') + '</span>' + button('Check again', 'portal-all', { kind: 'secondary', sm: true }) + '</div>';
 if (m.portalOld && !hidden) h += '<div class="u3-acts u3-portalunk" data-u3="portalold"><span class="u3-note" style="flex:1;align-self:center">' + esc(m.portalOld === 1 ? '1 card: its portal price was last week\'s' : m.portalOld + ' cards: the portal price was last week\'s') + '</span>' + button('Check again', 'portal-all', { kind: 'secondary', sm: true }) + '</div>';
 h += '</section>';
 if (n) h += '<section class="u3-card" style="padding:2px 12px" data-u3="pile-list">' + rows.map(function (r) { return pileRow(r, hidden); }).join('') + '</section>';
@@ -35652,6 +35654,14 @@ var rec = plOn() ? plRes.map[key] : null, mt = pileMeta[key];
 return rec ? !!(rec.res && rec.res.heldAgain) : !lkOn() && ux3PortalOld(mt && mt.facts);
 }
 function ux3PortalOlds() { return pile.list().filter(function (c) { return ux3PortalOldKey(pileMetaKey(c.grader, c.certKey)); }); }
+function ux3PortalGone(key) {
+try {
+if (!plOn() || !key || plRes.map[key] || portalHeld() || ux3LockedRec(key)) return false;
+var e = pileEntry(key), mt = pileMeta[key];
+return !!(mt && mt.facts && e && e.price && e.price.rejected && String(e.grader || '').toLowerCase() === 'psa');
+} catch (e2) { return false; }
+}
+function ux3PortalGones() { return pile.list().filter(function (c) { return ux3PortalGone(pileMetaKey(c.grader, c.certKey)); }); }
 function ux3OwnerPortal(f) {
 if (!ux3IsOwner() || !f || typeof f.lockRatePct !== 'number' || !isFinite(f.lockRatePct) || portalHeld()) return null;
 if (lk.ctx && lk.ctx.paused) return { state: 'paused' };
@@ -36323,6 +36333,8 @@ if (stage === 'unknown') c.needs = null;
 c.portalUnknown = !li && !lkOn() && !!(f && f.portalUnknown);
 c.portalOld = !stage && !c.portalUnknown && (li ? plOn() && !!li.heldAgain : ux3PortalOld(f));
 if (c.portalOld && c.verdict && c.verdict.kind === 'no' && !c.taken) c.verdict = { kind: 'check', text: "Last week's portal price" };
+c.portalGone = !stage && !li && !c.portalUnknown && !c.portalOld && ux3PortalGone(currentKey);
+if (c.portalGone && c.verdict && c.verdict.kind === 'no' && !c.taken) c.verdict = { kind: 'check', text: 'Portal price not loaded' };
 if (c.portalUnknown && c.verdict && c.verdict.kind === 'no' && !c.taken) c.verdict = { kind: 'check', text: 'Could not check the portal' };
 if (c.verdict && c.verdict.kind !== 'yes' && !c.offer && c.lock && Array.isArray(c.lock.buttons)) {
 var vActs = c.lock.buttons.map(function (b) { return b && b.act; });
@@ -36564,7 +36576,7 @@ var fg = ux2BatchFigures(c);
 var ss = ux3PileSheetStatus(c, key, fg, seen);
 if (ss === 'unpriced') {
 var way = ux3Route(key);
-ss = way && way.locked ? (way.locked === 'Locked' ? 'locked' : 'queued') : way && way.portal ? 'needLock' : kindOf[key] === 'no' && !ux3PortalOldKey(key) ? 'notBuying' : ss;
+ss = way && way.locked ? (way.locked === 'Locked' ? 'locked' : 'queued') : way && way.portal ? 'needLock' : kindOf[key] === 'no' && !ux3PortalOldKey(key) && !ux3PortalGone(key) ? 'notBuying' : ss;
 }
 sheetCounts[ss]++;
 if (fg.has && Number.isFinite(fg.shown.payoutCents) && fg.shown.payoutCents >= 0) {
@@ -36586,7 +36598,7 @@ try { (raw && raw.slides || []).forEach(function (s) { if (s.kind === 'line') { 
 var mkAll = all.market;
 sheetCounts.rawNot = all.rawNot; sheetCounts.rawUnpriced = all.rawUnpriced;
 return {
-portalOld: ux3PortalOlds().length,
+portalOld: ux3PortalOlds().length, portalGone: ux3PortalGones().length,
 oldText: sellerMode ? '' : ux3OldTotal(pm.count, raw && raw.slides.length),
 total: all.cards, offerText: all.counted ? money(all.offer) : '', makeText: all.counted ? ux3Makes(all.pay, all.offer) : '', countText: all.counted && all.counted < all.cards ? all.counted + ' of ' + all.cards + ' cards counted' : '',
 ofText: mkAll > 0 && all.pay > 0 ? Ux2.pctText(Math.round(all.pay / mkAll * 1000) / 10) + ' of ' + money(mkAll).replace(/\.00$/, '') + ' market' : '',
@@ -36605,7 +36617,7 @@ marketText: r.market || (per[r.key] ? per[r.key].market : ''), pctText: r.pct ||
 why: st && st.kind === 'no' ? ux3RowWhy(pileEntry(r.key)) : '', tools: tools
 };
 ux3RowMoney(row);
-if (!row.dest && row.payKind === 'no' && ux3PortalOldKey(r.key)) { row.payText = 'Check again'; row.payKind = 'chk'; row.why = ''; }
+if (!row.dest && row.payKind === 'no' && (ux3PortalOldKey(r.key) || ux3PortalGone(r.key))) { row.payText = 'Check again'; row.payKind = 'chk'; row.why = ''; }
 return row;
 })
 };
@@ -37327,7 +37339,7 @@ function ux3SellerSlab(r, waiting) {
 var cents = ux3SellerOffer({ kind: 'slab', key: r.key });
 var grade = String(r.grade || '').trim(), who = String(r.grader || '').toUpperCase();
 return { imageUrl: r.imageUrl || '', name: r.name || ('Cert ' + r.cert), number: r.number || '', set: r.set || '', grade: /[a-z]/i.test(grade) ? grade : (who + ' ' + grade).trim(),
-cents: cents, state: cents > 0 ? 'offer' : waiting ? 'wait' : heldPrice(r.key) || ux3PortalOldKey(r.key) ? 'held' : 'no' };
+cents: cents, state: cents > 0 ? 'offer' : waiting ? 'wait' : heldPrice(r.key) || ux3PortalOldKey(r.key) || ux3PortalGone(r.key) ? 'held' : 'no' };
 }
 function ux3SellerRaw(s) {
 var no = s.kind === 'check' ? !!(s.off || s.notBought) : !s.buying;
@@ -37358,7 +37370,7 @@ else if (m.phase === 'batch') (m.batch.rows || []).forEach(function (r) { out.ca
 else if (m.phase === 'card' && m.card) {
 var c = m.card, lock = lkOn() ? lk.item : null;
 var cents = !lock && c.verdict && c.verdict.kind === 'no' ? null : ux3SellerOffer(lock ? { kind: 'lock', item: lock } : { kind: 'slab', key: currentKey });
-out.cards.push({ imageUrl: c.imageUrl || '', name: c.name, number: c.number || '', set: c.set || '', grade: c.gradeChip || '', cents: cents, state: cents > 0 ? 'offer' : c.held || c.portalOld || (lock && (lock.heldRates || lock.reasonCode === LockMode.HELD_CODE)) ? 'held' : c.wait || c.avgPending ? 'wait' : 'no' });
+out.cards.push({ imageUrl: c.imageUrl || '', name: c.name, number: c.number || '', set: c.set || '', grade: c.gradeChip || '', cents: cents, state: cents > 0 ? 'offer' : c.held || c.portalOld || c.portalGone || (lock && (lock.heldRates || lock.reasonCode === LockMode.HELD_CODE)) ? 'held' : c.wait || c.avgPending ? 'wait' : 'no' });
 out.sig = 'c:' + (lock ? lock.cert : currentKey);
 }
 out.checking = out.checking || m.phase === 'checking';
@@ -38133,7 +38145,7 @@ ux3Render(); setTimeout(ux3Render, 250); return;
 if (act === 'camon') { try { var cb = document.getElementById('sc-sg-cam-on'); if (cb && cb.click) cb.click(); } catch (e) { } ux3Render(); return; }
 if (act === 'manual') { ux2.manual = !ux2.manual; if (ux2.manual) ux3.stop = 'peek'; ux3Render(); if (ux2.manual) { try { var ti = ux3.parts.sheet && ux3.parts.sheet.querySelector ? ux3.parts.sheet.querySelector('[data-u3-form] .u3-in') : null; if (ti) { var sb = ti.closest && ti.closest('.u3-sbody'); if (sb) sb.scrollTop = 0; ti.focus(); } } catch (e) { } } return; }
 if (act === 'cancel-lookup') { lookupCancel(a.getAttribute('data-key')); ux2.last = ''; ux3Render(); return; }
-if (act === 'portal-all') { feedback.unlock(); ux3PortalOlds().forEach(function (c) { priceCert(c.cert, c.grader); }); ux3Render(); return; }
+if (act === 'portal-all') { feedback.unlock(); ux3PortalOlds().concat(ux3PortalGones()).forEach(function (c) { priceCert(c.cert, c.grader); }); ux3Render(); return; }
 if (act === 'portal-retry') { var pr = currentKey && pileMeta[currentKey] && pileMeta[currentKey].facts; if (pr) { feedback.unlock(); priceCert(pr.cert, pr.grader); ux3Render(); } return; }
 if (act === 'next') { if (lookupIsSlow()) { if (lkOn()) lookupCancel(); else if (!pricedNow()) lookupLater(); } ux3.slabPin = null; ux2.dismissed = currentKey; ux3.stop = 'peek'; ux3.added = null; if (lkOn()) ux3LkNext(); ux3Render(); return; }
 if (act === 'sales-retry') {
