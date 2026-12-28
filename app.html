@@ -17136,7 +17136,7 @@ return card('<h2>' + icon('share', 16) + 'Export raw cards</h2><div class="u3-gr
 var SYNC_LOOK = { good: ['pos', 'check', 'Synced'], busy: ['ice', 'clock', 'Syncing'], wait: ['warn', 'clock', 'Waiting to sync'], bad: ['neg', 'alert', 'Sync failed'], off: ['ice', 'info', 'Not connected'] };
 function fieldHtml(label, name, o) {
 o = o || {};
-return '<label class="u3-fl"><span>' + esc(label) + '</span><input class="u3-in" name="' + esc(name) + '" data-u3-keep="' + esc(name) + '" type="' + esc(o.type || 'text') + '" inputmode="' + esc(o.mode || 'text') + '" enterkeyhint="go" autocomplete="' + esc(o.auto || 'off') + '" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="' + esc(o.ph || '') + '" aria-label="' + esc(label) + '"></label>';
+return '<label class="u3-fl"><span>' + esc(label) + '</span><input class="u3-in" name="' + esc(name) + '" data-u3-keep="' + esc(name) + '" type="' + esc(o.type || 'text') + '" inputmode="' + esc(o.mode || 'text') + '" enterkeyhint="go" autocomplete="' + esc(o.auto || 'off') + '" autocapitalize="off" autocorrect="off" spellcheck="false"' + (o.value ? ' value="' + esc(o.value) + '"' : '') + ' placeholder="' + esc(o.ph || '') + '" aria-label="' + esc(label) + '"></label>';
 }
 function syncCard(m) {
 var s = m.sync;
@@ -17190,6 +17190,8 @@ wish: 'Your sheet is being made. Your cards stay on this phone until then.',
 send: 'Could not update your Google Sheet. It tries again by itself. Your cards are safe on this phone.',
 refused: 'Your Google Sheet did not take this list. Your cards are safe on this phone.',
 problem: 'Your Google Sheet is not updating. If you deleted it or changed who it is shared with, put that back and tap Check again. Your cards are safe on this phone.',
+problemHelper: 'Your Google Sheet is not updating. Your cards are safe on this phone. Ask the owner to look at it, then tap Check again.',
+mail: 'Type your Google address, like name@gmail.com.',
 paid: 'This phone could not read what you paid, so nothing was sent. Close the app and open it again.',
 cards: 'This phone could not read your cards, so nothing was sent. Close the app and open it again.',
 space: 'This phone is out of space, so your Google Sheet can\'t update. Free up some space, then tap Try again.'
@@ -17296,6 +17298,7 @@ var KEY = 'iopSheetProv:' + encodeURIComponent(o.uid);
 var rec = { v: 1 }, ram = null, last = {};
 var busy = '', dead = false, timer = null;
 var askAt = o.now() + 1500, look = 0, heard = 0;
+var typed = '', mailBad = '';
 var tapped = false, fault = null;
 var seen = null, changedAt = 0;
 var holdAt = 0, fails = 0, refused = '', stale = 0, resets = 0;
@@ -17336,8 +17339,9 @@ heard = o.now();
 var has = b.hasSheet === true, url = /^https:\/\/(docs|drive)\.google\.com\//.test(String(b.url)) ? String(b.url) : '', ver = Number(b.version) || 0;
 var anew = has && (!rec.has || !!(url && rec.url && url !== rec.url));
 var lost = has && !anew && ver < (rec.need || 0) && ++resets <= 2;
-save({ on: true, has: has, url: url, at: typeof b.updatedAt === 'string' ? b.updatedAt : '', ver: ver, wr: Number(b.written) || 0, state: b.state === 'current' || b.state === 'problem' ? b.state : 'waiting' });
+save({ on: true, has: has, url: url, at: typeof b.updatedAt === 'string' ? b.updatedAt : '', ver: ver, wr: Number(b.written) || 0, ask: b.needsMail === true, mail: gsWords(b.viewer, 100), state: b.state === 'current' || b.state === 'problem' ? b.state : 'waiting' });
 if (!has || anew || lost) save({ sent: '', need: 0 });
+if (rec.mail && rec.url) mailBad = '';
 if (anew) { save({ wish: false }); fault = null; startOver(); }
 return true;
 }
@@ -17364,12 +17368,27 @@ run('status', 'GET', '/status', null, function (r) { take(r.body); lookAgain(); 
 function create(byItself) {
 tapped = false;
 save({ tried: o.now() });
-run('create', 'POST', '/create', {}, function (r) {
+run('create', 'POST', '/create', rec.ask ? { mail: rec.wants || '' } : {}, function (r) {
 var b = r.body;
+if (badMail(b)) return;
 if (take(b) && (!rec.on || rec.has)) { look = 0; lookAgain(); return; }
 if (b && b.code === 'NO_FILE') { fault = null; save({ wish: true, wishSays: said(b, GS_SAYS.wish) }); return; }
 if (!b) askAt = o.now() + GS_LOOK_MS[0];
 if (!byItself) say(said(b, r.status ? GS_SAYS.make : GS_SAYS.noAnswer));
+});
+}
+function badMail(b) {
+if (!b || (b.code !== 'MAIL' && b.code !== 'MAIL_UNKNOWN')) return false;
+mailBad = said(b, GS_SAYS.mail); fault = null; save({ wish: false }); askNow();
+return true;
+}
+function letIn() {
+var mail = typed;
+typed = '';
+run('viewer', 'POST', '/viewer', { mail: mail }, function (r) {
+if (badMail(r.body)) return;
+if (take(r.body) && rec.on) { look = 0; lookAgain(); return; }
+mailBad = said(r.body, r.status ? 'That did not work. Try again in a minute.' : GS_SAYS.noAnswer);
 });
 }
 function send(c) {
@@ -17404,6 +17423,7 @@ if (timer !== null) { o.clearTimeout(timer); timer = null; }
 if (!o.ready() || !o.online()) return;
 load();
 if (tapped) { create(); return; }
+if (typed) { letIn(); return; }
 var t = o.now(), next = Infinity;
 var due = function (at, most) { if (at - t > (most || 0) + GS_WISH_MS) at = t; next = Math.min(next, at); return t >= at; };
 var c = rec.on ? check() : null;
@@ -17415,23 +17435,28 @@ if (free && !c.unsent && c.rows.length && due(Math.max((rec.sentAt || 0) + GS_AG
 if (askAt && due(askAt)) { ask(); return; }
 if (next < Infinity) timer = o.setTimeout(function () { timer = null; pump(); }, Math.max(0, next - t));
 }
+function withMail(v) {
+if (!rec.ask) return v;
+return Object.assign({ busy: !!typed || busy === 'viewer' }, v, { ask: true, mail: rec.mail || '', wants: rec.wants || '', mailBad: mailBad });
+}
 function view() {
 load();
 if (!rec.on) return null;
 var off = !o.online(), line = null;
 if (!rec.has) {
 line = fault ? { text: fault.text, bad: true } : rec.wish ? { text: rec.wishSays || GS_SAYS.wish } : null;
-return { phase: 'ask', busy: !off && (tapped || busy === 'create'), wish: !!rec.wish, line: line };
+return withMail({ phase: 'ask', busy: !off && (tapped || busy === 'create'), wish: !!rec.wish, line: line });
 }
 var c = check(), looking = rec.state !== 'current' && (busy === 'status' || (rec.state === 'waiting' && askAt > 0 && look > 0));
 var time = !c.unsent && rec.wr >= (rec.need || 0) ? gsTime(rec.at, o.now()) : '';
 if (off) line = { text: GS_SAYS.offline };
 else if (c.bad) line = { text: c.bad, bad: true };
 else if (busy === 'sync' || looking) line = { text: 'Updating...' };
-else if (rec.state === 'problem') line = { text: GS_SAYS.problem, bad: true, again: 'Check again' };
+else if (rec.state === 'problem') line = { text: rec.ask ? GS_SAYS.problemHelper : GS_SAYS.problem, bad: true, again: 'Check again' };
+else if (rec.ask && rec.mail && !rec.url) line = { text: 'Google has not let ' + rec.mail + ' in yet. Your cards are safe on this phone.', bad: true, again: 'Check again' };
 else if (fault) line = { text: fault.text, bad: true, again: fault.again };
 else line = { text: time ? 'Last updated ' + time : 'Waiting to update' };
-return { phase: 'ready', url: rec.url, line: line };
+return withMail({ phase: 'ready', url: rec.url, line: line });
 }
 return {
 watch: pump, view: view,
@@ -17450,21 +17475,42 @@ if (o.online()) { tapped = true; fault = null; } else say(GS_SAYS.offlineMake);
 pump();
 if (!busy || tapped) tell();
 },
+mail: function (address) {
+var m = gsWords(address, 100).toLowerCase();
+load();
+if (busy === 'create' || busy === 'viewer') return false;
+if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(m)) { mailBad = GS_SAYS.mail; tell(); return false; }
+if (!o.online()) { mailBad = GS_SAYS.offlineMake; tell(); return false; }
+mailBad = ''; save({ wants: m });
+if (rec.has) { typed = m; pump(); if (!busy || typed) tell(); } else this.make();
+return true;
+},
+mailOff: function () { mailBad = ''; },
 again: function () { startOver(); fault = null; refused = ''; stale = 0; askNow(); pump(); tell(); },
 stop: function () { dead = true; if (timer !== null) o.clearTimeout(timer); timer = null; }
 };
+}
+function provMail(p, act, keep) {
+var h = '<form class="u3-fields" data-u3-sform="provmail" data-u3="prov-mail" style="margin-top:12px">' + fieldHtml('Your Google address', 'provmail', { type: 'email', mode: 'email', auto: 'email', ph: 'name@gmail.com', value: p.mail || p.wants }) +
+'<p class="u3-note">The one you use for Google Sheets on this phone.</p>' + (p.mailBad ? '<p class="u3-note" role="alert" data-bad="1" data-u3="prov-mailbad">' + esc(p.mailBad) + '</p>' : '') +
+'<div class="u3-acts"><button type="submit" class="u3-btn" data-kind="primary" data-grow="1"' + (p.busy ? ' disabled' : '') + '>' + (p.busy ? '<span class="u3-spin" aria-hidden="true"></span>' : '') + esc(act) + '</button>' + (keep ? button('Keep it', 'prov-mailoff', { kind: 'secondary', grow: true }) : '') + '</div>';
+return h + '</form>';
 }
 function provisionCard(p) {
 if (!p) return '';
 var ready = p.phase === 'ready', l = p.line, h = '<h2>' + icon('cloud', 16) + 'Your Google Sheet</h2>';
 if (!ready) {
-h += '<p class="u3-note">' + (p.paid ? 'All your slabs and what you paid, in your own Google Sheet.' : 'All your slabs in your own Google Sheet.') + ' It keeps itself up to date.</p>' +
-'<div class="u3-acts">' + button(p.busy ? 'Making your sheet...' : p.wish ? 'Check again' : 'Make my Google Sheet', 'prov-make', { grow: true, busy: p.busy }) + '</div>';
+h += '<p class="u3-note">' + (p.paid ? 'All your slabs and what you paid, in your own Google Sheet.' : 'All your slabs in your own Google Sheet.') + ' It keeps itself up to date.</p>' + (p.ask ? provMail(p, p.busy ? 'Making your sheet...' : p.wish ? 'Check again' : 'Make my Google Sheet') :
+'<div class="u3-acts">' + button(p.busy ? 'Making your sheet...' : p.wish ? 'Check again' : 'Make my Google Sheet', 'prov-make', { grow: true, busy: p.busy }) + '</div>');
 } else if (/^https:\/\//.test(String(p.url || ''))) h += '<div class="u3-acts"><a class="u3-btn" data-kind="primary" data-grow="1" data-u3="prov-open" href="' + esc(p.url) + '" target="_blank" rel="noopener">' + icon('share', 20) + 'Open my sheet</a></div>';
-if (l && l.text) h += '<p class="u3-note" role="status" data-u3="prov-line"' + (l.bad ? ' data-bad="1"' : '') + '>' + esc(l.text) + '</p>';
+var box = ready && p.ask && (!p.mail || p.edit || p.mailBad);
+if (box) h += provMail(p, p.busy ? 'One moment...' : 'Save', !!p.mail);
+if (l && l.text && (!box || l.bad)) h += '<p class="u3-note" role="status" data-u3="prov-line"' + (box ? ' style="margin-top:10px"' : '') + (l.bad ? ' data-bad="1"' : '') + '>' + esc(l.text) + '</p>';
 if (ready && p.others) h += '<p class="u3-note" data-u3="prov-others">' + nCards(p.others) + ' here ' + (p.others === 1 ? 'was' : 'were') + ' added with another login. Not in your Google Sheet.</p>';
-if (ready && p.old) h += '<p class="u3-note" data-u3="prov-old">' + nCards(p.old) + ' here ' + (p.old === 1 ? 'is' : 'are') + ' from before. Yours?</p><div class="u3-acts">' + button('Yes, add ' + (p.old === 1 ? 'it' : 'them'), 'prov-mine', { kind: 'secondary', grow: true }) + '</div>';
+if (ready && p.old && p.paid === false) h += '<p class="u3-note" data-u3="prov-old">' + nCards(p.old) + ' here ' + (p.old === 1 ? 'is' : 'are') + ' from before and not in your Google Sheet. If one is yours, remove it and add it again.</p>';
+else if (ready && p.old) h += '<p class="u3-note" data-u3="prov-old">' + nCards(p.old) + ' here ' + (p.old === 1 ? 'is' : 'are') + ' from before. Yours?</p><div class="u3-acts">' + button('Yes, add ' + (p.old === 1 ? 'it' : 'them'), 'prov-mine', { kind: 'secondary', grow: true }) + '</div>';
 if (ready && l && l.again) h += '<div class="u3-acts">' + button(l.again, 'prov-again', { kind: 'secondary', grow: true }) + '</div>';
+if (ready && p.ask && !box) h += '<p class="u3-note" data-u3="prov-who" style="margin-top:8px">Opens with ' + esc(p.mail) + '. If Google asks for access, switch to that account there.</p><div class="u3-acts">' + button('Change address', 'prov-mailon', { kind: 'ghost', sm: true, busy: p.busy }) + '</div>';
 return '<section class="u3-card u3-prov" data-u3="prov" data-prov="' + (ready ? 'ready' : 'ask') + '">' + h + '</section>';
 }
 function nCards(n) { return n + (n === 1 ? ' card' : ' cards'); }
@@ -36780,28 +36826,28 @@ if (cards.length && !ux3.rowWait && (ux3.rowWaits = (ux3.rowWaits || 0) + 1) <= 
 return;
 }
 if (ux3Offline() || ux3.rowBusy) return;
-var now = Date.now(), want = [];
+var now = Date.now(), want = [], me = viewer().id || '';
 cards.forEach(function (c) {
 if (!ux3RowCertOk(c.cert)) return;
 var k = Certs.certKey(String(c.cert)), f = rowFacts[k];
 var lacks = c.costCents === null || c.costCents === undefined || c.mvCents === null || c.mvCents === undefined || !(titles && titles[c.cert]) || !lkPhotoOf(c.cert);
 if (!lacks) return;
-if (f && !RateWeek.portalOld(f.pw, lk.win, now) && !(f.miss || (f.held && !portalHeld()) ? now - f.at > 600000 : now - (f.at || 0) > 21600000)) return;
-if (ux3.rowTry[k] && now - ux3.rowTry[k] < 300000) return;
+if (f && f.u === me && !RateWeek.portalOld(f.pw, lk.win, now) && !(f.miss || (f.held && !portalHeld()) ? now - f.at > 600000 : now - (f.at || 0) > 21600000)) return;
+if (ux3.rowTry[me + k] && now - ux3.rowTry[me + k] < 300000) return;
 want.push(k);
 });
 want = want.slice(0, 10);
 if (!want.length) return;
-want.forEach(function (k) { ux3.rowTry[k] = now; });
+want.forEach(function (k) { ux3.rowTry[me + k] = now; });
 ux3.rowBusy = true;
 lkLookupMany(want).then(function (r) {
 ux3.rowBusy = false;
-if (!r || !r.ok || !r.body || !Array.isArray(r.body.results)) return;
+if (!r || !r.ok || !r.body || !Array.isArray(r.body.results) || (viewer().id || '') !== me) return;
 r.body.results.forEach(function (x) {
 if (!x || x.cert === undefined || x.cert === null) return;
 var k = Certs.certKey(String(x.cert));
-if (x.error) { rowFacts[k] = Object.assign({}, rowFacts[k], { at: Date.now(), miss: 'The lookup did not answer' }); return; }
-rowFacts[k] = { held: x.heldRates ? 1 : undefined, pw: x.portalWeek, payout: rowFacts[k] && rowFacts[k].payout, at: Date.now(), t: x.card || '', g: x.grade || '', mv: typeof x.marketValue === 'number' ? Math.round(x.marketValue * 100) : null, pay: typeof x.youGetDollars === 'number' ? Math.round(x.youGetDollars * 100) : null, pct: typeof x.youGetPct === 'number' ? x.youGetPct : null, lc: (function () { try { var nd = LockMode.lockNeeds(x, lk.alloc && lk.alloc.bands); return nd && nd.have !== null && !x.heldRates ? 'Conf ' + nd.have + '/5' + (nd.need !== null ? ', needs ' + nd.need : '') + ' \u00b7 ' + nd.stateText : ''; } catch (e) { return ''; } })(), miss: typeof x.marketValue === 'number' ? '' : 'No market value yet' };
+if (x.error) { rowFacts[k] = Object.assign({}, rowFacts[k], { at: Date.now(), u: me, pay: rowFacts[k] && rowFacts[k].u === me ? rowFacts[k].pay : null, miss: 'The lookup did not answer' }); return; }
+rowFacts[k] = { u: me, held: x.heldRates ? 1 : undefined, pw: x.portalWeek, payout: rowFacts[k] && rowFacts[k].payout, at: Date.now(), t: x.card || '', g: x.grade || '', mv: typeof x.marketValue === 'number' ? Math.round(x.marketValue * 100) : null, pay: typeof x.youGetDollars === 'number' ? Math.round(x.youGetDollars * 100) : null, pct: typeof x.youGetPct === 'number' ? x.youGetPct : null, lc: (function () { try { var nd = LockMode.lockNeeds(x, lk.alloc && lk.alloc.bands); return nd && nd.have !== null && !x.heldRates ? 'Conf ' + nd.have + '/5' + (nd.need !== null ? ', needs ' + nd.need : '') + ' \u00b7 ' + nd.stateText : ''; } catch (e) { return ''; } })(), miss: typeof x.marketValue === 'number' ? '' : 'No market value yet' };
 ux3RememberLockPayout(x);
 try { lkPhotoNote(x); } catch (e) { }
 });
@@ -36822,7 +36868,7 @@ o.payoutReview = payout.status === 'awaiting_approval';
 o.lockChip = 'Locked';
 o.derived = true;
 } else {
-if (o.costCents === null || o.costCents === undefined) { if (f && f.pay != null && !RateWeek.portalOld(f.pw, lk.win, Date.now())) { o.costCents = f.pay; o.derived = true; } }
+if (o.costCents === null || o.costCents === undefined) { if (f && f.pay != null && f.u === (viewer().id || '') && !RateWeek.portalOld(f.pw, lk.win, Date.now())) { o.costCents = f.pay; o.derived = true; } }
 if (f && f.lc) o.lockChip = f.lc;
 }
 if ((o.mvCents === null || o.mvCents === undefined)) o.why = f && f.at ? (f.miss || 'No market value yet') : (lkLocks(lk.mode) && !ux3Offline() ? 'Looking up the value' : 'No market value yet');
@@ -36909,7 +36955,7 @@ return res.json().then(function (j) { return { status: res.status, body: j }; },
 }
 function ux3ProvModel() {
 var s = ux3ProvSync(), v = s ? s.view() : null;
-if (v) { v.paid = roleState() === 'owner'; var cut = (ux3g.memo && ux3g.memo.out) || {}; v.others = cut.others || 0; v.old = cut.old || 0; }
+if (v) { v.edit = !!ux3g.edit; v.paid = roleState() === 'owner'; var cut = (ux3g.memo && ux3g.memo.out) || {}; v.others = cut.others || 0; v.old = cut.old || 0; }
 return v;
 }
 function ux3ProvOn() { var s = ux3ProvSync(); return !!(s && s.on()); }
@@ -36920,7 +36966,7 @@ var el = ux3.tab === 'sheet' && !sellerMode ? ux3.parts.main.querySelector('[dat
 if (el && ux3g.html && ux3g.on === ux3ProvOn() && all.indexOf(ux3g.html) >= 0) {
 var html = Ux3.provisionCard(ux3ProvModel());
 if (html) {
-if (html !== ux3g.html) { el.outerHTML = html; ux3.html.main = ux3.cache.main = all.split(ux3g.html).join(html); ux3g.html = html; }
+if (html !== ux3g.html) { var kept = ux3KeepFields('main'); el.outerHTML = html; ux3RestoreFields(kept, 'main'); ux3.html.main = ux3.cache.main = all.split(ux3g.html).join(html); ux3g.html = html; }
 return;
 }
 }
@@ -37807,7 +37853,8 @@ try { p = SheetPane.v3('export', act.slice(3)); } catch (e) { p = null; }
 Promise.resolve(p).then(function (r) { ux3.exportNote = r && r.words ? r.words : 'Could not export'; ux3Render(); }, function () { ux3.exportNote = 'Could not export'; ux3Render(); });
 return true;
 }
-if (act === 'prov-mine') { try { SheetPane.v3('claim'); } catch (e) { } ux3Render(); return true; }
+if (act === 'prov-mine') { try { if (roleState() === 'owner') SheetPane.v3('claim'); } catch (e) { } ux3Render(); return true; }
+if (act === 'prov-mailon' || act === 'prov-mailoff') { ux3g.edit = act === 'prov-mailon'; if (!ux3g.edit && ux3ProvSync()) ux3ProvSync().mailOff(); ux3Render(); if (ux3g.edit) ux3OpenBox('form[data-u3-sform="provmail"] input'); return true; }
 if (act === 'prov-make' || act === 'prov-again') { var gs = ux3ProvSync(); if (gs) gs[act.slice(5)](); return true; }
 if (act === 'sync-create') { ux3SyncRun('create', null, null, 'Creating your Google Sheet...'); return true; }
 if (act === 'sync-now') { ux3SyncRun('now', null, null, 'Syncing...'); return true; }
@@ -38145,6 +38192,7 @@ try { var kf = form.querySelector('[name="synckey"]'); if (kf) kf.value = ''; } 
 ux3SyncRun('connect', url, key, 'Connecting...');
 return;
 }
+if (kind === 'provmail') { var pm = ux3ProvSync(), pmb = form.querySelector('[name="provmail"]'); if (pm && pm.mail(f('provmail'))) { ux3g.edit = false; try { pmb.blur(); } catch (e) { } } else ux3OpenBox('form[data-u3-sform="provmail"] input'); return; }
 if (kind === 'link') { ux3SyncRun('link', f('synclink'), null, 'Linking...'); return; }
 if (kind === 'pedit') { ux3PriceSave(form.getAttribute('data-key'), f('pay')); if (ux3.peditErr) ux3OpenBox('form[data-u3-sform="pedit"] input'); return; }
 if (kind === 'pcost') { ux3PileAct('pcost:save:' + form.getAttribute('data-id')); return; }
@@ -38297,7 +38345,7 @@ var li = lk.item, lpay = Math.round(Number(li.youGetDollars) * 100), mv = Math.r
 if (lpay > 0) {
 items.push({ cert: li.cert, grader: String(li.grader || 'psa').toLowerCase(), marketCents: mv > 0 ? mv : null, costCents: lpay });
 keys.push(only || String(li.cert));
-try { var rk = Certs.certKey(String(li.cert)); rowFacts[rk] = Object.assign({}, rowFacts[rk], { at: Date.now(), t: li.card || '', g: li.grade || '', mv: mv > 0 ? mv : null, pay: lpay }); ux3RowFactsSave(); lkPhotoNote(li); } catch (eF) { }
+try { var rk = Certs.certKey(String(li.cert)); rowFacts[rk] = Object.assign({}, rowFacts[rk], { at: Date.now(), t: li.card || '', g: li.grade || '', mv: mv > 0 ? mv : null, pay: lpay, u: viewer().id || '' }); ux3RowFactsSave(); lkPhotoNote(li); } catch (eF) { }
 }
 }
 if (!items.length) pile.list().forEach(function (c) {
