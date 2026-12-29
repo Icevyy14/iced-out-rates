@@ -10,6 +10,7 @@
 <meta name="triumph-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/triumph-sourcer">
 <meta name="sourcer-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/sourcer-accounts">
 <meta name="sheet-provision-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/sheet-provision">
+<meta name="app-ticket-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/app-ticket">
 <meta name="supabase-url" content="https://ppfhgrurquvlyabtymbq.supabase.co">
 <meta name="supabase-anon-key" content="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBwZmhncnVycXV2bHlhYnR5bWJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU1MjYyNjcsImV4cCI6MjA5MTEwMjI2N30.ZcEPKRHI3kb3aA6iXmf1Mo42Dyqj9fx1I9ZMT2xk0fg">
 <title>Iced Out Penguin · Consignors</title>
@@ -1092,7 +1093,7 @@ const DEFAULT_MAX_SLABS = 200;
 const DEFAULT_MIN_LOT_MARKET = 1000;
 const DEFAULT_OVERLAP_POINTS = 5;
 const DEFAULT_CLV_CAP_PCT = 30;
-const DEFAULT_TICKET_WINDOWS = [{ days: [5, 6, 0], from: '19:00', to: '23:00' }];
+const DEFAULT_TICKET_WINDOWS = [{ days: [5, 6, 0], from: '18:00', to: '23:00' }];
 const DEFAULT_TICKET_TIMEZONE = 'America/New_York';
 function isObject(x ) {
 return !!x && typeof x === 'object' && !Array.isArray(x);
@@ -2451,7 +2452,7 @@ throw new Error('Edit key rejected');
 }
 if (!res.ok) {
 return res.json().catch(function () { return {}; }).then(function (body) {
-throw new Error((body && body.error) || ('Request failed (' + res.status + ')'));
+throw Object.assign(new Error((body && body.errors && body.errors[0]) || (body && body.error) || ('Request failed (' + res.status + ')')), { status: res.status });
 });
 }
 return res.json();
@@ -2635,11 +2636,11 @@ var idx = STATUS_ORDER.indexOf(c.status);
 var html = '';
 if (idx >= 0) {
 STATUS_ORDER.slice(idx + 1).forEach(function (s) {
-html += '<button type="button" class="btn btn-ghost btn-sm" data-action="status" data-id="' + esc(c.id) + '" data-status="' + s + '" title="Mark this consignment ' + STATUS_LABEL[s] + '">' + STATUS_LABEL[s] + '</button>';
+html += '<button type="button" class="btn btn-ghost btn-sm" data-action="status" data-id="' + esc(c.id) + '" data-from="' + esc(c.status) + '" data-status="' + s + '" title="Mark this consignment ' + STATUS_LABEL[s] + '">' + STATUS_LABEL[s] + '</button>';
 });
 }
 if (c.status !== 'paid' && c.status !== 'cancelled') {
-html += '<button type="button" class="btn btn-danger btn-sm" data-action="status" data-id="' + esc(c.id) + '" data-status="cancelled" title="Cancel this consignment">Cancel</button>';
+html += '<button type="button" class="btn btn-danger btn-sm" data-action="status" data-id="' + esc(c.id) + '" data-from="' + esc(c.status) + '" data-status="cancelled" title="Cancel this consignment">Cancel</button>';
 }
 return html;
 }
@@ -2649,7 +2650,7 @@ var newStatus = btn.getAttribute('data-status');
 var label = STATUS_LABEL[newStatus] || newStatus;
 var ok = window.confirm(newStatus === 'cancelled' ? 'Cancel this consignment? This cannot be undone.' : ('Mark this consignment ' + label + '?'));
 if (!ok) return;
-var body = { status: newStatus };
+var body = { status: newStatus, fromStatus: btn.getAttribute('data-from') || undefined };
 if (newStatus === 'paid') body.paidAt = new Date().toISOString();
 setMsg('Updating…');
 apiPatch('/consignments/' + encodeURIComponent(id), body).then(function () {
@@ -2657,6 +2658,7 @@ setMsg('Updated.', 'ok');
 return refreshAfterChange();
 }).catch(function (err) {
 setMsg('Update failed: ' + err.message, 'err');
+if (err.status === 409) return refreshAfterChange();
 });
 }
 function refreshAfterChange() { return loadAll(); }
@@ -2995,6 +2997,7 @@ dom.toggle.addEventListener('click', function () { setOpen(dom.body.hidden); });
 var base = null;
 var rows = [];
 var stamp = null;
+var missing = false;
 var busy = false;
 function setStatus(text, isErr) {
 dom.status.textContent = text || '';
@@ -3052,7 +3055,9 @@ function render() {
 dom.rows.innerHTML = rows.length
 ? rows.map(rowHtml).join('')
 : '<div class="scr-empty">No bands yet. Start from the consignor rates, or add a band.</div>';
-dom.save.disabled = busy || !base;
+dom.save.disabled = busy || !base || (!stamp && !missing);
+dom.add.disabled = busy;
+dom.rows.inert = busy;
 if (dom.overlap) {
 dom.overlap.disabled = busy || !base;
 dom.overlap.value = base && base.overlapPoints != null ? String(base.overlapPoints) : '5';
@@ -3085,12 +3090,12 @@ return null;
 dom.rows.addEventListener('input', function (ev) {
 var k = ev.target.getAttribute('data-k');
 var hit = k && rowOf(ev.target);
-if (hit) { hit.row[k] = ev.target.value; setStatus('Not saved yet.'); }
+if (hit) { hit.row[k] = ev.target.validity && ev.target.validity.badInput ? 'not a number' : ev.target.value; setStatus('Not saved yet.'); }
 });
 dom.rows.addEventListener('change', function (ev) {
 var k = ev.target.getAttribute('data-k');
 var hit = k && rowOf(ev.target);
-if (hit) { hit.row[k] = ev.target.value; setStatus('Not saved yet.'); }
+if (hit) { hit.row[k] = ev.target.validity && ev.target.validity.badInput ? 'not a number' : ev.target.value; setStatus('Not saved yet.'); }
 });
 dom.rows.addEventListener('click', function (ev) {
 var btn = ev.target.closest('[data-act]');
@@ -3105,6 +3110,7 @@ render();
 function load() {
 var key = getStoredKey();
 if (!key) return;
+stamp = null; missing = false;
 dom.card.hidden = false;
 setStatus('Loading the Scanner rates…');
 fetch(api('scanner'), { headers: { accept: 'application/json', 'x-edit-key': key } }).then(function (res) {
@@ -3116,7 +3122,7 @@ stamp = out.body.updatedAt || null;
 rows = S.toFormRows(base);
 setStatus('These are the saved Scanner rates.');
 } else if (out.status === 404 && out.body && out.body.error === 'no-settings') {
-base = null; rows = []; stamp = null;
+base = null; rows = []; stamp = null; missing = true;
 setStatus('No Scanner rates saved yet: the app uses the consignor rates. Start from the consignor rates to make a copy you can change.');
 } else if (out.status === 404 || out.status === 401) {
 base = null; rows = [];
@@ -3163,17 +3169,21 @@ setStatus('Saving…');
 fetch(api('scanner'), {
 method: 'PUT',
 headers: { 'content-type': 'application/json', 'x-edit-key': key },
-body: JSON.stringify(Object.assign({}, checked.settings, stamp ? { expectedUpdatedAt: stamp } : {}))
+body: JSON.stringify(Object.assign({}, checked.settings, stamp ? { expectedUpdatedAt: stamp } : { expectedMissing: true }))
 }).then(function (res) {
 return res.json().catch(function () { return {}; }).then(function (body) { return { status: res.status, body: body }; });
 }).then(function (out) {
 busy = false;
-if (out.status === 401) { forgetKey(); showLock('The key stopped working, enter it again'); return; }
+if (out.status === 401) { render(); forgetKey(); showLock('The key stopped working, enter it again'); return; }
 if (out.status === 400 && out.body && out.body.errors) { showErrors(out.body.errors); setStatus('The server rejected the sheet.', true); render(); return; }
 if (out.status === 404) { setStatus('The rates server does not know Scanner rates yet: the slab-rates function needs its update.', true); render(); return; }
 if (out.status === 409) { setStatus('The Scanner rates changed since you opened this page, so nothing was saved. Refresh the page to see the newer rates, then make your change again.', true); render(); return; }
 if (out.status < 200 || out.status >= 300) { setStatus('Save failed (' + out.status + ').', true); render(); return; }
-stamp = out.body.updatedAt || null;
+missing = false;
+if (!out.body || !out.body.settings || !out.body.updatedAt) {
+stamp = null; setStatus('Could not reach the rates server.', true); render(); return;
+}
+stamp = out.body.updatedAt;
 base = out.body.settings;
 rows = S.toFormRows(base);
 if (scannerKeptClvCap(out.body, checked.settings.clvCapPct)) setStatus('Saved. The Scanner prices Normal on these now.');
@@ -3433,6 +3443,7 @@ function find(uid) { for (var i = 0; i < accounts.length; i++) if (accounts[i].u
 function merge(view, extra) {
 var cur = view && find(view.userId);
 if (!view) return;
+if (cur && cur.codeExpiresAt && !view.codeExpiresAt && view.status === 'setup' && cur.status === 'setup') view = Object.assign({}, view, { codeExpiresAt: cur.codeExpiresAt });
 if (cur) {
 for (var k in view) if (Object.prototype.hasOwnProperty.call(view, k)) cur[k] = view[k];
 if (extra) for (var e in extra) cur[e] = extra[e];

@@ -10,6 +10,7 @@
 <meta name="triumph-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/triumph-sourcer">
 <meta name="sourcer-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/sourcer-accounts">
 <meta name="sheet-provision-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/sheet-provision">
+<meta name="app-ticket-api" content="https://ppfhgrurquvlyabtymbq.supabase.co/functions/v1/app-ticket">
 <meta name="supabase-url" content="https://ppfhgrurquvlyabtymbq.supabase.co">
 <meta name="supabase-anon-key" content="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBwZmhncnVycXV2bHlhYnR5bWJxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU1MjYyNjcsImV4cCI6MjA5MTEwMjI2N30.ZcEPKRHI3kb3aA6iXmf1Mo42Dyqj9fx1I9ZMT2xk0fg">
 <title>Iced Out Penguin · Singles</title>
@@ -1042,13 +1043,15 @@ return out;
 function normIntList(x ) {
 let list ;
 if (x == null || x === '') return null;
-if (typeof x === 'string') list = x.split(',');
+if (typeof x === 'string') list = x.split(/[,\s]+/);
 else if (Array.isArray(x)) list = x;
 else return null;
 const out = [];
 for (const item of list) {
-const n = typeof item === 'number' ? item : Number(String(item).trim());
-if (Number.isFinite(n) && out.indexOf(n) < 0) out.push(n);
+const word = String(item).trim();
+if (word === '') continue;
+const n = typeof item === 'number' ? item : Number(word);
+if (!out.includes(n)) out.push(n);
 }
 return out.length ? out : null;
 }
@@ -2711,7 +2714,7 @@ return null;
 function readField(t) {
 var r = rowOf(t);
 if (!r || !t.dataset.k) return null;
-r[t.dataset.k] = t.value;
+r[t.dataset.k] = (t.validity && t.validity.badInput ? 'not a number' : t.value);
 markDirty();
 return r;
 }
@@ -2925,7 +2928,7 @@ var row = t.closest('[data-lt]');
 var tier = row ? findTier(row.getAttribute('data-lt')) : null;
 if (!tier) return;
 var old = tier[k];
-tier[k] = t.value;
+tier[k] = t.validity && t.validity.badInput ? 'not a number' : t.value;
 syncLotEdge(tier, k, old);
 markDirty();
 });
