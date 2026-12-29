@@ -5784,10 +5784,10 @@ if (explicit) out.unreadable.push({ text: tok, why: 'too short to be a cert' });
 continue;
 }
 const cgc13 = digits.length === 13 && (!grader || grader === 'cgc');
-if (key.length > 12 && !cgc13) { out.unreadable.push({ text: tok, why: 'too long to be a cert' }); continue; }
+if (digits.length > 12 && !cgc13) { out.unreadable.push({ text: tok, why: 'too long to be a cert' }); continue; }
 if (/^0+$/.test(digits)) { out.unreadable.push({ text: tok, why: 'all zeros' }); continue; }
 if (ambiguousLine) { out.unreadable.push({ text: tok, why: 'line names more than one grader; one slab per line' }); continue; }
-if (!grader) grader = graderByLength(digits);
+if (!grader) grader = cgc13 ? 'cgc' : graderByLength(digits);
 const dedupKey = grader + ':' + key;
 if (seen.has(dedupKey)) { out.repeats.push({ cert: digits, grader }); continue; }
 seen.add(dedupKey);
@@ -7561,6 +7561,11 @@ var boxRect = { x: 0, y: 0, w: box.w || video.videoWidth, h: box.h || video.vide
 var got = tapBox ? scanPick.nearestTo(items, tapBox) : scanPick.mostCentral(items, boxRect);
 return got ? got.s : null;
 }
+function pickNow(tapBox) {
+var all = seen(), newest = all.reduce(function (t, s) { return Math.max(t, s.at); }, -Infinity);
+var got = pick(takeableNow(all), tapBox);
+return got && got.at === newest ? got : null;
+}
 function takeHard(tapBox) {
 hard = true;
 return Promise.resolve().then(function () {
@@ -7578,8 +7583,8 @@ var thisPass = passNum++;
 return Promise.resolve(decoder.find(schedule.region, schedule.maxSide, true, thisPass)).then(function (found) {
 if (found && found.length) {
 merge(found);
-var ready = takeableNow(seen());
-if (ready.length) return pick(ready, tapBox);
+var got = pickNow(tapBox);
+if (got) return got;
 }
 return tryPass();
 }, function (e) {
@@ -7594,8 +7599,8 @@ return tryPass();
 function capture(tapBox) {
 if (capturing) return capturing;
 capturing = Promise.resolve().then(function () {
-var ready = takeableNow(seen());
-if (ready.length) return pick(ready, tapBox);
+var got = pickNow(tapBox);
+if (got) return got;
 if (stopped || !video.videoWidth) return null;
 return takeHard(tapBox);
 }).finally(function () { capturing = null; });
@@ -12608,6 +12613,11 @@ if (!q || !num(q.yourPct) || !num(had.youGetPct)) return null;
 var less = num(q.yourDollars) && num(had.youGetDollars) ? Math.round(q.yourDollars * 100) < Math.round(had.youGetDollars * 100) : Number(q.yourPct) < Number(had.youGetPct);
 return less ? { youGetPct: q.yourPct, youGetDollars: num(q.yourDollars) ? q.yourDollars : null } : null;
 }
+var QUEUED_UNPRICED = 'with no price held. It locks at whatever this week pays. Take it off if you do not want it.';
+function queuedUnpriced(item, body) {
+var q = body && body.queued && body.queued[0], num = function (v) { return v !== null && v !== undefined && isNum(Number(v)); };
+return !!q && !num(q.yourPct) && !!item && num(item.youGetPct);
+}
 function outcomeOf(what, item, res, words) {
 var name = nameOf(item);
 var b = res && res.body && typeof res.body === 'object' ? res.body : {};
@@ -12623,6 +12633,7 @@ if (b.dryRun) return { tone: 'info', text: 'Test mode: ' + name + ' was not sent
 if (what === 'queue') {
 var less = queuedLess(item, b);
 if (less) return { tone: 'bad', text: name + ' is in your 3 AM list at ' + youGetText(less) + ', less than you saw. Take it off if you do not want it.' };
+if (queuedUnpriced(item, b)) return { tone: 'bad', text: name + ' is in your 3 AM list ' + QUEUED_UNPRICED };
 if ((b.queued && b.queued.length) || (b.alreadyQueued && b.alreadyQueued.length)) return { tone: 'ok', text: name + ' is in your 3 AM list.' };
 var nq = (b.notQueued && b.notQueued[0]) || {};
 return { tone: 'bad', text: name + ' was NOT queued. ' + (nq.reason || 'Not accepted right now.') };
@@ -12967,6 +12978,8 @@ lockRow: lockRow,
 lockConfirmText: lockConfirmText,
 outcomeOf: outcomeOf,
 queuedLess: queuedLess,
+queuedUnpriced: queuedUnpriced,
+QUEUED_UNPRICED: QUEUED_UNPRICED,
 };
 })();
 (function () {
@@ -17736,7 +17749,7 @@ yes = 'Clear ' + nCards(n);
 }
 var h = '<h2>' + esc(title) + '</h2><p class="u3-note" data-u3="askwhat">' + esc(what) + ' You can undo for 10 seconds.</p>';
 if (googleKept(m) && n > (a.rawCount || 0)) h += '<p class="u3-note" data-u3="askgoogle">' + icon('cloud', 14) +
-(a.googleLate ? ' Your Google Sheet is still catching up. Wait until it is up to date, or its newest changes will be missing there.' : ' Your Google Sheet keeps every row. They show as Removed there.') + '</p>';
+(a.googleLate ? ' Your Google Sheet is still catching up. Wait until it is up to date, or its newest changes will be missing there.' : m.prov && m.prov.others ? ' Your Google Sheet keeps the cards you added. Cards added with another login are not in it.' : ' Your Google Sheet keeps every row. They show as Removed there.') + '</p>';
 if (a.kind !== 'raw') h += '<p class="u3-note" data-u3="asklocks">' + icon('lock', 14) + ' Your portal locks are not touched.</p>';
 if (a.rawCount && a.kind !== 'raw') h += '<p class="u3-note" data-u3="askraw">Includes ' + a.rawCount + (a.rawCount === 1 ? ' raw card.' : ' raw cards.') + '</p>';
 h += '<div class="u3-acts">' + button(yes, 'ask-yes', { kind: 'danger', sm: true, grow: true }) + button(no, 'ask-no', { kind: 'secondary', sm: true, grow: true }) + '</div>';
@@ -18278,6 +18291,8 @@ offline: 'You\'re offline. Tap again when you have signal.',
 noAnswer: 'Could not reach the server. Tap again.',
 making: 'Making your ticket...',
 saved: 'Saved. Your ticket is on its way. You can close the app.',
+other: 'Your other phone just sent a sheet. This one is not sent yet.',
+notYet: 'This sheet is not sent yet. Tap again.',
 shut: 'Tickets are closed right now.',
 link: 'Your login has no Discord account yet. Ask Josh to link it.',
 many: 'A ticket takes 500 slabs at a time. Move some to another sheet.',
@@ -18326,12 +18341,12 @@ return out;
 }
 function safeUrl(u) { return /^https:\/\/discord\.com\/channels\/\d{15,21}\/\d{15,21}$/.test(String(u || '')) ? String(u) : ''; }
 function createAppTicket(o) {
-var st = { status: null, at: 0, asking: false, sending: false, bad: '', slow: false, dead: false }, timer = null, mem = load(), drawn = '';
+var st = { status: null, at: 0, asking: false, sending: false, bad: '', slow: false, last: false, dead: false }, timer = null, mem = load(), drawn = '';
 function load() {
 var m = null;
 try { m = JSON.parse(o.storage.getItem(KEY + o.uid) || 'null'); } catch (e) { m = null; }
 m = m && typeof m === 'object' ? m : {};
-return { tap: m.tap && typeof m.tap.clientId === 'string' && Array.isArray(m.tap.certs) ? m.tap : null, sent: m.sent && typeof m.sent === 'object' ? m.sent : {}, last: m.last && typeof m.last === 'object' ? m.last : null };
+return { tap: m.tap && typeof m.tap.clientId === 'string' && Array.isArray(m.tap.certs) ? m.tap : null, sent: m.sent && typeof m.sent === 'object' ? m.sent : {}, last: m.last && typeof m.last === 'object' ? m.last : null, old: Array.isArray(m.old) ? m.old.filter(Boolean) : [] };
 }
 function save() {
 var t = o.now();
@@ -18350,14 +18365,16 @@ try { o.call(method, path, body).then(end, function () { end(null); }); } catch 
 function take(r) {
 if (!r || typeof r !== 'object' || !mem.tap) return false;
 if (r.clientId !== mem.tap.clientId) {
-if (r.status === 'waiting') { mem.tap.id = r.id; save(); return false; }
-mem.tap = null; st.bad = ''; save(); return true;
+if (r.status === 'waiting') { mem.tap.id = r.id; mem.tap.other = true; save(); return false; }
+mem.tap = null; st.bad = SAYS.notYet; save(); return true;
 }
 if (r.status === 'waiting') { mem.tap.id = r.id; save(); return false; }
 var t = o.now();
+st.last = false;
 if (r.status === 'done') {
 mem.tap.certs.forEach(function (k) { mem.sent[k] = t; });
-mem.last = { url: safeUrl(r.url), words: doneWords(r), at: t };
+if (mem.last) mem.old = [mem.last].concat(mem.old).slice(0, 9);
+mem.last = { url: safeUrl(r.url), words: doneWords(r), at: t, certs: mem.tap.certs };
 st.bad = '';
 } else {
 var code = String(r.code || r.status || '');
@@ -18367,20 +18384,26 @@ if (code === 'shut' && st.status && st.status.words) st.bad = st.status.words;
 mem.tap = null; save();
 return true;
 }
+function answerFor(keys) {
+if (!mem.last) return null;
+var own = [mem.last].concat(mem.old).filter(function (l) { return Array.isArray(l.certs) && keys.every(function (k) { return l.certs.indexOf(k) >= 0; }); })[0];
+return own || { url: mem.last.url, words: 'These cards were already sent.' };
+}
 function follow() {
 if (st.dead || !mem.tap || !mem.tap.id) return;
 var age = o.now() - mem.tap.at;
-if (age > GIVE_UP_MS || age < -60000) { mem.tap = null; st.bad = SAYS.expired; st.slow = false; save(); tell(); return; }
+var over = age > GIVE_UP_MS || age < -60000;
 if (age > AWAY_MS) st.slow = true;
 tell();
-after(age < FAST_MS ? LOOK_MS : SLOW_MS, function () {
+after(over && !st.last ? 0 : age < FAST_MS ? LOOK_MS : SLOW_MS, function () {
 if (!mem.tap || !mem.tap.id) return;
 if (!o.visible()) return;
 var id = mem.tap.id;
+st.last = over;
 call('GET', '/request/' + id).then(function (r) {
 if (st.dead || !mem.tap || mem.tap.id !== id) return;
 if (r.status === 200 && r.body && take(r.body.request)) { st.slow = false; tell(); return; }
-if (r.status === 404) { mem.tap = null; st.bad = SAYS.expired; st.slow = false; save(); tell(); return; }
+if (r.status === 404 || over && r.status === 200) { mem.tap = null; st.bad = SAYS.expired; st.slow = false; save(); tell(); return; }
 follow();
 });
 });
@@ -18410,9 +18433,10 @@ if (!s || !s.enabled || !sheet || sheet.hidden || /^Locked/i.test(String(sheet.n
 var p = pick(sheet.cards), waiting = st.sending || !!(mem.tap && mem.tap.id);
 if (!p.slabs.length) return null;
 var raw = num(sheet.raw) ? SAYS.raw : '';
-if (waiting) return { phase: 'busy', line: st.slow ? SAYS.saved : '', bad: false };
+if (waiting) return { phase: 'busy', line: mem.tap && mem.tap.other ? SAYS.other : st.slow ? SAYS.saved : '', bad: false };
 var t = o.now(), all = p.slabs.every(function (x) { var a = mem.sent[keyOf(x)]; return a && t - a < SENT_MS; });
-if (all && mem.last && mem.last.url) return { phase: 'done', url: mem.last.url, line: [mem.last.words, raw].filter(Boolean).join('\n'), bad: false };
+var said = all ? answerFor(p.slabs.map(keyOf)) : null;
+if (said && said.url) return { phase: 'done', url: said.url, line: [said.words, raw].filter(Boolean).join('\n'), bad: false };
 if (s.linked === false) return { phase: 'off', line: SAYS.link, bad: false };
 if (s.open === false) return { phase: 'off', line: s.words || SAYS.shut, bad: false };
 if (p.slabs.length > MAX_SLABS) return { phase: 'off', line: SAYS.many, bad: false };
@@ -22222,7 +22246,7 @@ if (dollars >= (t.from || 0) && (t.to == null || dollars < t.to)) return { tier:
 }
 return { tier: tiers[tiers.length - 1], bigLot: true };
 }
-const DEFAULT_MIN_LOT_MARKET = 2000;
+const DEFAULT_MIN_LOT_MARKET = 1000;
 const REJECT_TEXT = "We're not buying this right now";
 const NO_MARKET_PRICE_TEXT = 'no TCGplayer market price found for this card';
 const BUY_LANGUAGES = Object.freeze(['english', 'japanese', 'both']);
@@ -26610,9 +26634,14 @@ var s = byId(sheetId);
 if (!s || !row) return { ok: false };
 var there = whereIs(row.key);
 if (there) return { ok: false, dup: there.sheet };
+var wasDirty = s.dirty;
 s.rows.splice(Math.max(0, Math.min(index, s.rows.length)), 0, row);
 s.dirty = true;
-save();
+if (!save() && storage) {
+s.rows = s.rows.filter(function (r) { return r !== row; });
+s.dirty = wasDirty;
+return { ok: false, words: 'Could not put ' + row.cert + ' back. Free up space and try again.' };
+}
 return { ok: true };
 },
 clearRows: function (sheetId) {
@@ -32126,9 +32155,11 @@ function pileMetaKey(grader, certKey) { return String(grader || '').toLowerCase(
 function loadPileBlob() {
 try {
 var raw = localStorage.getItem(PILE_KEY);
+pileRaw = raw;
 return raw ? JSON.parse(raw) : null;
 } catch (e) { return null; }
 }
+var pileRaw = null;
 var pileBlob = loadPileBlob();
 var pile = ScanSession.fromJSON(pileBlob && pileBlob.session);
 var pileMeta = (pileBlob && pileBlob.meta && typeof pileBlob.meta === 'object' && !Array.isArray(pileBlob.meta)) ? pileBlob.meta : {};
@@ -32136,15 +32167,28 @@ var pileAdjust = pile.list().length ? PileRates.keepOverrides(PileRates.normaliz
 pile.list().map(function (e) { return pileMetaKey(e.grader, e.certKey); })) : PileRates.emptyAdjust();
 var pileUid = pileBlob && typeof pileBlob.uid === 'string' && pileBlob.uid ? pileBlob.uid : null;
 function savePile() {
-try { localStorage.setItem(PILE_KEY, JSON.stringify({ session: pile.toJSON(), meta: pileMeta, adjust: pileAdjust, uid: pileUid })); return true; } catch (e) {
+var kept = pile.toJSON(), going = (typeof ux2 !== 'undefined' && ux2 && ux2.rmPending) || {};
+kept = Object.assign({}, kept, { cards: kept.cards.filter(function (c) { return !going[pileMetaKey(c.grader, c.certKey)]; }) });
+try { var text = JSON.stringify({ session: kept, meta: pileMeta, adjust: pileAdjust, uid: pileUid }); localStorage.setItem(PILE_KEY, text); pileRaw = text; return true; } catch (e) {
 setTimeout(function () { try { ux3Toast('Not saved. Free up space on this phone.'); } catch (e2) { } }, 80);
 return false;
 }
 }
+function pileFresh() {
+try { if (localStorage.getItem(PILE_KEY) !== pileRaw) reloadSlabPile(); } catch (e) { }
+}
 function reloadSlabPile() {
+var going = (typeof ux2 !== 'undefined' && ux2 && ux2.rmPending) || {}, metaWas = pileMeta;
+var held = pile.toJSON().cards.filter(function (c) { return going[pileMetaKey(c.grader, c.certKey)]; });
 var b = loadPileBlob();
+if (held.length) {
+var sess = b && b.session && Array.isArray(b.session.cards) ? b.session : { cards: [] }, there = {};
+sess.cards.forEach(function (c) { if (c) there[pileMetaKey(c.grader, c.certKey)] = 1; });
+b = Object.assign({}, b, { session: Object.assign({}, sess, { cards: sess.cards.concat(held.filter(function (c) { return !there[pileMetaKey(c.grader, c.certKey)]; })) }) });
+}
 pile = ScanSession.fromJSON(b && b.session);
 pileMeta = b && b.meta && typeof b.meta === 'object' && !Array.isArray(b.meta) ? b.meta : {};
+held.forEach(function (c) { var k = pileMetaKey(c.grader, c.certKey); if (!pileMeta[k] && metaWas[k]) pileMeta[k] = metaWas[k]; });
 pileAdjust = pile.list().length ? PileRates.keepOverrides(PileRates.normalizeAdjust(b && b.adjust), pile.list().map(function (e) { return pileMetaKey(e.grader, e.certKey); })) : PileRates.emptyAdjust();
 if (currentKey && !pileEntry(currentKey) && !pileMeta[currentKey]) currentKey = null;
 renderPile();
@@ -33434,6 +33478,7 @@ return (pileMeta[k] && pileMeta[k].facts) || null;
 }
 function takeCard(cert, g, facts) {
 if (!avgOn() || facts.noValue) facts = avgOffFacts(facts);
+pileFresh();
 var r = pile.addCard(cert, g, facts.clvCents, null);
 try { var pd = pendFind(cert, g); if (pd) { slabPending.splice(slabPending.indexOf(pd), 1); pendSave(); } } catch (e) { }
 var entry = pile.list()[r.index];
@@ -34319,6 +34364,7 @@ var rmKey = String(rm.getAttribute('data-key'));
 delete pileLeaving[rmKey];
 if (/^pending:/.test(rmKey)) { dropPending(rmKey); pileTouching = false; renderPile(); return; }
 dropPending('pending:' + rmKey);
+pileFresh();
 pile.removeCard(rm.getAttribute('data-cert'), rm.getAttribute('data-grader'));
 stopAveragePoll(rmKey);
 delete pileMeta[rmKey];
@@ -35558,9 +35604,10 @@ var spoken = lk.queuedScan || plAway() ? LockMode.outcomeOf('queue', item, r, lk
 lkSettle(item, r, function (b) {
 if ((b.queued && b.queued.length) || (b.alreadyQueued && b.alreadyQueued.length)) {
 item.mine = 'queued'; lk.phase = 'ready';
-var less = LockMode.queuedLess(item, b);
+var less = LockMode.queuedLess(item, b), bare = LockMode.queuedUnpriced(item, b);
 if (less) { Object.assign(item, less); plReprice(); lk.note = 'The price changed to ' + LockMode.youGetText(item) + '. It is in your 3 AM list at that price. Take it off if you do not want it.'; }
-feedback.play(less ? 'bad' : 'ok');
+if (bare) { item.youGetPct = null; item.youGetDollars = null; plReprice(); lk.note = 'It is in your 3 AM list ' + LockMode.QUEUED_UNPRICED; }
+feedback.play(less || bare ? 'bad' : 'ok');
 return;
 }
 var nq = (b.notQueued && b.notQueued[0]) || {};
@@ -38196,10 +38243,10 @@ m.grade = row && row.grade ? String(row.grade).replace(/^[A-Za-z]+\s+/, '') : kg
 m.imageUrl = (row && row.imageUrl) || (function () { try { return lkPhotoOf(c.cert) || ''; } catch (e) { return ''; } })();
 if (!m.title) m.title = (c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert;
 var payout = ux3LockPayout(c), cost = payout ? payout.pay : c.costCents;
-var review = payout && payout.status === 'awaiting_approval';
+var review = payout && payout.status === 'awaiting_approval', mv = payout && payout.mv > 0 ? payout.mv : c.mvCents;
 m.head = { label: payout ? 'Lock payout' : 'Payout', text: review ? 'Payout under review' : cost == null ? 'No price yet' : Ux3.usd(cost),
-pct: cost == null ? '' : Ux3.pctOf(cost, c.mvCents), market: c.mvCents ? Ux3.usd(c.mvCents) : '' };
-m.facts = [{ label: 'Market value', value: c.mvCents ? Ux3.usd(c.mvCents) : '', sub: 'when added' }, { label: 'Added', value: Ux3.dayText(c.at), sub: c.listName + (c.lot ? ', part of a lot' : '') }];
+pct: cost == null ? '' : Ux3.pctOf(cost, mv), market: mv ? Ux3.usd(mv) : '' };
+m.facts = [{ label: 'Market value', value: mv ? Ux3.usd(mv) : '', sub: mv === c.mvCents ? 'when added' : 'when locked' }, { label: 'Added', value: Ux3.dayText(c.at), sub: c.listName + (c.lot ? ', part of a lot' : '') }];
 if (pf && pf.facts) {
 var so = ux3SalesOf(pf.facts);
 m.salesState = so.state; m.salesWhy = so.why; m.sales = so.rows; m.clvCents = so.clv;
@@ -40438,7 +40485,7 @@ var nm = ux2BatchName(key), c = pileEntry(key), out = c ? ux3Sheeted(c) : ux2IsS
 if (out || (existed && !pend)) { ux2Say({ kind: 'dup', text: (out ? 'Already on the Sheet' : 'Already in this batch') + ': ' + nm }); return; }
 ux2Say({ kind: 'add', text: 'Added ' + nm, undo: true, key: key });
 }
-function ux2CancelRemove(key) { var p = ux2.rmPending[key]; if (p) { clearTimeout(p.timer); delete ux2.rmPending[key]; } }
+function ux2CancelRemove(key) { var p = ux2.rmPending[key]; if (p) { clearTimeout(p.timer); delete ux2.rmPending[key]; savePile(); } }
 function ux2RemoveNow(key) {
 var re = null;
 re = pileEntry(key);
@@ -40458,6 +40505,7 @@ return;
 dropPending('pending:' + key);
 var nm = ux2BatchName(key);
 ux2.rmPending[key] = { timer: setTimeout(function () { delete ux2.rmPending[key]; ux2RemoveNow(key); ux2.last = ''; ux2Touch(); }, 5500) };
+savePile();
 ux2Say({ kind: 'rm', text: 'Removed ' + nm, undo: true, key: key });
 }
 function ux2BatchUndo() {
