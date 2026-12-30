@@ -5899,7 +5899,7 @@ return { ok: false, needsGrader: true, cert: digits, why: 'BGS or other grader: 
 const fitsLength = (digits.length === 13 && grader !== 'psa') || (key.length >= 7 && key.length <= 12);
 if (!fitsLength) {
 if (key.length > 12) return { ok: false, why: 'That number is too long to be a cert.' };
-if (grader === 'cgc') return { ok: false, why: 'That number is too short to be a cert.' };
+if (grader && grader !== 'psa') return { ok: false, why: 'That number is too short to be a cert.' };
 if (grader === 'psa') {
 if (!viaLink && digits.length !== PSA_PRINTED_LENGTH && key.length < MIN_NAMED_PSA_DIGITS) return { ok: false, why: TOO_SHORT_PSA };
 } else if (digits.length !== PSA_PRINTED_LENGTH) {
@@ -12607,15 +12607,18 @@ if (b.ok === false || b.paused || b.windowClosed || b.windowOpen || b.priceChang
 var keys = what === 'queue' ? ['queued', 'alreadyQueued', 'notQueued'] : ['locked', 'notLocked'];
 return !keys.some(function (k) { return b[k] && b[k].length; });
 }
+function listedRow(body) {
+return (body && body.queued && body.queued[0]) || (body && body.alreadyRows && body.alreadyRows[0]) || null;
+}
 function queuedLess(item, body) {
-var q = body && body.queued && body.queued[0], had = item || {}, num = function (v) { return v !== null && v !== undefined && isNum(Number(v)); };
+var q = listedRow(body), had = item || {}, num = function (v) { return v !== null && v !== undefined && isNum(Number(v)); };
 if (!q || !num(q.yourPct) || !num(had.youGetPct)) return null;
 var less = num(q.yourDollars) && num(had.youGetDollars) ? Math.round(q.yourDollars * 100) < Math.round(had.youGetDollars * 100) : Number(q.yourPct) < Number(had.youGetPct);
 return less ? { youGetPct: q.yourPct, youGetDollars: num(q.yourDollars) ? q.yourDollars : null } : null;
 }
 var QUEUED_UNPRICED = 'with no price held. It locks at whatever this week pays. Take it off if you do not want it.';
 function queuedUnpriced(item, body) {
-var q = body && body.queued && body.queued[0], num = function (v) { return v !== null && v !== undefined && isNum(Number(v)); };
+var q = listedRow(body), num = function (v) { return v !== null && v !== undefined && isNum(Number(v)); };
 return !!q && !num(q.yourPct) && !!item && num(item.youGetPct);
 }
 function outcomeOf(what, item, res, words) {
@@ -32118,6 +32121,7 @@ var SB_URL = metaContent('supabase-url');
 var SB_ANON = metaContent('supabase-anon-key');
 var TRIUMPH_URL = metaContent('triumph-api');
 var AUTH_KEY = 'iopScannerAuth';
+var loginNo = 0;
 function loadSession() { try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (e) { return null; } }
 function saveSession(s) { try { if (s) localStorage.setItem(AUTH_KEY, JSON.stringify(s)); else localStorage.removeItem(AUTH_KEY); } catch (e) { } listsFollow(s); }
 var listsUid = null;
@@ -32560,13 +32564,13 @@ renderAuthState();
 applyScanMode();
 }
 function checkPaused(accessToken) {
-var uid = ScanAccount.jwtSubject(accessToken);
+var uid = ScanAccount.jwtSubject(accessToken), login = loginNo;
 if (!uid || !SB_URL) return Promise.resolve(false);
 return fetch(SB_URL + '/rest/v1/sourcers?select=active&user_id=eq.' + encodeURIComponent(uid), {
 headers: { apikey: SB_ANON, authorization: 'Bearer ' + accessToken }
 }).then(function (res) { return res.ok ? res.json() : null; }).then(function (rows) {
 var paused = Array.isArray(rows) && rows.length === 1 && !!rows[0] && rows[0].active === false;
-if (paused) showPaused();
+if (paused && login === loginNo) showPaused();
 return paused;
 }).catch(function () { return false; });
 }
@@ -32576,6 +32580,7 @@ method: 'POST', headers: { apikey: SB_ANON }, body: JSON.stringify({ email: emai
 }).then(function (res) { return res.json().then(function (j) { return { ok: res.ok, body: j }; }); });
 }
 function adoptSession(body, email) {
+loginNo += 1;
 session = { access_token: body.access_token, refresh_token: body.refresh_token, email: email };
 saveSession(session);
 dom.password.value = '';
@@ -32680,8 +32685,10 @@ dom.setupPass2.value = '';
 dom.email.value = username;
 setupCode = null;
 }
+var login = loginNo;
 return passwordGrant(email, password).then(function (s) {
 done();
+if (login !== loginNo) return;
 if (s.ok && s.body && s.body.access_token) { adoptSession(s.body, email); return; }
 if (ScanAccount.isPausedAuthError(s.body)) { showPaused(); return; }
 showSigninStep('form');
@@ -32767,6 +32774,7 @@ deleteError('');
 if (!session || !sessionUsername()) { closeDeleteConfirm(); return; }
 if (!password) { deleteError('Enter your password to delete your account.'); return; }
 acct.deleteGo.disabled = true;
+var login = loginNo;
 function send() {
 return fetch(ACCOUNTS_URL + '/delete', {
 method: 'POST',
@@ -32778,9 +32786,10 @@ return res.json().then(function (j) { return { ok: res.ok, body: j || {} }; }, f
 }
 send().then(function (r) {
 if (r.body.error !== 'signed-out' || !session) return r;
-return refreshSession().then(function (rs) { return rs.ok && session ? send() : r; });
+return refreshSession().then(function (rs) { return rs.ok && session && login === loginNo ? send() : r; });
 }).then(function (r) {
 acct.deleteGo.disabled = false;
+if (login !== loginNo) return;
 if (r.ok && r.body.ok) {
 acct.pass.value = '';
 dom.email.value = '';
@@ -32822,6 +32831,7 @@ method: 'POST', headers: { apikey: SB_ANON }, body: JSON.stringify({ refresh_tok
 if (res.status >= 500 || res.status === 408 || res.status === 429) return { ok: false, noSignal: true };
 return res.json().then(function (j) {
 if (!j || !j.access_token) return { ok: false, noSignal: false, paused: ScanAccount.isPausedAuthError(j) };
+if (!session || session.refresh_token !== sent.token) return { ok: !!session, noSignal: false, late: true };
 session = { access_token: j.access_token, refresh_token: j.refresh_token || session.refresh_token, email: session.email };
 saveSession(session);
 if (beforeRefresh && beforeRefresh.synced && beforeRefresh.savedAt == null) adoptAdjust(beforeRefresh);
@@ -32834,7 +32844,7 @@ return { ok: false, noSignal: Signal.isNoSignal(e, { online: onlineHint() }) };
 }).then(function (r) {
 if (refreshFlight === sent) refreshFlight = null;
 if (!r.ok && !r.noSignal && session && session.refresh_token !== sent.token) r = { ok: true, noSignal: false };
-if (!r.ok && !r.noSignal) { if (r.paused) showPaused(); else checkPaused(sent.access); }
+if (!r.ok && !r.noSignal && !r.late) { if (r.paused) showPaused(); else checkPaused(sent.access); }
 if (r.ok && sent.gaveUp) { try { sessionCameLate(); } catch (e) { } }
 if (r.ok) setTimeout(onViewerChanged, 0);
 return r;
@@ -32940,32 +32950,35 @@ if (scannerKnown) return;
 loadScannerSheet(true).then(repaintForSheets);
 }
 function normalRates() { return OfferRules.normalSheet(scannerSettings, settings); }
-var SHEETS_AGAIN_MS = 5 * 60 * 1000, sheetsReadAt = 0, sheetsWaitMs = SHEETS_AGAIN_MS, sheetsAsking = false, ratesNewAt = 0;
+var SHEETS_AGAIN_MS = 5 * 60 * 1000, sheetsReadAt = 0, sheetsWaitMs = SHEETS_AGAIN_MS, sheetsAsking = false, sheetsRun = 0, ratesNewAt = 0;
 function sheetsAgain(gap) {
-if (document.hidden || sheetsAttempt || sheetsAsking || !publicAnswered || !scannerKnown || !session || !session.access_token || Date.now() - sheetsReadAt < Math.min(sheetsWaitMs, typeof gap === 'number' ? gap : sheetsWaitMs)) return;
+if (document.hidden || sheetsAttempt || (sheetsAsking && Date.now() - sheetsReadAt < 60000) || !publicAnswered || !scannerKnown || !session || !session.access_token || Date.now() - sheetsReadAt < Math.min(sheetsAsking ? 60000 : sheetsWaitMs, typeof gap === 'number' ? gap : sheetsWaitMs)) return;
 sheetsAsking = true; sheetsReadAt = Date.now();
-var who = viewer().id, failed = false, read = ++ownRead;
+var who = viewer().id, failed = false, read = ++ownRead, run = ++sheetsRun, gone = false;
 var answer = function (res) { if (res.ok) return res.json(); if (res.status !== 404 && res.status !== 403) failed = true; return null; };
 var kept = function (j) { return j && j.settings ? j : null; }, none = function () { failed = true; return null; };
 var readOwn = function (again) {
 return fetch(api('scanner'), { headers: { authorization: 'Bearer ' + session.access_token } }).then(function (res) {
+if (res.status === 404 || res.status === 403) gone = true;
 if (res.status !== 401 || again) return answer(res);
 return refreshSession().then(function (r) { if (r.ok && viewer().id === who) return readOwn(true); failed = true; return null; });
 });
 };
 Promise.all([fetch(api('settings')).then(answer).then(kept, none), readOwn(false).then(kept, none)]).then(function (got) {
+if (run !== sheetsRun) return;
 sheetsAsking = false;
 sheetsWaitMs = failed ? 60000 : SHEETS_AGAIN_MS;
 if (viewer().id !== who) return;
 var pub = currentSheet(got[0], publicSavedAt, settings) ? got[0] : null;
 var own = got[1] && acceptScannerSheet(got[1], read) ? got[1] : null;
 var pubNew = !!pub && (pub.updatedAt || null) !== publicSavedAt, ownNew = !!own && (own.updatedAt || null) !== scannerSavedAt;
-var pubMoved = pubNew || (!!pub && !settings), ownMoved = ownNew || (!!own && !scannerSettings);
+var pubMoved = pubNew || (!!pub && !settings), ownMoved = ownNew || (!!own && !scannerSettings), ownGone = gone && !!scannerSettings && acceptScannerSheet(null, read);
 if (pubMoved) { settings = pub.settings; consignorSettings = pub.settings; publicSavedAt = pub.updatedAt || null; }
 if (ownMoved) { scannerSettings = own.settings; scannerSavedAt = own.updatedAt || null; }
-if (!pubMoved && !ownMoved) return;
+if (ownGone) { scannerSettings = null; scannerSavedAt = null; }
+if (!pubMoved && !ownMoved && !ownGone) return;
 keepSaved();
-var behind = choice.rule === 'flat' ? false : choice.rule === 'consignor' || !scannerSettings ? pubNew : ownNew;
+var behind = choice.rule === 'flat' ? false : choice.rule === 'consignor' || !scannerSettings ? pubNew || ownGone : ownNew;
 if (behind && pile.list().length && !slabRatesOld()) ratesNewAt = Date.now();
 sheetsMoved();
 try { ux3Touch(); } catch (e) { }
@@ -34209,6 +34222,7 @@ adjustUi.err.textContent = text || '';
 adjustUi.err.hidden = !text;
 }
 function putAdjust(n, gap, retried, keepalive) {
+var login = loginNo;
 var data = {};
 data[PileRates.ADJUST_KEY] = n;
 if (gap !== null) data[PileRates.GAP_KEY] = gap;
@@ -34222,7 +34236,7 @@ if (keepalive) opts.keepalive = true;
 return fetch(SB_URL + '/auth/v1/user', opts).then(function (res) {
 if (res.status === 401 && !retried) {
 return refreshSession().then(function (r) {
-if (r.ok && session && session.access_token) return putAdjust(n, gap, true, keepalive);
+if (r.ok && session && session.access_token && login === loginNo) return putAdjust(n, gap, true, keepalive);
 return { ok: false, text: r.noSignal ? ADJUST_NO_SIGNAL : 'Saved on this phone. Sign in again to keep it on your login.' };
 });
 }
@@ -35136,7 +35150,7 @@ if ((action !== 'allocation' && action !== 'locks') || !lkView()) return Promise
 return lkSend(action);
 }
 function lkSend(action, extra) {
-var payload = { action: action };
+var payload = { action: action }, login = loginNo;
 Object.keys(extra || {}).forEach(function (k) { payload[k] = extra[k]; });
 function once() {
 var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -35150,24 +35164,26 @@ return res.json().then(function (j) { return { res: res, body: j }; }, function 
 }
 function settle(r) {
 var b = r.body && typeof r.body === 'object' ? r.body : {};
-try { b = LockMode.scrubOwnerOnly(b, roleState() === 'owner'); } catch (eS) { b = {}; }
-if (r.res.status === 403 && b.code === 'FROZEN') { showPaused(); return { ok: false, status: 403, body: b, frozen: true }; }
-if (r.res.status === 403 && session) checkPaused(session.access_token);
-if (action === 'lookup' && Array.isArray(b.results)) { markWeek(b); b.results.forEach(lkHold); }
+try { b = LockMode.scrubOwnerOnly(b, login === loginNo && roleState() === 'owner'); } catch (eS) { b = {}; }
+if (r.res.status === 403 && b.code === 'FROZEN') { if (login === loginNo) showPaused(); return { ok: false, status: 403, body: b, frozen: true }; }
+if (r.res.status === 403 && session && login === loginNo) checkPaused(session.access_token);
+if (action === 'lookup' && login === loginNo && Array.isArray(b.results)) { markWeek(b); b.results.forEach(lkHold); }
 return { ok: r.res.ok, status: r.res.status, body: b };
 }
+function lost() { return { ok: false, status: 0, body: {}, noSignal: true }; }
 if (!session) return Promise.resolve({ ok: false, status: 0, body: {}, signedOut: true });
 return once().then(function (r) {
 if (r.res.status !== 401) return settle(r);
 return refreshSession().then(function (rs) {
-if (rs.ok && session) return once().then(settle);
-if (rs.noSignal) return { ok: false, status: 0, body: {}, noSignal: true };
+if (login !== loginNo) return { ok: false, status: 0, body: {}, signedOut: true };
+if (rs.ok && session) return once().then(settle, lost);
+if (rs.noSignal) return lost();
 session = null; saveSession(null);
 if (panelShown) setPanel(false);
 renderAuthState();
 return { ok: false, status: 401, body: {}, signedOut: true };
 });
-}, function () { return { ok: false, status: 0, body: {}, noSignal: true }; });
+}, lost);
 }
 function lkFailWords(r) {
 if (r.frozen) return '';
@@ -37876,9 +37892,10 @@ try { lkPhotoNote({ cert: e.cert, imageUrl: mt.facts && mt.facts.imageUrl }); } 
 if (n) ux3RowFactsSave();
 }
 function ux3RememberLockPayout(row) {
-if (!rowFacts || !row || !row.grader || !lkLocks(lk.mode)) return false;
+var own = ux3IsOwner();
+if (!rowFacts || !row || !row.grader || !(lkLocks(lk.mode) || own)) return false;
 var review = LockMode.payoutUnderReview(row);
-var status = row.payoutStatus;
+var status = row.payoutStatus || (own && row.lockedAt && Number(row.yourDollars) > 0 ? 'approved' : undefined);
 if (!review && status !== 'approved') return false;
 var uid = viewer().id, cert = Certs.certKey(String(row.cert || ''));
 var dollars = row.yourDollars === undefined ? row.youGetDollars : row.yourDollars;
@@ -37891,6 +37908,7 @@ if (review && prev && prev.uid === uid && prev.grader === grader && prev.at === 
 var pay = review ? null : Math.round(Number(dollars) * 100);
 if (prev && prev.uid === uid && prev.grader === grader && prev.at === at && prev.status === status && prev.pay === pay) return false;
 f.payout = { uid: uid, grader: grader, at: at, status: status, pay: pay };
+if (own) f.payout.mv = Number(row.marketValue) > 0 ? Math.round(Number(row.marketValue) * 100) : null;
 rowFacts[cert] = f;
 return true;
 }
@@ -39078,7 +39096,7 @@ var own = f ? ux3OwnerPortal(f) : null;
 if (act === 'no') ux3.ol = null;
 else if (act === 'ask' && own && own.state === 'open') { ux3.ol = { key: currentKey, cert: cert, gen: lk.gen, at: Date.now(), pct: own.pct, pay: ux3OlPay(f, own.pct), ask: '', note: '' }; ux3.olSaid = null; }
 else if (act === 'yes' && o && o.key === currentKey && o.cert === cert && o.gen === lk.gen && Date.now() - o.at >= 600 && lk.ctx && lk.ctx.open === true) {
-var key = currentKey, gen = lk.gen, run = runs[cert] = { phase: 'working', note: '' };
+var key = currentKey, gen = lk.gen, login = loginNo, run = runs[cert] = { phase: 'working', note: '' };
 var grader = f ? f.grader : null;
 ux3.ol = null;
 var here = function () { return currentKey === key && !sellerMode; };
@@ -39097,7 +39115,7 @@ var now = ux3OwnerFactsNow(it, al.body), fresh = now ? ux3OwnerPortal(now) : nul
 if (!fresh || fresh.state !== 'open' || fresh.closed) return back('Triumph has no open rate for this card just now, so nothing was sent.');
 var pct = fresh.pct, pay = ux3OlPay(now, pct), moved = Math.round(pct * 100) !== Math.round(o.pct * 100);
 if (pay === null) return back('Triumph could not be checked just now, so nothing was sent.');
-if (!ux3IsOwner() || gen !== lk.gen) return back('');
+if (!ux3IsOwner() || gen !== lk.gen || login !== loginNo) return back('');
 if (!here()) return back('Nothing was sent, ' + (sellerMode ? 'the seller view came on first.' : 'its card had left the screen.'));
 if (!lk.ctx || lk.ctx.open !== true) return back('Locking is closed now. Nothing was locked.');
 if (!o.srv && (moved || o.pay === null || pay < o.pay)) {
@@ -39107,7 +39125,7 @@ note: (moved ? 'The rate changed.' : 'Triumph pays ' + money(pay) + ' now' + (o.
 return ux3Render();
 }
 return lkSend('lock', Object.assign(lkCardRequest(cert, grader), { confirmedPct: o.srv ? o.pct : pct, confirmedDollars: (o.srv ? o.pay : pay) / 100 })).then(function (s) {
-if (gen !== lk.gen || !ux3IsOwner()) return;
+if (gen !== lk.gen || login !== loginNo || !ux3IsOwner()) return;
 var b = s && s.body ? s.body : {}, st = s ? s.status : 0;
 if (b.dryRun) return done('Test only: nothing was locked.', 'info');
 if (b.locked && b.locked.length) {
