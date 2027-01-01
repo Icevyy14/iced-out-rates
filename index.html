@@ -829,12 +829,14 @@ japanese: ['JP', 'Japanese'],
 korean: ['KR', 'Korean'],
 chinese: ['CN', 'Chinese'],
 };
-const BASIS_KEYS = ['clv', 'avg3', 'lowest', 'last'];
+const BASIS_KEYS = ['clv', 'avg3', 'lowest', 'last', 'clvlast'];
+const ROW_FIELDS = ['sort', 'sport', 'grader', 'gradeMin', 'gradeMax', 'from', 'to', 'pct', 'basis', 'label', 'languages', 'minConfidence', 'maxConfidence', 'certRule', 'vintage', 'special', 'legendary', 'modern', 'portal'];
 const BASIS_LABEL = {
 clv: 'CL Value',
 avg3: 'Avg 3',
 lowest: 'Lowest of 2',
 last: 'Last sale',
+clvlast: 'Lower of CL value and last sale',
 };
 const CERT_RULES = ['any', 'new', 'old'];
 const CERT_RULE_LABEL = {
@@ -874,6 +876,8 @@ maxKeywordLength: 60,
 maxPausedMessage: 300,
 maxTicketWindows: 10,
 maxTicketsClosedMessage: 300,
+maxLotTiers: 20,
+maxLotLess: 20,
 };
 const DEFAULT_VINTAGE_YEAR = 2010;
 const DEFAULT_MAX_SLABS = 200;
@@ -975,8 +979,15 @@ ticketWindows: Array.isArray(src.ticketWindows)
 ticketTimeZone: src.ticketTimeZone == null ? DEFAULT_TICKET_TIMEZONE : src.ticketTimeZone,
 ticketsClosedMessage: src.ticketsClosedMessage == null ? '' : String(src.ticketsClosedMessage),
 ...(src.consignorCardWeek == null || src.consignorCardWeek === '' ? {} : { consignorCardWeek: src.consignorCardWeek }),
+...(src.lotTiers == null || src.lotTiers === '' || (Array.isArray(src.lotTiers) && !src.lotTiers.length) ? {}
+: { lotTiers: Array.isArray(src.lotTiers) ? src.lotTiers.map(normalizeLotTier) : src.lotTiers }),
 };
 return out;
+}
+function normalizeLotTier(raw ) {
+if (!isObject(raw)) return raw;
+const r = raw ;
+return { from: normMoney(r.from, 0), to: r.to === '' || r.to == null ? null : normMoney(r.to, r.to), less: normMoney(r.less, r.less) };
 }
 function looksV1(src ) {
 if (src.schema === SCHEMA) return false;
@@ -1096,6 +1107,9 @@ certRule: r.certRule === 'new' ? 'new' : r.certRule == null || r.certRule === ''
 vintage: normBool(r.vintage),
 special: normBool(r.special),
 legendary: normBool(r.legendary),
+...(r.modern == null || r.modern === '' || normBool(r.modern) === false ? {} : { modern: normBool(r.modern) }),
+...(r.portal == null || r.portal === '' || normBool(r.portal) === false ? {} : { portal: normBool(r.portal) }),
+...Object.fromEntries(Object.keys(r).filter((k) => ROW_FIELDS.indexOf(k) < 0).map((k) => [k, r[k]])),
 };
 }
 function normKey(x ) {
@@ -1357,12 +1371,14 @@ const at = typeof w === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w) ? new Date(w +
 if (at && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === w) consignorCardWeek = w ;
 else errors.push('consignorCardWeek must be a real date written YYYY-MM-DD (for example 2026-12-18).');
 }
+const lotTiers = validateLotTiers(s.lotTiers, errors);
 if (errors.length) return { ok: false, errors };
 return {
 ok: true,
 settings: {
 schema: SCHEMA,
 ...(consignorCardWeek ? { consignorCardWeek } : {}),
+...(lotTiers.length ? { lotTiers } : {}),
 rates,
 buyLanguages,
 vintageMaxYear,
@@ -1379,6 +1395,39 @@ ticketTimeZone,
 ticketsClosedMessage,
 },
 };
+}
+function validateLotTiers(raw , errors ) {
+if (raw == null || raw === '') return [];
+if (!Array.isArray(raw)) { errors.push('Lot tiers must be a list.'); return []; }
+if (raw.length > LIMITS.maxLotTiers) { errors.push('Too many lot tiers: ' + LIMITS.maxLotTiers + ' is the limit, you have ' + raw.length + '.'); return []; }
+const tiers = [];
+let want = 0;
+for (let i = 0; i < raw.length; i++) {
+const at = 'Lot tier ' + (i + 1) + ': ';
+if (!isObject(raw[i])) { errors.push(at + 'this tier is not filled in.'); want = null; continue; }
+const r = raw[i] ;
+const f = num(r.from);
+if (f === null || f < 0 || f > LIMITS.maxMoney) errors.push(at + 'From $ must be a number between $0 and ' + money(LIMITS.maxMoney) + '.');
+else if (!decimalsOk(f, LIMITS.moneyDecimals)) errors.push(at + 'From $ can have at most ' + LIMITS.moneyDecimals + ' decimal places.');
+else if (i === 0 && f !== 0) errors.push(at + 'the first tier must start at $0.');
+else if (want !== null && f !== want) errors.push(at + 'From $ must pick up exactly where the previous tier\'s To $ left off (no gap, no overlap).');
+let to = null;
+if (r.to == null || r.to === '') {
+if (i < raw.length - 1) errors.push(at + 'only the LAST tier may leave To $ open-ended.');
+} else {
+to = num(r.to);
+if (to === null || to > LIMITS.maxMoney) errors.push(at + 'To $ must be a number, or blank on the last tier only.');
+else if (!decimalsOk(to, LIMITS.moneyDecimals)) errors.push(at + 'To $ can have at most ' + LIMITS.moneyDecimals + ' decimal places.');
+else if (f !== null && to <= f) errors.push(at + 'To $ must be more than From $.');
+if (i === raw.length - 1) errors.push(at + 'the last tier must leave To $ blank (and up).');
+}
+const p = num(r.less);
+if (p === null || p < 0 || p > LIMITS.maxLotLess) errors.push(at + 'Points less must be between 0 and ' + LIMITS.maxLotLess + '.');
+else if (!decimalsOk(p, LIMITS.pctDecimals)) errors.push(at + 'Points less can have at most ' + LIMITS.pctDecimals + ' decimal places.');
+tiers.push({ from: f , to, less: p });
+want = to;
+}
+return tiers;
 }
 function sortRows(rows ) {
 const withIndex = rows.map((row, i) => ({ row, i }));
@@ -1449,6 +1498,9 @@ return null;
 }
 const r = raw ;
 const before = errors.length;
+for (const k of Object.keys(r)) {
+if (ROW_FIELDS.indexOf(k) < 0) errors.push(at + 'this page does not know the setting "' + k.slice(0, 40) + '", so nothing was saved. Use the newest version of the page.');
+}
 let sort = 0;
 if (r.sort != null && r.sort !== '') {
 const o = num(r.sort);
@@ -1609,6 +1661,18 @@ if (r.legendary != null && r.legendary !== '') {
 if (typeof r.legendary !== 'boolean') errors.push(at + 'Legendary Collection reverses only must be on or off.');
 else legendary = r.legendary;
 }
+let modern = false;
+if (r.modern != null && r.modern !== '') {
+if (typeof r.modern !== 'boolean') errors.push(at + 'Sword & Shield and newer only must be on or off.');
+else modern = r.modern;
+}
+if (modern && sport !== 'pokemon') errors.push(at + 'Sword & Shield and newer only works on a Pokemon row.');
+if (modern && (vintage || legendary)) errors.push(at + 'a row cannot be for Sword & Shield and newer and for vintage cards at once.');
+let portal = false;
+if (r.portal != null && r.portal !== '') {
+if (typeof r.portal !== 'boolean') errors.push(at + 'Locked in the portal must be on or off.');
+else portal = r.portal;
+}
 if (errors.length > before) return null;
 return {
 sort,
@@ -1628,6 +1692,8 @@ certRule,
 vintage,
 special,
 legendary,
+...(modern ? { modern: true } : {}),
+...(portal ? { portal: true } : {}),
 };
 }
 window.RatesValidate = {
@@ -1645,6 +1711,7 @@ GRADE_STEPS: GRADE_STEPS,
 LANGUAGE_KEYS: LANGUAGE_KEYS,
 LANGUAGE_LABEL: LANGUAGE_LABEL,
 BASIS_KEYS: BASIS_KEYS,
+ROW_FIELDS: ROW_FIELDS,
 BASIS_LABEL: BASIS_LABEL,
 CERT_RULES: CERT_RULES,
 CERT_RULE_LABEL: CERT_RULE_LABEL,
@@ -1685,8 +1752,8 @@ GRADER_LABEL: { '*':'PSA or CGC', PSA:'PSA', CGC:'CGC', BGS:'BGS', 'PSA+BGS':'PS
 GRADE_STEPS: [1,1.5,2,2.5,3,3.5,4,4.5,5,5.5,6,6.5,7,7.5,8,8.5,9,9.5,10],
 LANGUAGE_KEYS: ['english','japanese','korean','chinese'],
 LANGUAGE_LABEL: { english:['EN','English'], japanese:['JP','Japanese'], korean:['KR','Korean'], chinese:['CN','Chinese'] },
-BASIS_KEYS: ['clv','avg3','lowest','last'],
-BASIS_LABEL: { clv:'CL Value', avg3:'Avg 3', lowest:'Lowest of 2', last:'Last sale' },
+BASIS_KEYS: ['clv','avg3','lowest','last','clvlast'],
+BASIS_LABEL: { clv:'CL Value', avg3:'Avg 3', lowest:'Lowest of 2', last:'Last sale', clvlast:'Lower of CL value and last sale' },
 CERT_RULES: ['any','new'],
 CERT_RULE_LABEL: { any:'Any cert', 'new':'New certs (7+)' },
 CONFIDENCE_LABEL: { '1':'1+', '2':'2+', '3':'3+', '4':'4+', '5':'5' },
@@ -1843,7 +1910,9 @@ maxConfidence: r.maxConfidence == null ? '' : str(r.maxConfidence),
 certRule: r.certRule === 'new' || r.certRule === 'old' ? r.certRule : 'any',
 vintage: !!r.vintage,
 special: !!r.special,
-legendary: !!r.legendary
+legendary: !!r.legendary,
+modern: !!r.modern,
+portal: r.portal === true
 };
 }
 function toForm(settings) {
@@ -1866,6 +1935,7 @@ ticketWindows: toFormWindows(settings.ticketWindows),
 ticketTimeZone: settings.ticketTimeZone ? str(settings.ticketTimeZone) : DEFAULT_TICKET_ZONE,
 ticketsClosedMessage: str(settings.ticketsClosedMessage),
 consignorCardWeek: settings.consignorCardWeek || '',
+lotTiers: Array.isArray(settings.lotTiers) ? settings.lotTiers.map(function (t) { return Object.assign({}, t); }) : null,
 rates: (settings.rates || []).map(toFormRow)
 };
 }
@@ -1899,7 +1969,9 @@ maxConfidence: r.maxConfidence,
 certRule: r.certRule,
 vintage: r.vintage,
 special: r.special,
-legendary: r.legendary
+legendary: r.legendary,
+modern: r.modern,
+portal: r.portal
 };
 }
 function fromForm() {
@@ -1921,6 +1993,7 @@ return { days: w.days.slice(), from: w.from, to: w.to };
 ticketTimeZone: state.ticketTimeZone,
 ticketsClosedMessage: state.ticketsClosedMessage,
 consignorCardWeek: state.consignorCardWeek,
+lotTiers: state.lotTiers,
 rates: state.rates.map(plainRow)
 };
 }
@@ -2098,6 +2171,7 @@ var tags = '';
 if (r.vintage) tags += '<span class="tier-tag hot">Vintage</span>';
 if (r.special) tags += '<span class="tier-tag hot">Special</span>';
 if (r.legendary) tags += '<span class="tier-tag hot">Legendary Collection</span>';
+if (r.modern) tags += '<span class="tier-tag hot">Sword &amp; Shield and newer</span>';
 if (overridden) tags += '<span class="tier-tag" title="This tier has its own languages">' + esc(langs) + '</span>';
 return '' +
 '<span class="tier-band">' + esc(tierBand(r.from, r.to)) + '</span>' +
@@ -2141,7 +2215,9 @@ tierField('Only',
 '<button type="button" class="tgl' + (r.special ? ' on' : '') + '" data-act="special" aria-pressed="' + !!r.special + '"' +
 ' title="Special only: a special set or WOTC era. The card year is at or under the vintage year below, or the name contains one of the special keywords.">Special</button>' +
 '<button type="button" class="tgl' + (r.legendary ? ' on' : '') + '" data-act="legendary" aria-pressed="' + !!r.legendary + '"' +
-' title="Legendary Collection reverses only: the name says Legendary Collection and it is a reverse holo. Its own band, apart from Special.">Legendary</button>') +
+' title="Legendary Collection reverses only: the name says Legendary Collection and it is a reverse holo. Its own band, apart from Special.">Legendary</button>' +
+'<button type="button" class="tgl' + (r.modern ? ' on' : '') + '" data-act="modern" aria-pressed="' + !!r.modern + '"' +
+' title="Pokemon from Sword &amp; Shield and newer only (2020 and later, and the first Japanese sets of 2019).">Modern</button>') +
 tierField('Sort order', '<input class="sort" type="number" step="1" data-k="sort" value="' + esc(r.sort) + '" title="Sort order: lower = checked first" aria-label="Sort order, lower is checked first">') +
 tierField('Note', '<input class="label-input" type="text" data-k="label" maxlength="100" placeholder="optional, staff and sellers see this" value="' + esc(r.label) + '" title="Note (optional). Staff and sellers see this." aria-label="Note">', true) +
 '</div>' +
@@ -2346,7 +2422,7 @@ renderRules();
 setMsg('Tier deleted. Not saved yet.');
 return;
 }
-if (act === 'vintage' || act === 'special' || act === 'legendary') {
+if (act === 'vintage' || act === 'special' || act === 'legendary' || act === 'modern') {
 row[act] = !row[act];
 btn.classList.toggle('on', row[act]);
 btn.setAttribute('aria-pressed', String(!!row[act]));

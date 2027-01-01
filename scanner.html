@@ -6083,15 +6083,21 @@ clv: 'CL value',
 avg3: 'Avg of last 3 sales',
 lowest: 'Lowest of CL value & 3-avg',
 last: 'Last sale',
+clvlast: 'Lower of CL value and last sale',
 };
 const BASIS_SHORT = {
 clv: 'CLV',
 avg3: '3 avg',
 lowest: 'lowest',
 last: 'last sale',
+clvlast: 'CLV / last',
 };
 const BASIS_KEYS = Object.keys(BASIS_LABEL);
 const isBasis = b => typeof b === 'string' && Object.prototype.hasOwnProperty.call(BASIS_LABEL, b);
+const VALUE_OR_LAST = 'clvlast';
+let rangeOn = 'paid';
+function _setRangeOn(v) { rangeOn = v === 'value' ? 'value' : 'paid'; }
+const rangeCentsOf = (basis, valueCents, paidCents) => (basis === VALUE_OR_LAST && rangeOn === 'value' ? valueCents : paidCents);
 const SPORT_KEYS = Object.freeze([
 'pokemon', 'one_piece', 'dragon_ball', 'riftbound', 'lorcana', 'magic',
 'nba', 'nfl', 'mlb', 'nhl', 'soccer', 'racing', 'fighting', 'golf',
@@ -6123,6 +6129,10 @@ const REJECT_WHY_CONFIDENCE = 'Triumph gave no confidence for this slab';
 const REJECT_WHY_UNOFFICIAL = 'Not an official Pokemon TCG card';
 const REJECT_WHY_FAMILY = 'Not a Pokemon card family we buy';
 const REJECT_WHY_IDENTITY = 'We could not tell what card this is from its title';
+const REJECT_WHY_OLDER = 'at this value we only buy Pokemon from Sword and Shield and newer';
+const REJECT_WHY_ERA = 'we could not tell whether this card is from Sword and Shield or newer';
+const REJECT_WHY_FINISH = 'we could not tell whether this card is a holo, a reverse holo or neither';
+const REJECT_WHY_LAST_SALE = 'the last sale could not be read yet';
 const LEGACY_BASIS = {
 low_clv_avg3: 'lowest',
 avg5: null,
@@ -6209,12 +6219,21 @@ const year = slab.year ?? null;
 if (year == null || year > settings.vintageMaxYear) return false;
 const t = plainWords(slab.title);
 if (hasWord(t, 'non holo') || hasWord(t, 'nonholo')) return false;
-return hasWord(t, 'holo') || isReverseTitle(t);
+return /\bholo(?!ns?\b)/.test(t) || isReverseTitle(t);
 }
-const E_CARD_JP_SETS = ['holo theater', 'alto mare', 'limited vs', 'split earth', 'mysterious mountains', 'wind from the sea', 'town on no map', 'golden sky silent sea'];
+function finishOpen(slab, settings) {
+const year = slab.year ?? null;
+if (slab.sport !== 'pokemon' || year == null || year > settings.vintageMaxYear || isVintage(slab, settings)) return false;
+const names = [slab.title].concat(Array.isArray(slab.titles) ? slab.titles : []).filter(n => plainWords(n));
+const words = names.map(plainWords);
+if (!words.length || words.some(t => /\bnon ?holo/.test(t))) return false;
+if (names.some(title => isVintage({ ...slab, title }, settings)) || slab.fullName === false) return true;
+return year >= 2002 && slabLanguage(slab.language) === 'English' && names.every(n => languageOf(n) === 'English') && !words.some(t => /\b(?:(?:1st|first) ed(?:ition|n)?|promos?|pop series|topps)\b/.test(t));
+}
+const E_CARD_JP_SETS = ['base expansion pack', 'holo theater', 'alto mare', 'limited vs', 'split earth', 'mysterious mountains', 'wind from the sea', 'town on no map', 'golden sky silent sea'];
 function isReverseTitle(t) {
 const words = t.split(' ');
-return words.includes('reverse') || words.includes('rev');
+return words.includes('reverse') || words.includes('rev') || /\brev(?:erse)?(?:holo(?:foil)?|foil)\b/.test(t);
 }
 function isSpecialTitle(title, year, settings, lenient) {
 const raw = String(title ?? '');
@@ -6303,6 +6322,23 @@ const saysPokemon = titles.some(t => (' ' + t + ' ').includes(' pokemon '));
 if (opts.strict && saysPokemon && sport !== 'pokemon' && sport !== 'other') return REJECT_WHY_IDENTITY;
 return null;
 }
+const SWSH_UP = /\b(?:sword (?:and )?shield|swsh ?\d*|scarlet (?:and )?violet|svp|sv p|vmax|vstar|rebel clash|darkness ablaze|champion s path|vivid voltage|shining fates|battle styles|chilling reign|evolving skies|celebrations|fusion strike|brilliant stars|astral radiance|pokemon go|lost origin|silver tempest|crown zenith|paldea evolved|obsidian flames|paradox rift|paldean fates|temporal forces|twilight masquerade|shrouded fable|stellar crown|surging sparks|prismatic evolutions|journey together|destined rivals|black bolt|white flare|phantasmal flames)\b/;
+const SUN_MOON = /\b(?:sun (?:and )?moon|sm ?p|sm (?:black star|promos?)|sm ?\d{1,3}[a-z]?)\b/;
+function eraOf(slab) {
+if (!slab) return 'unknown';
+if (slab.modern === true) return 'modern';
+if (slab.modern === false) return 'older';
+const names = [slab.title].concat(Array.isArray(slab.titles) ? slab.titles : []).map(plainWords).filter(Boolean);
+const says = re => names.some(n => re.test(n));
+const newer = says(SWSH_UP), sunMoon = says(SUN_MOON);
+const year = Number(slab.year) > 0 ? Number(slab.year) : null;
+if (year != null && year < 2019) return 'older';
+if (newer && sunMoon) return 'unknown';
+if (sunMoon) return 'older';
+if (year == null) return newer ? 'modern' : 'unknown';
+if (year >= 2020) return !newer && says(/\b(?:gx|tag team)\b/) ? 'unknown' : 'modern';
+return says(/\b(?:sword|shield|swsh\d*)\b/) ? 'modern' : newer || says(/\b(?:s promos?|s p|v)\b/) ? 'unknown' : 'older';
+}
 function isLegendaryTitle(title, year, settings, lenient) {
 const t = plainWords(title);
 if (year != null && settings && Number.isFinite(settings.vintageMaxYear) && year > settings.vintageMaxYear) return false;
@@ -6342,8 +6378,16 @@ case 'clv': return clv;
 case 'avg3': return avg3;
 case 'lowest': return money.lowestOf(clv, avg3);
 case 'last': return slab.lastSaleCents ?? null;
+case VALUE_OR_LAST: {
+const last = lastCompOf(slab);
+return clv == null || last == null ? clv : Math.min(clv, last);
+}
 default: return null;
 }
+}
+function lastCompOf(slab) {
+const known = [slab.lastSaleCents, slab.triumphLastSaleCents].filter(v => typeof v === 'number' && isFinite(v) && v > 0);
+return known.length ? Math.min(...known) : null;
 }
 const MEN_ONLY_SPORTS = ['nba', 'mlb', 'nfl', 'soccer'];
 const WOMENS_RE = /\b(?:wnba|w n b a|nwsl|n w s l|wsl|uswnt|u s w n t|women|womens|lionesses|ladies)\b/;
@@ -6394,6 +6438,7 @@ if (row.vintage && !isVintage(slab, settings)) return false;
 if (row.vintage && isLegendary(slab, settings)) return false;
 if (row.special && !isSpecial(slab, settings)) return false;
 if (row.legendary && !isLegendary(slab, settings)) return false;
+if (row.modern && eraOf(slab) !== 'modern') return false;
 return true;
 }
 function orderedRates(rates) {
@@ -6408,7 +6453,7 @@ const keys = Array.isArray(s) ? s : [s];
 return keys.length > 0 && keys.every(k => SPORT_LEAGUES.includes(k));
 }
 function capClvHit(hit, slab, settings) {
-if (hit.basis !== 'clv' || clvCapExempt(hit.row)) return hit;
+if (hit.basis !== 'clv' || hit.row.portal || clvCapExempt(hit.row)) return hit;
 const pct = clvCapPctOf(settings);
 const cmp = pct > 0 ? recentSalesOf(slab) : null;
 if (!cmp || !clvOverCap(hit.basisCents, cmp.cents, pct)) return hit;
@@ -6443,6 +6488,8 @@ thinSales: { avgCents: hit.basisCents, lowestCents: lowest, note },
 };
 }
 function priceWithoutAverage(slab, settings, opts = {}) {
+const own = priceSlab(slab, settings, { strictIdentity: !!(opts && opts.strictIdentity), now: opts?.now });
+if (own.basis === VALUE_OR_LAST || own.lastSaleOpen || own.look) return own;
 const lowest = lowestSaleOf(slab);
 if (lowest == null) return { rejected: true, buySide: true, dataGap: true, why: REJECT_WHY_SALES };
 const out = priceSlab({ ...slab, avg3Cents: lowest, avg3Thin: false, avg3TrendDown: false }, settings, { basis: 'lowest', strictIdentity: !!(opts && opts.strictIdentity), now: opts?.now });
@@ -6460,19 +6507,30 @@ const buy = buySideOf(settings);
 let sawAnyValue = false;
 let needsSale = false;
 let unclear = false;
+let lastOpen = false;
+let era = null;
+let finish = false;
 let chosen = null;
 const hits = [];
 for (const row of orderedRates(settings.rates)) {
-const basis = override || row.basis || settings.defaultBasis;
+const basis = row.basis === VALUE_OR_LAST ? row.basis : override || row.basis || settings.defaultBasis;
 const basisCents = resolveBasisCents(basis, slab);
 if (basisCents != null) sawAnyValue = true;
 if (basisCents == null && (basis === 'avg3' || basis === 'last')) needsSale = true;
 if (basisCents == null) continue;
-if (!rowMatches(row, slab, basisCents, settings, now)) continue;
+const rangeCents = rangeCentsOf(basis, slab.clvCents, basisCents);
+if (!rowMatches(row, slab, rangeCents, settings, now)) {
+if (basis === VALUE_OR_LAST && slab.lastSaleOpen && !lastOpen && rowMatches({ ...row, to: null }, slab, rangeCents, settings, now)) lastOpen = true;
+if (row.modern && !era && rowMatches({ ...row, modern: false }, slab, rangeCents, settings, now)) era = eraOf(slab);
+if ((row.vintage || row.legendary) && !finish && finishOpen(slab, settings) && rowMatches(row, { ...slab, title: `${slab.title} Reverse Holo` }, rangeCents, settings, now)) finish = true;
+else if (row.vintage && !finish && finishOpen(slab, settings) && rowMatches(row, { ...slab, title: `${slab.title} Holo` }, rangeCents, settings, now)) finish = true;
+continue;
+}
 if (englishOnly(row, settings)) { const doubt = englishDoubt(slab); if (doubt) { unclear = unclear || doubt === 'unclear'; continue; } }
 const hit = {
 row, rateName: row.label, pct: row.pct, basis, basisCents,
 payoutCents: money.pctOf(basisCents, row.pct),
+...(basis === VALUE_OR_LAST ? { paidOn: basisCents < slab.clvCents ? 'last' : 'clv', ...(lastCompOf(slab) == null ? { noLastSale: true } : {}) } : {}),
 };
 if (!buy.lowestOverlap) { chosen = hit; break; }
 hits.push(hit);
@@ -6482,11 +6540,15 @@ if (chosen) {
 if (buy.unknownLanguage && (slabLanguage(slab.language) == null || slab.language === 'Other')) {
 return { rejected: true, buySide: true, why: REJECT_WHY_LANGUAGE };
 }
+if (chosen.basis === VALUE_OR_LAST && slab.lastSaleOpen) return { rejected: true, buySide: true, dataGap: true, lastSaleOpen: true, why: REJECT_WHY_LAST_SALE };
 if (buy.thinSales && slab.avg3Thin && (chosen.basis === 'avg3' || chosen.basis === 'lowest')) {
 return onLowestSale(chosen, slab);
 }
 return capClvHit(chosen, slab, settings);
 }
+if (lastOpen) return { rejected: true, buySide: true, dataGap: true, lastSaleOpen: true, why: REJECT_WHY_LAST_SALE };
+if (era === 'unknown') return { rejected: true, buySide: true, look: true, why: REJECT_WHY_ERA };
+if (finish) return { rejected: true, buySide: true, look: 'finish', why: REJECT_WHY_FINISH };
 if (unclear) return { rejected: true, buySide: true, why: REJECT_WHY_LANGUAGE, ...(slab.fullName === false ? { dataGap: true } : {}) };
 if (!sawAnyValue) {
 const hasValue = typeof slab.clvCents === 'number' && slab.clvCents > 0;
@@ -6496,12 +6558,13 @@ if (slab.confidence == null && !(opts && opts._noConfidenceProbe)) {
 const top = priceSlab({ ...slab, confidence: 5 }, settings, { ...opts, now, _noConfidenceProbe: true });
 if (typeof top.payoutCents === 'number') return { rejected: true, why: REJECT_WHY_CONFIDENCE, confidenceGated: true, dataGap: true };
 }
-return { rejected: true, why: REJECT_WHY };
+return { rejected: true, why: era === 'older' ? REJECT_WHY_OLDER : REJECT_WHY };
 }
 const CL_RANGE_MARGIN_PCT = 0.25;
 function vintageOrSpecialCouldMatch(row, hint, settings) {
-if (!row.vintage && !row.special && !row.legendary) return true;
 const { year, title } = hint;
+if (row.modern && year != null && year < 2019) return false;
+if (!row.vintage && !row.special && !row.legendary) return true;
 if (year == null) return true;
 if (year <= settings.vintageMaxYear) return true;
 if (title == null) return true;
@@ -6524,7 +6587,7 @@ return vintageOrSpecialCouldMatch(row, hint, settings);
 }
 function avgRowCouldMatch(row, hint, settings, triumphValueCents) {
 if (!hintGatesCouldFit(row, hint, settings)) return false;
-if (row.basis === 'lowest' || row.basis === 'last') return true;
+if (row.basis === 'lowest' || row.basis === 'last' || row.basis === VALUE_OR_LAST) return true;
 const fromCents = money.toCents(row.from) ?? 0;
 const toCents = row.to == null ? null : money.toCents(row.to);
 const widen = c => Math.round(c * CL_RANGE_MARGIN_PCT);
@@ -6535,6 +6598,7 @@ return triumphValueCents > lo && (hi == null || triumphValueCents <= hi);
 function needsCardLadder(hint, settings, marketBasis) {
 if (hint.triumphValueCents == null) return true;
 const override = normalizeBasis(marketBasis);
+if (((settings && settings.rates) || []).some(r => r.basis === VALUE_OR_LAST && avgRowCouldMatch(r, hint, settings, hint.triumphValueCents))) return true;
 if (override === 'avg3' || override === 'lowest' || override === 'last') return true;
 if (override === 'clv') return clvCapWantsCardLadder(hint, settings, override);
 const rows = ((settings && settings.rates) || []).filter(r => r.basis === 'avg3' || r.basis === 'lowest' || r.basis === 'last');
@@ -6546,7 +6610,7 @@ const o = normalizeBasis(override);
 if (o && o !== 'clv') return false;
 const value = hint.triumphValueCents;
 if (clvCapPctOf(settings) <= 0 || !(value > 0)) return false;
-const rows = ((settings && settings.rates) || []).filter(r => (o === 'clv' || r.basis === 'clv') && !clvCapExempt(r));
+const rows = ((settings && settings.rates) || []).filter(r => (r.basis === 'clv' || (o === 'clv' && r.basis !== VALUE_OR_LAST)) && !clvCapExempt(r));
 const fromCents = row => money.toCents(row.from) ?? 0;
 const toCents = row => (row.to == null ? null : money.toCents(row.to));
 return rows.some(row => hintGatesCouldFit(row, hint, settings) && value > fromCents(row) && (toCents(row) == null || value <= toCents(row)));
@@ -6602,6 +6666,13 @@ priceWithoutAverage: priceWithoutAverage,
 needsCardLadder: needsCardLadder,
 avgRowCouldMatch: avgRowCouldMatch,
 CL_RANGE_MARGIN_PCT: CL_RANGE_MARGIN_PCT,
+eraOf: eraOf,
+lastCompOf: lastCompOf,
+rangeCentsOf: rangeCentsOf,
+VALUE_OR_LAST: VALUE_OR_LAST,
+REJECT_WHY_OLDER: REJECT_WHY_OLDER,
+REJECT_WHY_ERA: REJECT_WHY_ERA,
+REJECT_WHY_LAST_SALE: REJECT_WHY_LAST_SALE,
 clvCapPctOf: clvCapPctOf,
 recentSalesOf: recentSalesOf,
 clvOverCap: clvOverCap,
@@ -9981,7 +10052,8 @@ marketValue: marketValue,
 var RULES = ['normal', 'consignor', 'flat'];
 var MODES = ['normal', 'lower'];
 var FLAT_BASES = ['value', 'avg3'];
-var BASIS_WORDS = { clv: 'CL value', avg3: 'Avg of 3', lowest: 'Lower of CL and avg', last: 'Last sale' };
+var BASIS_WORDS = { clv: 'CL value', avg3: 'Avg of 3', lowest: 'Lower of CL and avg', last: 'Last sale', clvlast: 'Lower of Card Ladder value and last comp' };
+var PAID_ON_WORDS = { last: 'Last comp', clv: 'Card Ladder value' };
 function parsePct(v) {
 if (v == null) return null;
 var s = String(v).replace(/%/g, '').trim();
@@ -10086,13 +10158,24 @@ function offFlag(f) {
 return f.avgOff ? { avgOff: true } : {};
 }
 const BOTH_TITLES = ['nba', 'mlb', 'nfl', 'soccer', 'pokemon', 'one_piece'];
-function slabOf(card, f) {
-return {
+function languageOfCard(card, ctx) {
+var other = ctx && ctx.priceCore.languageOf && card.sportsClTitle ? ctx.priceCore.languageOf(card.sportsClTitle) : null;
+return other && other !== 'English' && other !== 'Japanese' && (!card.language || card.language === 'English' || card.language === 'Japanese') ? other : card.language;
+}
+function slabOf(card, f, ctx) {
+var slab = {
 clvCents: f.clv, avg3Cents: f.avg3, avg3Thin: f.thin, avg3TrendDown: f.trend, lastSaleCents: f.last, lowestSaleCents: f.lowestSale, triumphLastSaleCents: f.triumphLast, grade: card.grade, confidence: card.confidence, cert: card.cert,
-title: card.title, year: card.year, sport: card.sport, grader: card.grader, language: card.language,
+title: card.title, year: card.year, sport: card.sport, grader: card.grader, language: languageOfCard(card, ctx),
 titles: BOTH_TITLES.includes(card.sport)
 ? (Array.isArray(card.titles) ? card.titles : []).concat(card.sportsClTitle || []) : undefined,
 };
+if (!f.avgDone || !Array.isArray(card.sales)) slab.lastSaleOpen = true;
+return slab;
+}
+function lastCompRow(sheet, hint, ctx) {
+return ((sheet && sheet.rates) || []).some(function (row) {
+return row.basis === ctx.priceCore.VALUE_OR_LAST && ctx.priceCore.avgRowCouldMatch(row, hint, sheet, hint.triumphValueCents);
+});
 }
 function avgAnswerMissing(sheet, hint, basis, ctx) {
 if (basis) return basis === 'avg3' || basis === 'lowest';
@@ -10109,8 +10192,8 @@ sport: card.sport, year: card.year, title: card.title, triumphLastSaleCents: f.t
 var avgOff = f.avgOff && f.clv != null;
 var couldNeedAvg = !f.avgDone && (!f.avgOff || f.clv != null) && ctx.priceCore.needsCardLadder(hint, sheet, basis);
 if ((f.avgPending || avgOff) && ctx.priceCore.clvCapInPlay(hint, sheet, basis)) return Object.assign({ awaitingAverage: true, rule: rule, clvCapHold: true }, offFlag(f));
-if (couldNeedAvg && (f.avgPending || avgOff)) return Object.assign({ awaitingAverage: true, rule: rule }, offFlag(f));
-var slab = slabOf(card, f);
+if (couldNeedAvg && (f.avgPending || avgOff)) return Object.assign({ awaitingAverage: true, rule: rule }, lastCompRow(sheet, hint, ctx) ? { lastWait: true } : {}, offFlag(f));
+var slab = slabOf(card, f, ctx);
 var opts = lower ? { basis: basis, strictIdentity: true } : { strictIdentity: true };
 var priced = ctx.priceCore.priceSlab(slab, sheet, opts);
 if ((typeof priced.payoutCents === 'number' || priced.rejected) && f.avgDone && f.avg3 == null && f.clv != null
@@ -10124,7 +10207,7 @@ var other = ctx.priceCore.priceSlab(Object.assign({}, slab, { clvCents: f.clClv 
 if (typeof other.payoutCents === 'number' && other.payoutCents < priced.payoutCents) priced = other;
 }
 var out = Object.assign({}, priced, { rule: rule });
-if (priced.rejected && couldNeedAvg) { out.awaitingAverage = true; if (f.avgOff) out.avgOff = true; }
+if (priced.rejected && (couldNeedAvg || priced.lastSaleOpen)) { out.awaitingAverage = true; if (f.avgOff) out.avgOff = true; if (priced.lastSaleOpen || lastCompRow(sheet, hint, ctx)) out.lastWait = true; }
 return out;
 }
 function scannerSheetOf(sheet) {
@@ -10133,6 +10216,13 @@ var n = sheet.clvCapPct;
 if (typeof n === 'string' && n.trim() !== '') n = Number(n);
 if (typeof n === 'number' && n % 1 === 0 && n >= 0 && n <= 500) return sheet;
 return Object.assign({}, sheet, { clvCapPct: 0 });
+}
+function noSteps(sheet) { return sheet && sheet.lotTiers ? Object.assign({}, sheet, { lotTiers: null }) : sheet; }
+function lotStepsLine(what, steps) {
+var s = (Array.isArray(steps) ? steps : []).filter(function (t) { return t && Number(t.pct) > 0; });
+if (!s.length) return '';
+var d = function (v) { return '$' + Number(v).toLocaleString('en-US'); };
+return what + ' on consignment: ' + (s.length === 1 ? s[0].pct + '%' : s.map(function (t, i) { return t.pct + '% ' + (i ? 'from ' + d(t.from) : 'under ' + d(t.to)); }).join(', ')) + '.';
 }
 function offerFor(card, choice, ctx) {
 var c = normalizeChoice(choice);
@@ -10165,13 +10255,14 @@ payoutCents: ctx.money.pctOf(basisCents, c.flatPct), basisCents: basisCents, pct
 rateName: 'Flat %', rule: 'flat',
 };
 }
-var sheet = c.rule === 'consignor' ? ctx.consignorSettings : scannerSheetOf(ctx.settings);
+var sheet = noSteps(c.rule === 'consignor' ? ctx.consignorSettings : scannerSheetOf(ctx.settings));
 if (!sheet) return { noSheet: true, rule: c.rule };
 if (lower && (f.avgPending || f.avgOff)) return Object.assign({ awaitingAverage: true, rule: c.rule }, offFlag(f));
 return priceOnSheet(card, sheet, c.rule, ctx, f, lower);
 }
 function marketFor(card, price, mode) {
 var f = factsOf(card);
+if (price && price.paidOn && typeof price.payoutCents === 'number' && typeof price.basisCents === 'number') return { cents: price.basisCents, pending: false };
 if (mode === 'lower') {
 if (f.avgPending) return { cents: null, pending: true };
 return { cents: lowerOf(f.clv, f.avg3e), pending: false };
@@ -10198,13 +10289,20 @@ function normalNote(scannerSheet) {
 return scannerSheet ? '' : '(using consignor rates: set Scanner rates on the portal)';
 }
 var NEEDS_AVG_OFF = 'Needs average of 3';
+var GETTING_LAST = 'Getting last comp…', NEEDS_LAST = 'Needs last comp', LOOK_TEXT = 'Needs a look';
+function waitText(price) {
+if (!price) return '';
+if (price.awaitingAverage) return price.lastWait ? NEEDS_LAST : price.avgOff ? NEEDS_AVG_OFF : 'Needs average';
+return price.rejected && price.look ? LOOK_TEXT : '';
+}
 var HELD_TEXT = 'No price yet';
 function payText(price, avgStatus, fmt) {
 if (!price) return '-';
 if (typeof price.payoutCents === 'number') return fmt(price.payoutCents);
 if (price.held) return HELD_TEXT;
+if (price.awaitingAverage && price.lastWait) return avgStatus === 'pending' ? GETTING_LAST : NEEDS_LAST;
 if (price.awaitingAverage) return avgStatus === 'pending' ? 'Getting average…' : (avgStatus === 'off' || price.avgOff) ? NEEDS_AVG_OFF : 'Needs average';
-if (price.rejected) return 'Not buying right now';
+if (price.rejected) return price.look ? LOOK_TEXT : 'Not buying right now';
 if (price.noSheet) return price.rule === 'consignor' ? 'No consignor sheet' : 'No rate sheet';
 if (price.noPct) return 'Type a percent';
 if (price.staffPrice) return 'Staff will price';
@@ -10213,11 +10311,11 @@ return 'Not buying right now';
 function payLook(price, avgStatus) {
 if (!price || typeof price.payoutCents === 'number') return null;
 if (price.awaitingAverage) return avgStatus === 'pending' ? 'wait' : null;
-return price.rejected ? 'no' : null;
+return price.rejected && !price.look ? 'no' : null;
 }
 function ruleMath(price) {
 if (!price || typeof price.pct !== 'number' || !BASIS_WORDS[price.basis]) return null;
-return BASIS_WORDS[price.basis] + ' × ' + price.pct + '%';
+return (price.paidOn && PAID_ON_WORDS[price.paidOn] ? PAID_ON_WORDS[price.paidOn] : BASIS_WORDS[price.basis]) + ' × ' + price.pct + '%';
 }
 function pricedWords(card, price, fmt, o) {
 if (!price || typeof price.payoutCents !== 'number' || typeof price.basisCents !== 'number') return [];
@@ -10238,6 +10336,10 @@ out.push('The rate card pays this band on the Card Ladder value, but the Card La
 out.push('The 3-sale average ' + f(price.thinSales.avgCents) + ' rests on fewer than 3 sales. So we used the lowest known sale, ' + f(price.thinSales.lowestCents) + ', instead.');
 } else if (price.avgStandIn) {
 out.push('Card Ladder has no 3-sale average for this card. So we used the lowest known sale, ' + f(price.avgStandIn.lowestCents) + '.');
+} else if (price.paidOn === 'last') {
+out.push('We used the last comp, ' + f(cents) + (clv !== null && clv > cents ? '. It is lower than the Card Ladder value (' + f(clv) + '), and the lower one counts.' : '.'));
+} else if (price.paidOn === 'clv') {
+out.push('We used the Card Ladder value, ' + f(cents) + (price.noLastSale ? '. Card Ladder has no last comp for this card.' : '. The last comp is not lower.'));
 } else if (kind === 'clv') {
 out.push('We used the Card Ladder value, ' + f(cents) + ', because the rate card pays this band on the Card Ladder value.');
 } else if (kind === 'avg3') {
@@ -10292,10 +10394,15 @@ return market && market.pending ? 'wait' : null;
 window.OfferRules = {
 BOTH_TITLES: BOTH_TITLES,
 pricedWords: pricedWords,
+waitText: waitText,
+LOOK_TEXT: LOOK_TEXT,
+NEEDS_LAST: NEEDS_LAST,
+GETTING_LAST: GETTING_LAST,
 NEEDS_AVG_OFF: NEEDS_AVG_OFF,
 HELD_TEXT: HELD_TEXT,
 trendingDownOf: trendingDownOf,
 scannerSheetOf: scannerSheetOf,
+lotStepsLine: lotStepsLine,
 RULES: RULES,
 MODES: MODES,
 FLAT_BASES: FLAT_BASES,
@@ -11717,6 +11824,7 @@ var fields = BAND_FIELDS.map(function (f) {
 return row[f] === undefined ? null : row[f];
 });
 if (row.legendary === true) fields.push('legendary');
+if (row.modern === true) fields.push('modern');
 if (row.maxConfidence != null && row.maxConfidence !== '') fields.push('maxConfidence' + row.maxConfidence);
 return (rule === 'consignor' ? 'consignor' : 'normal') + '|' + JSON.stringify(fields);
 }
@@ -11808,7 +11916,7 @@ payFromMarket: fromMarket,
 function shownPrice(price, figures) {
 if (!figures || (!figures.payEdited && !figures.payFromMarket)) return price;
 var out = Object.assign({}, isObj(price) ? price : {}, { payoutCents: figures.payCents, edited: true });
-['rejected', 'staffPrice', 'awaitingAverage', 'noSheet', 'noPct', 'clvCapHold', 'avgMissing', 'avgOff'].forEach(function (k) { delete out[k]; });
+['rejected', 'staffPrice', 'awaitingAverage', 'noSheet', 'noPct', 'clvCapHold', 'avgMissing', 'avgOff', 'lastWait', 'look', 'paidOn', 'noLastSale'].forEach(function (k) { delete out[k]; });
 return out;
 }
 function pileTotals(entries, adjust, keyOf, weOf, money) {
@@ -13564,13 +13672,14 @@ function rangeText(min, max) {
 var lo = hasNum(min) ? dollarsShort(min) : '$0';
 return max === null || max === undefined || !hasNum(max) ? lo + '+' : lo + '-' + dollarsShort(max);
 }
-var OF_WORDS = { clv: 'of CL value', avg3: 'of Avg of 3', lock: 'of CL value', market: 'of CL value' };
+var OF_WORDS = { clv: 'of CL value', avg3: 'of Avg of 3', lock: 'of CL value', market: 'of CL value', paid_last: 'of last comp', paid_clv: 'of Card Ladder value' };
 function offerView(o) {
 if (!o || !isNum(o.cents)) return null;
 var basis = String(o.basis || 'clv');
 if (basis === 'lowest') {
 basis = isNum(o.avg3Cents) && isNum(o.clCents) && o.avg3Cents < o.clCents ? 'avg3' : 'clv';
 }
+if (o.paidOn === 'last' || o.paidOn === 'clv') basis = 'paid_' + o.paidOn;
 return { dollars: money(o.cents), pct: hasNum(o.pct) ? pctText(o.pct) : '', of: OF_WORDS[basis] || OF_WORDS.clv };
 }
 function statusOf(range) {
@@ -14193,9 +14302,10 @@ if (yr && yr.status === 'FULL' && !c.fullOffer) return { kind: 'no', text: 'Not 
 return { kind: 'yes', text: 'You can take this' + (c.offer.pct ? ': ' + c.offer.pct : '') };
 }
 if (/^no price yet/i.test(why)) return { kind: 'check', text: 'No price yet' + (c.whyNote ? ': ' + String(c.whyNote) : '') };
-if (c.wait || (/getting|looking|checking|waiting|loading|pricing|pending/i.test(why) && !/^not buying/i.test(why))) return { kind: 'check', text: 'Check this: waiting for the price' };
+if (c.wait || (/getting|looking|checking|waiting|loading|pricing|pending/i.test(why) && !/^not buying/i.test(why))) return { kind: 'check', text: 'Check this: waiting for the ' + (/last comp/i.test(why) ? 'last comp' : 'price') };
 if (/^not buying/i.test(why)) return { kind: 'no', text: 'Not taking this: ' + (shortReason(c.whyNote) || 'not buying right now') };
-if (/no rate sheet|no consignor|type a percent|needs average|staff will price/i.test(why)) return { kind: 'check', text: 'Check this: ' + shortReason(why) };
+if (/needs a look/i.test(why) && c.whyNote) return { kind: 'check', text: 'Check this: ' + String(c.whyNote) };
+if (/no rate sheet|no consignor|type a percent|needs average|needs last comp|needs a look|staff will price/i.test(why)) return { kind: 'check', text: 'Check this: ' + shortReason(why) };
 if (!why) return { kind: 'check', text: 'Check this' };
 return { kind: 'no', text: 'Not taking this: ' + (shortReason(why) || 'no offer') };
 }
@@ -14540,6 +14650,7 @@ portalOld: portalOld,
 (function () {
 'use strict';
 const DEFAULT = 5;
+const RAW_DEFAULT = 0;
 const MAX = 20;
 const RATE_MAX = 110;
 const SCALE = 1000000;
@@ -14596,6 +14707,8 @@ const name = scopeKey(uid);
 let saved;
 try { saved = JSON.parse(storage.getItem(name)); } catch (_) { }
 let base = saved && points(saved.base) ? saved.base : DEFAULT;
+let rawBase = saved && points(saved.rawBase) ? saved.rawBase : RAW_DEFAULT;
+const baseOf = key => (/^r:/.test(key || '') ? rawBase : base);
 const edits = Object.create(null);
 const exact = Object.create(null), ratios = Object.create(null);
 if (saved && saved.edits && typeof saved.edits === 'object') {
@@ -14622,17 +14735,18 @@ dests[key] = d;
 return save();
 }
 function save() {
-try { storage.setItem(name, JSON.stringify({ base, edits, exact, dests, ratios })); return true; }
+try { storage.setItem(name, JSON.stringify({ base, rawBase, edits, exact, dests, ratios })); return true; }
 catch (_) { return false; }
 }
 function read(key) {
 const e = positive(exact[key]) ? exact[key] : null;
-return { base, cut: points(edits[key]) ? edits[key] : base, custom: points(edits[key]) || e !== null, exact: e };
+const start = baseOf(key);
+return { base: start, cut: points(edits[key]) ? edits[key] : start, custom: points(edits[key]) || e !== null, exact: e };
 }
 function set(key, cut) {
 if (!/^[sr]:./.test(key) || !points(cut)) return false;
 delete exact[key]; delete ratios[key];
-if (cut === base) delete edits[key];
+if (cut === baseOf(key)) delete edits[key];
 else edits[key] = cut;
 return save();
 }
@@ -14659,7 +14773,7 @@ return save();
 }
 function setDefault(cut, key) {
 if (!points(cut)) return false;
-base = cut;
+if (/^r:/.test(key || '')) rawBase = cut; else base = cut;
 if (key) { delete edits[key]; delete exact[key]; delete ratios[key]; }
 return save();
 }
@@ -14797,7 +14911,7 @@ const c = exampleOf(base);
 if (!c) return '';
 return '<section class="u3-card pv-defcard" data-u3="pv-default" data-pv-default="1" aria-label="Default offer">' +
 '<div class="pv-dhead"><b>Default offer</b><output>' + under(base) + '</output></div>' +
-'<p class="pv-dtext">Start this many points below our rate. You can adjust each card separately.</p>' +
+'<p class="pv-dtext">Slabs start this many points below our rate. Raw cards start at our rate. You can adjust each card separately.</p>' +
 '<div class="pv-slider"><button type="button" data-u3-act="pv:less" aria-label="Reduce the default gap by half a point"' + (base <= 0 ? ' disabled' : '') + '>\u2212</button>' +
 '<input class="pv-range" data-pv-defrange="1" type="range" min="0" max="' + MAX + '" step=".5" value="' + base + '" aria-label="Default offer, points below our rate" aria-valuetext="' + aria(base) + '" style="--pv-pos:' + base / MAX * 100 + '%">' +
 '<button type="button" data-u3-act="pv:more" aria-label="Increase the default gap by half a point"' + (base >= MAX ? ' disabled' : '') + '>+</button></div>' +
@@ -16575,7 +16689,7 @@ h += '<label class="u3-crow u3-condsel"><span class="lab">Condition</span><selec
 if (!s.off && arr(s.alt).length > 1 && !s.which) {
 var sets = s.alt.map(function (a) { return a.set || a.name; });
 h += '<div class="u3-alts" data-u3="alts"><span class="lab">Other matches</span><div class="row" role="group" aria-label="Other matches">' + s.alt.map(function (a) {
-return '<button type="button" class="u3-alt" data-u3-raw="alt" data-sid="' + esc(s.id) + '" data-val="' + a.i + '" aria-pressed="' + (a.on ? 'true' : 'false') + '" aria-label="' + esc(a.name + (a.set ? ', ' + a.set : '')) + '"><span class="pc">' + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</span><small>' + esc(a.num && sets.indexOf(a.set || a.name) !== sets.lastIndexOf(a.set || a.name) ? a.num : a.set || a.name) + '</small></button>';
+return '<button type="button" class="u3-alt" data-u3-raw="alt" data-sid="' + esc(s.id) + '" data-val="' + a.i + '" aria-pressed="' + (a.on ? 'true' : 'false') + '" aria-label="' + esc(a.name + (a.set ? ', ' + a.set : '')) + '"><span class="pc">' + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">' : '') + '</span><small>' + esc(/[(\[][^)\]]*(?:stamp|pok[eé]mon center|prerelease|staff)/i.test(a.name) ? 'Stamped' : a.num && sets.indexOf(a.set || a.name) !== sets.lastIndexOf(a.set || a.name) ? a.num : a.set || a.name) + '</small></button>';
 }).join('') + '</div></div>';
 }
 if (!plain && !s.which && assume && s.pv && !hidden) h += PreviewOffer.html(s.pv);
@@ -17026,7 +17140,8 @@ return '<div class="u3-statrow" data-u3="status">' + (p.word ? pill(p.word, p.to
 function shortWindow(text) { return String(text || '').replace(/(locking has ended)\..*$/, '$1.'); }
 function unlRange(r) {
 var d = function (x) { var n = Number(x); var t = Math.abs(n - Math.round(n)) < 1e-9 ? String(Math.round(n)) : n.toFixed(2); return '$' + t.replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
-return r.to !== null && r.to !== undefined && isNum(Number(r.to)) ? d(r.from) + ' to ' + d(r.to) : d(r.from) + ' and up';
+var from = Number(r.from), lo = from > 1 && Math.round(from * 100) % 100 === 99 ? Math.round(from) : r.from;
+return r.to !== null && r.to !== undefined && isNum(Number(r.to)) ? d(lo) + ' to ' + d(r.to) : d(lo) + ' and up';
 }
 function unlNeeds(r) {
 var g = r.grader && r.grader !== '*' ? String(r.grader) : '';
@@ -17035,7 +17150,11 @@ var grade = lo > 1 ? (g || 'Grade') + ' ' + lo + (hi && hi < 10 ? ' to ' + hi : 
 var conf = r.minConfidence !== null && r.minConfidence !== undefined && Number(r.minConfidence) > 1 ? 'Confidence ' + Number(r.minConfidence) + '+' : '';
 return [grade, conf].filter(Boolean).join(' · ');
 }
-function unlKind(r) { return r.legendary ? 'Legendary Collection reverse holo' : r.special ? 'Special' : r.vintage ? 'Vintage holo' : ''; }
+function unlKind(r) { return r.legendary ? 'Legendary Collection reverse holo' : r.modern ? 'Modern' : r.special ? 'Special' : r.vintage ? 'Vintage holo' : ''; }
+function unlName(r) {
+var kind = unlKind(r), name = String(r.label || '').replace(/\s*\$.*$/, '').trim();
+return kind && name.length > 2 ? name : kind;
+}
 function unlimitedCard(u, label) {
 var rows = u ? arr(u.rows) : [];
 if (!rows.length) return '';
@@ -17043,7 +17162,7 @@ var main = rows.filter(function (r) { return !unlKind(r); });
 if (!main.length) main = rows;
 var more = rows.filter(function (r) { return main.indexOf(r) < 0; });
 var one = main.length === 1 && !unlKind(main[0]) ? main[0] : null;
-var line = function (r) { var k = unlKind(r); return '<div class="r" data-u3="unlrow"><span class="u3-num">' + (k ? esc(k) + ' · ' : '') + esc(unlRange(r)) + '</span><b class="u3-num">' + esc(r.pct) + '%</b><small>' + esc(unlNeeds(r)) + '</small></div>'; };
+var line = function (r) { var k = unlName(r); return '<div class="r" data-u3="unlrow"><span class="u3-num">' + (k ? esc(k) + ' · ' : '') + esc(unlRange(r)) + '</span><b class="u3-num">' + esc(r.pct) + '%</b><small>' + esc(unlNeeds(r)) + '</small></div>'; };
 var h = '<section class="u3-unl" data-u3="unlimited" aria-label="Unlimited weekly sheet' + (label ? ', ' + esc(label) : '') + '"><div class="h"><span>' + icon('infinity', 20) + 'Unlimited' + (one ? ' · ' + esc(unlRange(one)) : ' weekly sheet') + '</span>' + (one ? '<b class="u3-num">' + esc(one.pct) + '%</b>' : '') + '</div>';
 h += '<div class="q">' + (one ? esc(unlNeeds(one)) + ' · ' : '') + 'No lock needed</div>';
 if (!one) h += main.map(line).join('');
@@ -17052,6 +17171,8 @@ if (u.open) h += more.map(line).join('');
 var words = more.map(function (r) { return r.legendary ? 'Legendary' : r.special ? 'special' : r.vintage ? 'vintage' : 'other'; }).filter(function (k, i, a) { return a.indexOf(k) === i; }).join(' and ') + ' rates';
 h += '<button type="button" data-u3-act="unl" aria-expanded="' + (u.open ? 'true' : 'false') + '">' + esc(u.open ? 'Hide ' + words : words.charAt(0).toUpperCase() + words.slice(1)) + icon('chevron', 15) + '</button>';
 }
+var notes = arr(u.notes).filter(Boolean);
+if (notes.length) h += '<div class="r" data-u3="lotsteps">' + notes.map(function (n) { return '<small>' + esc(n) + '</small>'; }).join('') + '</div>';
 return h + '</section>';
 }
 RENDER.open = function (m) {
@@ -17066,7 +17187,7 @@ var groups = arr(m.groups);
 var cats = arr(m.cats);
 if (cats.length > 1) h += '<div class="u3-seg" role="group" aria-label="Category"' + (cats.length > 3 ? ' data-scroll="1"' : '') + '>' + cats.map(function (c) { return '<button type="button" data-u3-act="cat:' + esc(c.key) + '" aria-pressed="' + (c.active ? 'true' : 'false') + '">' + esc(c.label) + '</button>'; }).join('') + '</div>';
 if (!m.hidden) h += unlimitedCard(m.unlimited, m.label);
-if (m.info) h += card('<h2>' + icon('info', 16) + 'What these numbers mean</h2><p class="u3-note" style="margin-top:6px">Percents are of the Card Ladder value.</p>' + arr(m.notes).map(function (n) { return '<p class="u3-note" style="margin-top:6px">' + esc(n) + '</p>'; }).join(''), { id: 'info' });
+if (m.info) h += card('<h2>' + icon('info', 16) + 'What these numbers mean</h2><p class="u3-note" style="margin-top:6px">Percents are of the Card Ladder value.' + (m.unlimited && arr(m.unlimited.rows).some(function (r) { return r.basis === 'clvlast'; }) ? ' The weekly sheet pays on the last comp when that is lower.' : '') + '</p>' + arr(m.notes).map(function (n) { return '<p class="u3-note" style="margin-top:6px">' + esc(n) + '</p>'; }).join(''), { id: 'info' });
 if (m.loading || (!m.hasAlloc && !m.err)) return h + '<div class="u3-statrow" aria-busy="true"><div class="u3-shim" style="height:28px;width:120px;border-radius:14px"></div></div>' + skeletonCard(3) + '</div>';
 if (!m.hasAlloc && m.err) return h + card(empty('Could not load what is open', m.err, 'the Triumph allocation', { icon: 'alert', button: { text: 'Try again', act: 'refresh-alloc', kind: 'secondary' } }), { id: 'error' }) + '</div>';
 h += openStatusRow(m.pill && m.pill.text ? Object.assign({}, m, { pill: Object.assign({}, m.pill, { text: shortWindow(m.pill.text) }) }) : m, groups);
@@ -21354,20 +21475,22 @@ var s = settings && !ticket ? Object.assign({}, settings, { minLotMarket: 0 }) :
 return SinglesList.priceLines(lines, s, SinglesPrice, Money);
 }
 function search(idx, text, opts) { return SinglesMatch.searchCards(idx, text, opts); }
+function stampsOff(settings) {
+return !settings || (settings.excludeGroups || []).some(function (g) {
+return g.enabled && (g.id === 'play-pokemon-stamps' || g.id === 'stamped-cards');
+});
+}
 function reviewStamp(idx, res, settings) {
 if (!idx || !idx.byNum || !res || res.offLanguage || !res.candidates || !res.candidates.length) return res;
 var c = res.candidates[0].card;
 if (!c || c.kind === 'magic' || c.lang === 'ja') return res;
-if (settings && !(settings.excludeGroups || []).some(function (g) {
-return g.enabled && (g.id === 'play-pokemon-stamps' || g.id === 'stamped-cards');
-})) return res;
-var M = SinglesMatch;
+var off = stampsOff(settings), M = SinglesMatch;
 function stamp(card) {
 var inGroup = settings && (settings.excludeGroups || []).some(function (g) {
 return g.enabled && /stamp/.test(g.id) && ((g.sets || []).indexOf(Number(card.groupId)) >= 0 ||
 (g.productIds || []).indexOf(Number(card.productId)) >= 0);
 });
-return inGroup || [1539, 2282, 22880].indexOf(Number(card.groupId)) >= 0 ||
+return inGroup || [1539, 2282, 22880].indexOf(Number(card.groupId)) >= 0 || /[(\[](?:pok[e\u00e9]mon center|set of \d)[^)\]]*[)\]]/i.test(card.name) ||
 /\b(?:stamp|stamped|prerelease|pre release|staff|pokemon center exclusive|play pokemon|play promo|prize pack|league promo|pokemon together|gamestop|best buy|eb games|holiday calendar|league cup|league challenge|world championships?)\b/.test(M.plain(card.name));
 }
 var num = M.numKey(c.num);
@@ -21376,13 +21499,43 @@ return alt.productId !== c.productId && M.nameKey(alt.name) === M.nameKey(c.name
 (stamp(alt) || stamp(c)) && M.cardLang(alt) === M.cardLang(c);
 }) : [];
 if (!res.assumedNoStamp && !matches.length) return res;
+var pays = function (card) { return bestPay(card, settings); };
+if (!off) {
+if (!matches.some(function (alt) { return pays(alt) !== pays(c); })) return res;
+}
 var list = [res.candidates[0]];
 function add(h) {
 if (!list.some(function (p) { return p.card.productId === h.card.productId; })) list.push(h);
 }
 matches.forEach(function (alt) { add({card: alt, score: 0, why: ['Check stamp']}); });
+if (!off && !res.typedStamp) list.sort(function (a, b) { return pays(a.card) - pays(b.card); });
 res.candidates.forEach(add);
 return Object.assign({}, res, { candidates: list, sure: false, assumedNoStamp: false, reviewStamp: true });
+}
+function bestPay(card, settings) {
+return printingsOf(card).reduce(function (best, p) {
+var pr = priceFor(card, p, {});
+if (!(pr.market > 0)) return best;
+var row = pricePile(newPile([Object.assign({}, card, { printing: p, condition: 'NM', quantity: 1, marketCents: pr.market, lowCents: pr.low })]).lines(), settings).rows[0];
+return Math.max(best, row && !row.rejected && row.payoutCents || 0);
+}, 0);
+}
+function typedStamp(idx, query, res) {
+var words = SinglesMatch.plain(query).split(' ').filter(function (w) { return w && !/^(?:the|a|card|stamped)$/.test(w); });
+if (!idx || !idx.byWord || words.length < 2 || !/\b(?:stamp|stamped|prerelease|staff|pokemon center)\b/.test(SinglesMatch.plain(query))) return res;
+var seen = {}, hits = [];
+words.forEach(function (w) {
+(idx.byWord.get(w) || []).forEach(function (c) {
+if (seen[c.productId]) return;
+seen[c.productId] = 1;
+var tag = /[(\[][^)\]]*(?:stamp|prerelease|staff|pok[e\u00e9]mon center)[^)\]]*[)\]]/i.test(c.name);
+var on = ' ' + SinglesMatch.plain([c.name, c.setName, c.num].join(' ')) + ' ';
+if (tag && words.every(function (x) { return on.indexOf(' ' + x + ' ') >= 0; })) hits.push({ card: c, score: 100, why: ['name'] });
+});
+});
+if (!hits.length) return res;
+var rest = (res.candidates || []).filter(function (h) { return !hits.some(function (x) { return x.card.productId === h.card.productId; }); });
+return Object.assign({}, res, { candidates: hits.slice(0, 4).concat(rest).slice(0, 8), sure: false, typedStamp: true });
 }
 function stampQuery(query) {
 var words = SinglesMatch.plain(query).replace(/\b(?:no|not|non|without) (?:a )?stamp(?:ed)?\b/g, '');
@@ -21622,8 +21775,9 @@ if (excluded('play-pokemon-stamps')) return 'Play! or Prize Pack printing';
 if (excluded('stamped-cards') || excluded('pokemon-stamp-labels')) return 'Stamped or event printing';
 if (excluded('delta-reign')) return 'Delta Reign';
 if (excluded('pokemon-full-art-only') && line.rarity === 'Double Rare') return 'Regular ex · full art required';
-if (line.rarity === 'Classic Collection' && line.groupId === 24837) return 'Check Classic Collection art and price';
-return outsideWhy(line, settings);
+var out = outsideWhy(line, settings);
+if (line.rarity === 'Classic Collection' && line.groupId === 24837 && /^Not a kind/.test(out)) return 'Check Classic Collection art and price';
+return out;
 }
 function outsideWhy(line, settings) {
 var c = { productId: line.productId, name: line.name, num: line.num, groupId: line.groupId == null ? null : line.groupId, year: line.year, era: line.era, kind: line.kind, rarity: line.rarity, printing: line.printing, condition: line.condition || 'NM', quantity: 1, marketCents: line.marketCents, lowCents: line.lowCents };
@@ -21631,11 +21785,38 @@ if (line.lang != null) c.lang = line.lang;
 var m = c.marketCents;
 if (!(typeof m === 'number') || !SinglesPrice.rowMatches || !SinglesPrice.orderedRates) return 'Not on this week\'s buy list';
 var kindRows = SinglesPrice.orderedRates(settings.rates).filter(function (r) { return SinglesPrice.rowMatches(Object.assign({}, r, { from: 0, to: null }), c, m, settings); });
-if (!kindRows.length) return 'Not a kind of card we buy this week';
+if (!kindRows.length) return plainNo(c, settings) || 'Not a kind of card we buy this week';
 var top = 0, open = false;
 kindRows.forEach(function (r) { var t = r.to == null ? null : Money.toCents(r.to); if (t == null) open = true; else if (t > top) top = t; });
 if (!open && m > top) return 'Over this week\'s ' + Money.fmt(top) + ' price limit';
 return 'Price is outside this week\'s ranges';
+}
+var PLAIN_RARITY = { 'Common': 1, 'Uncommon': 1, 'Rare': 1, 'Holo Rare': 1, 'Promo': 1 };
+function plainNo(card, settings) {
+var P = SinglesPrice, has = function (list, v) { return !list || !list.length || list.indexOf(v) >= 0; };
+if (!card || card.kind === 'magic' || P.cardLang(card) === 'ja') return null;
+var rows = (settings.rates || []).filter(function (r) { return !(r.kinds && r.kinds.length && r.kinds.every(function (k) { return k === 'magic'; })); });
+if (!rows.length) return null;
+var froms = rows.filter(function (r) { return has(r.sets, card.groupId); }).map(function (r) { return r.yearMin == null ? -Infinity : r.yearMin; });
+var from = froms.length ? Math.min.apply(null, froms) : null;
+if (from != null && isFinite(from) && Number(card.year) > 0 && card.year < from) return 'Older than ' + from;
+var own = rows.filter(function (r) { return has(r.sets, card.groupId); });
+if (/^(?:wotc|ex|dp|hgss|bw|xy|sm)$/.test(card.era || '') && own.length && own.every(function (r) { return r.eras && r.eras.length && r.eras.every(function (e) { return /^(?:swsh|sv|me)$/.test(e); }); })) return 'Older than 2020';
+if (!rows.some(function (r) { return has(r.kinds, card.kind); })) return card.kind === 'trainer' ? 'No trainers or items' : card.kind === 'energy' ? 'No energies' : null;
+var name = String(card.name || '');
+if (P.isBannedProductId(settings.bannedProductIds, card.productId)) return null;
+if (P.excludeGroupsExclude(settings.excludeGroups, card)) return /\b(master|pok[eé]) ball\b/i.test(name) ? 'No Poké Ball or Master Ball patterns' : /\b(jumbo|oversized)\b/i.test(name) ? 'No jumbo cards' : null;
+var here = rows.filter(function (r) { return has(r.eras, card.era) && (r.yearMin == null || card.year >= r.yearMin) && (r.yearMax == null || card.year <= r.yearMax) && has(r.sets, card.groupId) && has(r.kinds, card.kind); });
+var takes = function (r, rarity) { return has(r.rarities, rarity) && !P.rowExcludes(r, Object.assign({}, card, { rarity: rarity })); };
+if (card.printing === 'Normal' && /^(?:Common|Uncommon|Rare|Promo|Unconfirmed)$/.test(card.rarity || '') && !rows.some(function (r) { return takes(r, card.rarity) && has(r.printings, 'Normal'); })) return 'No bulk or cards without a holo';
+if (!here.length) return 'No cards from this set';
+if (here.some(function (r) { return takes(r, card.rarity) && has(r.printings, card.printing); })) return null;
+var rarity = String(card.rarity || '');
+if (/illustration rare$/i.test(rarity)) return 'No ' + rarity + 's';
+if (!PLAIN_RARITY[rarity]) return null;
+if (card.printing === 'Reverse Holofoil') return 'No regular reverse holos';
+if (rarity === 'Holo Rare' || card.printing === 'Holofoil') return 'No regular holos';
+return null;
 }
 function whyNot(pick, price, row, settings) {
 return rejectionNote(row, pickLine(pick, price), settings);
@@ -21839,7 +22020,7 @@ try { write.forEach(function (kv) { s.setItem(kv[0], kv[1]); }); } catch (e) { s
 gone.forEach(function (k) { try { s.removeItem(k); } catch (e) { } });
 }
 return {
-CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, reviewStamp: reviewStamp, stampQuery: stampQuery, search: search, photoResult: photoResult, assumedNoStamp: assumedNoStamp, stampTwinsOf: stampTwinsOf, swapLineCard: swapLineCard, preferPlainTwin: preferPlainTwin,
+CONDITIONS: CONDITIONS, newPile: newPile, pileFrom: pileFrom, pricePile: pricePile, reviewStamp: reviewStamp, typedStamp: typedStamp, stampsOff: stampsOff, stampQuery: stampQuery, plainNo: plainNo, search: search, photoResult: photoResult, assumedNoStamp: assumedNoStamp, stampTwinsOf: stampTwinsOf, swapLineCard: swapLineCard, preferPlainTwin: preferPlainTwin,
 cardById: cardById, imageUrl: imageUrl, printingsOf: printingsOf, defaultPrinting: defaultPrinting, priceFor: priceFor,
 applyLive: applyLive, newPick: newPick, onlyPrinting: onlyPrinting, lowestPrinting: lowestPrinting, reassume: reassume, hasEdition: hasEdition, autoLowestPrinting: autoLowest, variantQuotes: variantQuotes, upTo: upTo, pickQuote: pickQuote, editPick: editPick, setPickQuantity: setPickQuantity,
 offerFigures: offerFigures, fmt: fmt, excludedBy: excludedBy, whyText: whyText, rejectionNote: rejectionNote, payView: payView, linePay: linePay, linePct: linePct, linePctWords: linePctWords, totalsView: totalsView,
@@ -22803,16 +22984,15 @@ japanesePct: readJapanesePct(src.japanesePct),
 japaneseMaxMarketCents: readJapaneseMaxMarketCents(src.japaneseMaxMarketCents),
 };
 }
-const APP_POINTS_UNDER_SHEET = 3;
-function underSheet(settings, points) {
+const APP_SINGLES_PCT = 85;
+function underSheet(settings) {
 if (!settings || typeof settings !== 'object') return settings;
-const fallback = settings.appPointsUnderSheet === 0 ? 0 : APP_POINTS_UNDER_SHEET;
-const p = typeof points === 'number' && isFinite(points) && points >= 0 ? points : fallback;
-const cut = (v) => (typeof v === 'number' && isFinite(v) ? Math.max(0, Math.round((v - p) * 100) / 100) : v);
-const out = Object.assign({}, settings);
-if (Array.isArray(settings.rates)) out.rates = settings.rates.map((r) => (r && typeof r === 'object' ? Object.assign({}, r, { pct: cut(r.pct) }) : r));
-if (Array.isArray(settings.lotTiers)) out.lotTiers = settings.lotTiers.map((t) => (t && typeof t === 'object' ? Object.assign({}, t, { pct: cut(t.pct) }) : t));
-if (typeof settings.japanesePct === 'number') out.japanesePct = cut(settings.japanesePct);
+const steps = readLotTiers(settings.lotTiers) || [];
+const top = Math.min(APP_SINGLES_PCT, ...steps.map((t) => t.pct));
+const cap = (v) => (typeof v === 'number' && isFinite(v) ? Math.min(v, top) : v);
+const out = Object.assign({}, settings, { lotTiers: null, consignSteps: steps.length ? steps : null });
+if (Array.isArray(settings.rates)) out.rates = settings.rates.map((r) => (r && typeof r === 'object' ? Object.assign({}, r, { pct: cap(r.pct) }) : r));
+if (typeof settings.japanesePct === 'number') out.japanesePct = Math.min(settings.japanesePct, APP_SINGLES_PCT);
 return out;
 }
 window.SinglesPrice = {
@@ -22830,7 +23010,7 @@ tierForTotal: tierForTotal,
 payoutOf: payoutOf,
 priceCard: priceCard,
 underSheet: underSheet,
-APP_POINTS_UNDER_SHEET: APP_POINTS_UNDER_SHEET,
+APP_SINGLES_PCT: APP_SINGLES_PCT,
 validateSettings: validateSettings,
 normalizeBasis: normalizeBasis,
 isBasis: isBasis,
@@ -24565,7 +24745,7 @@ render();
 function fromLast(forSeller) { return flow.fromLastSeller(forSeller, seller); }
 function photoBack(res, id, hint) {
 res = flow.reviewStamp(idx, res, settings);
-if (res && res.reviewStamp) hint = 'Check the logo. Stamped and Play! copies are not bought. Pick the exact print.';
+if (res && res.reviewStamp) hint = flow.stampsOff(settings) ? 'Check the logo. Stamped and Play! copies are not bought. Pick the exact print.' : 'Check the logo. Pick the exact print.';
 var outcome = flow.photoOutcome(res, hint);
 var top = flow.shownCard(res);
 var p0 = outcome === 'add' && flow.buysCard(buyLanguages(), top) ? flow.newPick(top, flow.assumedNoStamp(res) ? { assumedStamp: true } : null, liveMap, settings) : null;
@@ -25185,8 +25365,8 @@ queue = queue.concat([{ id: jaId, kind: 'failed', typedMiss: true, retryable: fa
 jumpTo = 'q:' + jaId; saveQueue(); el.search.value = ''; closeType(); render();
 return;
 }
-if (!magic && flow.stampQuery(q)) { bad(); showToast('Not buying stamped or Play! Pokémon cards.', null, true); return; }
-var res = magic ? flow.search(book, q, { limit: flow.MAGIC_MAX_FLIP }) : flow.reviewStamp(book, flow.search(book, q), settings);
+if (!magic && flow.stampsOff(settings) && flow.stampQuery(q)) { bad(); showToast('Not buying stamped or Play! Pokémon cards.', null, true); return; }
+var res = magic ? flow.search(book, q, { limit: flow.MAGIC_MAX_FLIP }) : flow.reviewStamp(book, flow.typedStamp(book, q, flow.search(book, q)), settings);
 var top = res.candidates[0];
 var close0 = res.close;
 if (!top && alsoMagic) { magic = true; book = mtgIdx; res = flow.search(book, q, { limit: flow.MAGIC_MAX_FLIP }); top = res.candidates[0]; }
@@ -25219,7 +25399,7 @@ return;
 }
 }
 var id = nextId();
-var typedItem = flow.matchItem(id, res, res.reviewStamp ? 'Check the logo. Stamped and Play! copies are not bought. Pick the exact print.' : null);
+var typedItem = flow.matchItem(id, res, res.reviewStamp ? (flow.stampsOff(settings) ? 'Check the logo. Stamped and Play! copies are not bought. Pick the exact print.' : 'Check the logo. Pick the exact print.') : null);
 typedItem.typed = true;
 queue = queue.concat([typedItem]);
 jumpTo = 'q:' + id;
@@ -25688,7 +25868,7 @@ else if (fo.list.length === 2) o.hint = 'Standard print. Check for a Pokémon Ce
 if (card.groupId === 24722 || card.groupId === 24837 || /30th Celebration/i.test(card.name)) o.hint += ' The 30th logo is OK.';
 }
 o.condition = oo.condition; o.quantity = oo.quantity;
-if (/^Check the logo/.test(o.hint)) o.hint = 'Stamped copies are not bought. Check the logo.';
+if (/^Check the logo/.test(o.hint)) o.hint = flow.stampsOff(settings) ? 'Stamped copies are not bought. Check the logo.' : 'Check the logo. The stamped copy has its own price.';
 var plist = !off && flow.buysCard(buyLanguages(), card) ? flow.printingsOf(card) : [];
 var quotes = settings && !off ? flow.variantQuotes(all, card, { condition: oo.condition, quantity: 1 }, settings, liveMap) : null;
 var buyer = function (p) { var qq = quotes ? quotes.filter(function (x) { return x.printing === p; })[0] : null; return !quotes || !!(qq && qq.buying); };
@@ -26428,6 +26608,10 @@ games: gamesInfo, gameSwitch: gameSwitch,
 v3Sheet: function (act, kind) { return act === 'text' ? v3SheetText(kind) : v3Sheet(); },
 v3Trouble: function () { return on && one() ? v3Trouble : ''; },
 ratesSaved: function () { return settings ? ratesSavedAt : false; },
+lotSteps: function () {
+if (!settings && !ratesAsking && ratesState !== 'failed') { try { ensureData(); } catch (e) { } }
+return settings && !settings.paused && !heldWords() ? settings.consignSteps : null;
+},
 backoff: function () { try { return live && live.photoBackoffUntil ? live.photoBackoffUntil() : null; } catch (e) { return null; } },
 };
 })();
@@ -32054,7 +32238,7 @@ shellReady: call('shellReady', false), show: call('show'), hide: call('hide'), s
 rawAllowed: call('rawAllowed', false), readsBarcodes: call('readsBarcodes', true), cameraState: call('cameraState'), say: call('say'),
 slabTaken: call('slabTaken'), barcodeSeen: call('barcodeSeen'), slabTick: call('slabTick'), guide: call('guide', null), busy: call('busy', false), slabsChanged: call('slabsChanged'),
 trayUp: call('trayUp'), backWanted: call('backWanted', false), back: call('back', false),
-rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null), backoff: call('backoff', null), ratesSaved: call('ratesSaved', false),
+rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null), backoff: call('backoff', null), ratesSaved: call('ratesSaved', false), lotSteps: call('lotSteps', null),
 games: call('games', null), gameSwitch: call('gameSwitch', null),
 nextSeller: call('nextSeller', false), awayRaws: call('awayRaws', []), peek: call('peek'),
 };
@@ -33202,6 +33386,7 @@ return false;
 function sheetsMoved() {
 if (sheetsAttempt) settleSheets(sheetsAttempt, false);
 try { if (heldMoved()) heldRedraw(); else repaintForSheets(); } catch (e) { }
+if (resumed && session) { try { resumeAveragePolls(); } catch (e2) { } }
 }
 function ratesLoading() { return !!sheetsAttempt && !sheetsInFor(choice.rule); }
 var avgPoller = AvgClient.createAvgPoller({
@@ -33593,11 +33778,16 @@ facts.tableOnly = !laneNow || !lookup.takeable;
 if (laneNow && ux3IsOwner()) facts.portalLane = { min: laneNow.min, max: laneNow.max, left: laneNow.left, state: laneNow.state, overflowPct: laneNow.overflowPct, unlimited: !!(laneNow.range && laneNow.range.unlimited) };
 if (trn.pct !== null) { facts.lockRatePct = trn.pct; facts.lockRateFull = trn.full; }
 } catch (eTr) { facts.tableOnly = true; }
-if (prev && prev.avgStatus === 'done' && facts.grade != null && facts.grade === prev.grade && facts.title === prev.title) {
-facts.avgStatus = 'done'; facts.avg3Cents = prev.avg3Cents; facts.sales = prev.sales || null; facts.clClvCents = prev.clClvCents == null ? null : prev.clClvCents;
+if (prev && prev.avgStatus === 'done' && !lastCompOld(prev) && facts.grade != null && facts.grade === prev.grade && facts.title === prev.title) {
+facts.avgStatus = 'done'; facts.avgAt = prev.avgAt; facts.avg3Cents = prev.avg3Cents; facts.sales = prev.sales || null; facts.clClvCents = prev.clClvCents == null ? null : prev.clClvCents;
 if (prev.sportsClTitle) facts.sportsClTitle = prev.sportsClTitle;
 }
 takeCard(cert, g, TriumphDown.noValueFacts(facts));
+}
+function lastCompOld(f) {
+var on = [scannerSettings, consignorSettings].some(function (s) { return !!s && Array.isArray(s.rates) && s.rates.some(function (r) { return r.basis === PriceCore.VALUE_OR_LAST; }); });
+var age = Date.now() - Number(f.avgAt || 0);
+return on && !(age >= 0 && age < AvgClient.DEFAULT_STALE_MS);
 }
 function prefetchAverage(cert, grader) {
 try {
@@ -33668,6 +33858,7 @@ f.avgStatus = avgState.status;
 f.avgReason = avgState.reason || null;
 var clGrade = avgState.grade != null ? gradeNum(avgState.grade) : null;
 var clConflict = clGrade != null && f.grade != null && clGrade !== f.grade;
+if (avgState.status === 'done') f.avgAt = Date.now();
 f.avg3Cents = avgState.status === 'done' && !clConflict && avgState.avg3Cents != null ? avgState.avg3Cents : null;
 if (avgState.status === 'done' && OfferRules.BOTH_TITLES.includes(f.sport)) {
 f.sportsClTitle = !clConflict && typeof avgState.cardName === 'string' ? avgState.cardName.trim() : '';
@@ -33735,13 +33926,15 @@ return w(priced.rule === 'consignor'
 return w('Flat % prices every card at the percent you type below.');
 } else if (priced.awaitingAverage) {
 if (f.avgStatus === 'pending') {
-return w(priced.clvCapHold
+return w(priced.lastWait
+? 'This card is paid on the lower of the Card Ladder value and the last comp, so this waits for the last comp.'
+: priced.clvCapHold
 ? 'A CL value far above recent sales is paid on them instead, so this waits for the average.'
 : choice.mode === 'lower'
 ? 'Lower uses the lower of CL value and avg of 3, so this waits for the average.'
 : 'Does not fit a band on CL value alone, but an avg-of-3 band might still take it - not a pass yet.');
 } else if (f.avgStatus === 'off') {
-return w('This card is priced on the average of 3 sales, which is not part of this account.');
+return w(priced.lastWait ? 'This card is priced with the last comp, which is not part of this account.' : 'This card is priced on the average of 3 sales, which is not part of this account.');
 } else if (f.avgStatus === 'timeout') {
 return w('No answer from the PC bot after ' + Math.round(AVG_POLL_TIMEOUT_MS / 60000) + ' minutes. Not confirmed as a pass - rescan this cert to check again.');
 } else if (f.avgStatus === 'failed') {
@@ -33749,6 +33942,8 @@ return w('Card Ladder could not answer (' + (f.avgReason || 'no reason given') +
 }
 var info = describeFailure(f.avgReason || 'Could not reach the averages service.', 0);
 return w(info.message + ' Not confirmed as a pass.');
+} else if (priced.rejected && priced.look) {
+return w('A person has to look: ' + priced.why + '.');
 } else if (priced.rejected && f.noValue) {
 return w('Not buying: no Card Ladder value.');
 } else if (priced.rejected) {
@@ -33830,7 +34025,7 @@ function pillFor(price) {
 if (price && price.held) return '<span class="status-pill st-unknown sc-chip-wait">' + OfferRules.HELD_TEXT + '</span>';
 if (!price || price.noSheet) return '<span class="status-pill st-unknown sc-chip-err">Unpriced</span>';
 if (price.noPct) return '<span class="status-pill st-unknown sc-chip-err">No percent</span>';
-if (price.awaitingAverage) return '<span class="status-pill st-unknown sc-chip-wait">' + (price.avgOff ? OfferRules.NEEDS_AVG_OFF : 'Needs average') + '</span>';
+if (OfferRules.waitText(price)) return '<span class="status-pill st-unknown sc-chip-wait">' + OfferRules.waitText(price) + '</span>';
 if (price.rejected) return '<span class="status-pill st-cancelled sc-chip-no">Not buying</span>';
 if (price.staffPrice) return '<span class="status-pill st-unknown sc-chip-hand">No value</span>';
 return '<span class="status-pill st-active sc-chip-buy">Buying</span>';
@@ -33920,7 +34115,7 @@ function trayPill(price, fig, sourcer) {
 if (price && price.held) return { kind: 'chk', text: OfferRules.HELD_TEXT };
 if (!price || price.noSheet) return { kind: 'chk', text: 'Unpriced' };
 if (price.noPct) return { kind: 'chk', text: 'No percent' };
-if (price.awaitingAverage) return { kind: 'chk', text: price.avgOff ? OfferRules.NEEDS_AVG_OFF : 'Needs average' };
+if (OfferRules.waitText(price)) return { kind: 'chk', text: OfferRules.waitText(price) };
 if (price.rejected) return { kind: 'no', text: 'Not buying' };
 if (price.staffPrice) return { kind: 'chk', text: 'No value' };
 return { kind: 'pay', text: fig && fig.payCents != null ? (sourcer ? 'Your offer ' : 'We pay ') + money(fig.payCents) : 'Buying' };
@@ -34058,7 +34253,7 @@ if (choice.rule === 'consignor') return { rule: 'consignor', sheet: consignorSet
 return { rule: 'normal', sheet: pricingRates() };
 }
 function bandBasisWords(b) {
-if (choice.mode === 'lower' && choice.rule !== 'flat') return OfferRules.BASIS_WORDS.lowest;
+if (choice.mode === 'lower' && choice.rule !== 'flat' && b.basis !== 'clvlast') return OfferRules.BASIS_WORDS.lowest;
 return b.basis && OfferRules.BASIS_WORDS[b.basis] ? OfferRules.BASIS_WORDS[b.basis] : '';
 }
 var BAND_PCT_HINT = 'Type a percent from 0.01 to 100, like 92 or 92.5.';
@@ -36688,7 +36883,8 @@ return k;
 function ux3RowRange(r) {
 if (!r || !hasNumber(r.from)) return '';
 function d(x) { var n = Number(x); var t = Math.abs(n - Math.round(n)) < 1e-9 ? String(Math.round(n)) : n.toFixed(2); return '$' + t.replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
-return d(r.from) + (hasNumber(r.to) ? '-' + d(r.to) : '+');
+var lo = Number(r.from) > 1 && Math.round(r.from * 100) % 100 === 99 ? Math.round(r.from) : r.from;
+return d(lo) + (hasNumber(r.to) ? '-' + d(r.to) : '+');
 }
 function ux3FreshCard(key, grader, cert) {
 delete ux3Dest[key];
@@ -36889,6 +37085,7 @@ return ux3WhyKept.of.get(p);
 }
 function ux3WhyNot(e) {
 try {
+if (e && e.price && e.price.rejected && e.price.why === PriceCore.REJECT_WHY_OLDER) return e.price.why;
 if (!e || !e.price || !e.price.rejected || (e.price.why !== PriceCore.REJECT_WHY && e.price.why !== PriceCore.REJECT_WHY_FAMILY)) return '';
 var meta = pileMeta[pileMetaKey(e.grader, e.certKey)], f = meta && meta.facts;
 if (!f) return '';
@@ -36909,16 +37106,27 @@ return out && typeof out.payoutCents === 'number' ? out : null;
 var lift = function (list, o) { return list.map(function (r) { return Object.assign({}, r, o); }); };
 var one = function (rows) {
 if (price(lift(rows, { certRule: 'any' }))) return OLD_CERT;
-var lo = null, hi = null, open = false;
+if (price(lift(rows, FREE))) {
+var need = null;
+for (var n = 1; n <= 5 && need === null; n++) if (price(rows, { confidence: n })) need = n;
+return need === null ? '' : conf + ' and this week needs ' + need;
+}
+var spans = [], paid = null;
 rows.forEach(function (r) {
-if (!price([Object.assign({}, r, { from: 0, to: null })])) return;
+var fits = price([Object.assign({}, r, { from: 0, to: null })]);
+if (!fits) return;
+if (fits.paidOn) paid = fits;
 var a = Math.round(Number(r.from || 0) * 100);
-if (lo === null || a < lo) lo = a;
-if (r.to === null || r.to === undefined) open = true; else if (hi === null || Math.round(r.to * 100) > hi) hi = Math.round(r.to * 100);
+spans.push({ lo: a > 100 && a % 100 === 99 ? a + 1 : a, after: a, hi: r.to === null || r.to === undefined ? Infinity : Math.round(r.to * 100) });
 });
-if (lo !== null) {
-var v = triumphValue(f);
-return (v > 0 ? money(v) : 'the price') + ' is outside this week\'s ranges for it (' + money(lo) + (open ? ' and up' : ' to ' + money(hi)) + ')';
+if (spans.length) {
+var v = paid ? paid.basisCents : triumphValue(f), said = [];
+spans.sort(function (x, y) { return x.after - y.after; }).forEach(function (s) {
+var last = said[said.length - 1];
+if (last && s.after <= last.hi) last.hi = Math.max(last.hi, s.hi); else said.push({ lo: s.lo, hi: s.hi });
+});
+return (paid && paid.paidOn === 'last' ? 'the last comp, ' + money(v) + ',' : v > 0 ? money(v) : 'the price') + ' is outside this week\'s ranges for it (' +
+said.map(function (s) { return money(s.lo) + (s.hi === Infinity ? ' and up' : ' to ' + money(s.hi)); }).join(' or ') + ')';
 }
 var byGrade = rows.filter(function (r) { return !!price([Object.assign({}, r, { gradeMin: 1, gradeMax: 10 })]); });
 if (byGrade.length) {
@@ -36926,11 +37134,6 @@ var min = Math.min.apply(null, byGrade.map(function (r) { return r.gradeMin || 1
 return gradeNum(f.grade) === null ? 'the grade could not be read' : 'grade ' + gradeNum(f.grade) + ' is not a grade we take this week (' + min + ' and up)';
 }
 if (String(f.grader).toLowerCase() !== 'psa' && price(rows, { grader: 'psa' })) return 'we do not take ' + String(f.grader).toUpperCase() + ' for this card this week';
-if (price(lift(rows, FREE))) {
-var need = null;
-for (var n = 1; n <= 5 && need === null; n++) if (price(rows, { confidence: n })) need = n;
-return need === null ? '' : conf + ' and this week needs ' + need;
-}
 return '';
 };
 var said = one(all), rest = '';
@@ -36967,7 +37170,7 @@ if (!a || !hasNumber(a.min) || ux3PortalOld(f)) return null;
 return { range: Ux2.rangeText(a.min, a.max).replace('-', ' to '), left: a.state !== 'full' && hasNumber(a.left) ? Ux2.dollarsShort(a.left) : '', usedPct: a.state === 'full' ? 100 : 0, status: a.state === 'full' ? 'FULL' : a.state === 'nearly' ? 'TIGHT' : 'ROOM' };
 }
 function ux3OfText(of, cents) {
-var words = /Avg of 3/.test(String(of || '')) ? 'average of 3 sales' : 'market value';
+var words = /last comp/.test(String(of || '')) ? 'last comp' : /Card Ladder value/.test(String(of || '')) ? 'Card Ladder value' : /Avg of 3/.test(String(of || '')) ? 'average of 3 sales' : 'market value';
 return 'of ' + (cents != null && cents > 0 ? money(cents).replace(/\.00$/, '') + ' ' : '') + words;
 }
 function ux3LockState(nd, li) {
@@ -37104,6 +37307,7 @@ ux3Render();
 }
 }
 function ux3SetGap(book, gap, key) {
+if (/^r:/.test(key || '')) return book.setDefault(gap, key);
 var was = book.read().base, ok = book.setDefault(gap, key);
 try { setAdjust(gap ? -gap : 0, was !== gap); } catch (e) { }
 return ok;
@@ -37407,8 +37611,10 @@ c.avg3Text = a3 != null ? money(a3) : '';
 c.avgCount = sv ? sv.avgCount : 0;
 if (c.offer) {
 var avgBasis = /Avg of 3/.test(c.offer.of || '');
-var base = avgBasis ? a3 : cl;
-c.offer.of = ux3OfText(avgBasis ? 'Avg of 3' : 'CL value', base);
+var paidWords = /last comp/.test(c.offer.of || '') ? 'last comp' : /Card Ladder value/.test(c.offer.of || '') ? 'Card Ladder value' : '';
+var paidPe = paidWords ? pileEntry(currentKey) : null;
+var base = paidPe && paidPe.price && paidPe.price.basisCents > 0 ? paidPe.price.basisCents : avgBasis ? a3 : cl;
+c.offer.of = ux3OfText(paidWords || (avgBasis ? 'Avg of 3' : 'CL value'), base);
 if (!c.offer.pct && base != null && base > 0 && c.offer.cents > 0) c.offer.pct = Ux2.pctText(Math.round(c.offer.cents / base * 1000) / 10);
 }
 li = plOn() && lk.item && lk.plKey === currentKey ? lk.item : null;
@@ -37526,8 +37732,8 @@ var side = ux3SheetSide(currentKey, pe);
 c.pv = ux3PvModel(book, side ? side.quote : PreviewOffer.slab(currentKey, pe.price, lockBasis));
 if (c.pv) {
 c.pv.overGet = side && side.hand ? Math.max(0, side.pay - Math.max(side.real || 0, (ux3PortalSide(currentKey) || {}).pay || 0)) : 0;
-c.offer.of = ux3OfText(avgBasis && !pe.price.lockRate && pe.price.basis !== 'lock' ? 'Avg of 3' : 'CL value', c.pv.quote.basis);
-var bw = pe.price.lockRate || pe.price.basis === 'lock' ? 'Triumph market' : avgBasis ? 'average of 3 sales' : 'market (Card Ladder)';
+c.offer.of = ux3OfText(paidWords && !ovr && !pe.price.lockRate && pe.price.basis !== 'lock' ? paidWords : avgBasis && !pe.price.lockRate && pe.price.basis !== 'lock' ? 'Avg of 3' : 'CL value', c.pv.quote.basis);
+var bw = pe.price.lockRate || pe.price.basis === 'lock' ? 'Triumph market' : paidWords || (avgBasis ? 'average of 3 sales' : 'market (Card Ladder)');
 c.pv.of = 'of ' + money(c.pv.quote.basis).replace(/\.00$/, '') + ' ' + (ovr ? 'market' : bw); c.pv.routeWord = 'Unlimited rate';
 if (c.pvs) c.pvs.sheet = c.pv;
 }
@@ -37836,7 +38042,7 @@ var sh = pricingRates();
 if (!sh || sh.paused || !Array.isArray(sh.rates)) return null;
 var sport = { onepiece: 'one_piece', basketball: 'nba', football: 'nfl', baseball: 'mlb', hockey: 'nhl' }[catKey] || catKey;
 var rows = sh.rates.filter(function (r) { return r && r.sport === sport && Number(r.pct) > 0 && hasNumber(r.from); }).sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
-return rows.length ? { rows: rows, open: !!ux3.unlOpen } : null;
+return rows.length ? { rows: rows, open: !!ux3.unlOpen, notes: [OfferRules.lotStepsLine('Singles', sport === 'pokemon' && SinglesPane.rawAllowed() ? SinglesPane.lotSteps() : null)] } : null;
 } catch (e) { return null; }
 }
 function ux3OpenModel() {
@@ -40441,7 +40647,7 @@ imageUrl: CardView.photoSrc(f.imageUrl) || (li ? CardView.photoSrc(li.imageUrl) 
 gradeChip: Ux2.gradeChip(f.grader, f.gradeText || f.grade, f.cert, li && li.grade), cf: '',
 marketLabel: triumphValue(f) != null ? 'Card Ladder' : (typeof f.avg3Cents === 'number' && f.avg3Cents > 0 ? 'Average of three' : 'Market'),
 status: ux2Status(f, price, shown, fig), fitOpen: ux2.fitOpenCert === String(f.cert),
-offer: has ? Ux2.offerView({ cents: shown.payoutCents, pct: shown.edited ? ux3EditedPct(shown, entry) : shown.pct, basis: shown.basis, clCents: triumphValue(f), avg3Cents: f.avg3Cents }) : null,
+offer: has ? Ux2.offerView({ cents: shown.payoutCents, pct: shown.edited ? ux3EditedPct(shown, entry) : shown.pct, basis: shown.basis, paidOn: shown.paidOn, clCents: triumphValue(f), avg3Cents: f.avg3Cents }) : null,
 fullOffer: has && li ? fullLaneOffer(li, shown) : '',
 sheetRange: has && shown.row ? ux3RowRange(shown.row) : '',
 why: why, whyNote: note, market: ux2MarketText(f), taken: taken,
@@ -42478,6 +42684,7 @@ if (!on && meta && meta.facts && st !== 'off') {
 stopAveragePoll(key); meta.facts = avgOffFacts(meta.facts); moved = true; return;
 }
 if (on && st === 'off' && !(meta && meta.facts && meta.facts.noValue)) { meta.facts = Object.assign({}, meta.facts, { avgStatus: 'pending' }); st = 'pending'; moved = true; }
+if (on && st === 'done' && !meta.facts.noValue && lastCompOld(meta.facts)) { meta.facts = Object.assign({}, meta.facts, { avgStatus: 'pending' }); st = 'pending'; moved = true; }
 if ((st === 'pending' || st === 'timeout' || st === 'error') && !avgPolls[key]) startAveragePoll(key);
 });
 if (moved) { repriceAll(); renderPile(); renderCurrent(); }
