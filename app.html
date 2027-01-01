@@ -14636,6 +14636,10 @@ const RAW_DEFAULT = 0;
 const MAX = 20;
 const RATE_MAX = 110;
 const SCALE = 1000000;
+function kept(k, v) { return points(v) || (/^r:/.test(k) && Number.isFinite(v) && Math.abs(v) <= MAX); }
+const liftOf = n => (Number.isFinite(n) && n > 0 && n <= MAX ? n : 0);
+const shown = v => Number.isFinite(v) && v >= 0 && v <= MAX * 2;
+const tidy = n => Math.round(n * 10000) / 10000;
 function points(value) {
 return Number.isFinite(value) && value >= 0 && value <= MAX && Number.isInteger(value * 2);
 }
@@ -14690,14 +14694,14 @@ let saved;
 try { saved = JSON.parse(storage.getItem(name)); } catch (_) { }
 let base = saved && points(saved.base) ? saved.base : DEFAULT;
 const rawFirst = points(rawStart) ? rawStart : RAW_DEFAULT;
-let rawSet = !!(saved && points(saved.rawBase) && (saved.rawSet === true || saved.rawBase > 0));
+let rawSet = !!(saved && kept('r:', saved.rawBase) && saved.rawBase >= 0 && (saved.rawSet === true || saved.rawBase > 0));
 let rawBase = rawSet ? saved.rawBase : rawFirst;
 const baseOf = key => (/^r:/.test(key || '') ? rawBase : base);
 const edits = Object.create(null);
 const exact = Object.create(null), ratios = Object.create(null);
 if (saved && saved.edits && typeof saved.edits === 'object') {
 Object.keys(saved.edits).forEach(k => {
-if (/^[sr]:./.test(k) && points(saved.edits[k])) edits[k] = saved.edits[k];
+if (/^[sr]:./.test(k) && kept(k, saved.edits[k])) edits[k] = saved.edits[k];
 });
 }
 if (saved && saved.exact && typeof saved.exact === 'object') {
@@ -14722,16 +14726,19 @@ function save() {
 try { storage.setItem(name, JSON.stringify(Object.assign({ base, rawBase: rawSet ? rawBase : RAW_DEFAULT, edits, exact, dests, ratios }, rawSet ? { rawSet: true } : null))); return true; }
 catch (_) { return false; }
 }
-function read(key) {
+function read(key, lift) {
 const e = positive(exact[key]) ? exact[key] : null;
 const start = baseOf(key);
-return { base: start, cut: points(edits[key]) ? edits[key] : start, custom: points(edits[key]) || e !== null, exact: e };
+const own = kept(key, edits[key]), up = liftOf(lift);
+return { base: up ? tidy(start + up) : start, cut: Math.max(0, tidy((own ? edits[key] : start) + up)), custom: own || e !== null, exact: e };
 }
-function set(key, cut) {
-if (!/^[sr]:./.test(key) || !points(cut)) return false;
+function set(key, cut, lift) {
+if (!/^[sr]:./.test(key) || !(points(cut) || (liftOf(lift) && shown(cut)))) return false;
+const keep = tidy(cut - liftOf(lift));
+if (!kept(key, keep)) return false;
 delete exact[key]; delete ratios[key];
-if (cut === baseOf(key)) delete edits[key];
-else edits[key] = cut;
+if (keep === baseOf(key)) delete edits[key];
+else edits[key] = keep;
 return save();
 }
 function setExact(key, cents, qty) {
@@ -14755,8 +14762,9 @@ if (fresh) delete dests[key];
 delete edits[key]; delete exact[key]; delete ratios[key];
 return save();
 }
-function setDefault(cut, key) {
-if (!points(cut)) return false;
+function setDefault(cut, key, lift) {
+cut = Math.max(0, tidy(cut - liftOf(lift)));
+if (!(points(cut) || (/^r:/.test(key || '') && cut <= MAX))) return false;
 if (/^r:/.test(key || '')) { rawBase = cut; rawSet = true; } else base = cut;
 if (key) { delete edits[key]; delete exact[key]; delete ratios[key]; }
 return save();
@@ -14798,7 +14806,9 @@ return { key, basis, rateUnits, paid, qty: 1, hand: true };
 }
 function raw(line) {
 if (!line || !line.id || !line.buying || line.pick || line.kind !== 'line') return null;
-return quote('r:' + line.id + ':' + line.offerAddedAt, line.offerBasis, line.offerPct, line.payCents, line.quantity);
+const q = quote('r:' + line.id + ':' + line.offerAddedAt, line.offerBasis, line.offerPct, line.payCents, line.quantity);
+if (q && liftOf(line.offerLift)) q.lift = line.offerLift;
+return q;
 }
 function quote(key, basis, rate, paid, qty) {
 if (!positive(basis) || !positive(paid) || !positive(qty) || !Number.isFinite(rate) || rate <= 0 || rate > RATE_MAX) return null;
@@ -14810,7 +14820,7 @@ if (each * qty !== paid && !(exact % SCALE === SCALE / 2 && (each - 1) * qty ===
 return { key, basis, rateUnits, paid, qty };
 }
 function comparison(q, cut, exact) {
-if (!q || !points(cut)) return null;
+if (!q || !(points(cut) || (q.lift && shown(cut)))) return null;
 if (positive(exact) && exact <= q.paid) {
 return { paid: q.paid, payPct: q.rateUnits / 10000, offer: exact, offerPct: Math.round(exact / (q.basis * q.qty) * 10000) / 100, typed: true };
 }
@@ -14873,7 +14883,7 @@ return '<section class="pv-offer" data-u3="offer" data-u3-cents="' + q.paid + '"
 '" aria-label="Adjust Per Card" aria-valuetext="' + aria(p.cut) + '" style="--pv-pos:' + p.cut / MAX * 100 + '%"><button type="button" data-u3-act="pv:up" aria-label="Increase this gap by half a point">+</button></div>' +
 '<div class="pv-actions" aria-live="polite"><button type="button" data-u3-act="pv:reset"' + (!p.custom ? ' disabled' : '') +
 '>' + (p.exact ? 'Reset offer' : 'Reset to ' + under(p.base)) + '</button><button type="button" data-u3-act="pv:default"' +
-(p.base === p.cut || c.typed ? ' disabled' : '') + '>Set as default</button><button type="button" data-u3-act="pv:seller" class="pv-seller">Show seller</button></div></div>' + howBlock(model.how) + '</section>';
+(p.base === p.cut || p.cut < liftOf(q.lift) || c.typed ? ' disabled' : '') + '>Set as default</button><button type="button" data-u3-act="pv:seller" class="pv-seller">Show seller</button></div></div>' + howBlock(model.how) + '</section>';
 }
 function howBlock(lines) {
 if (!lines || !lines.length) return '';
@@ -14895,7 +14905,7 @@ const c = exampleOf(base);
 if (!c) return '';
 return '<section class="u3-card pv-defcard" data-u3="pv-default" data-pv-default="1" aria-label="Default offer">' +
 '<div class="pv-dhead"><b>Default offer</b><output>' + under(base) + '</output></div>' +
-'<p class="pv-dtext">Slabs start this many points below our rate. ' + (points(rawBase) && rawBase > 0 ? 'Raw cards start ' + pointsText(rawBase) + ' below our rate.' : 'Raw cards start at our rate.') + ' You can adjust each card separately.</p>' +
+'<p class="pv-dtext">Slabs start this many points below our rate. ' + (points(rawBase) && rawBase > 0 ? 'Raw cards start ' + pointsText(rawBase) + ' below our first raw rate.' : 'Raw cards start at our rate.') + ' You can adjust each card separately.</p>' +
 '<div class="pv-slider"><button type="button" data-u3-act="pv:less" aria-label="Reduce the default gap by half a point"' + (base <= 0 ? ' disabled' : '') + '>\u2212</button>' +
 '<input class="pv-range" data-pv-defrange="1" type="range" min="0" max="' + MAX + '" step=".5" value="' + base + '" aria-label="Default offer, points below our rate" aria-valuetext="' + aria(base) + '" style="--pv-pos:' + base / MAX * 100 + '%">' +
 '<button type="button" data-u3-act="pv:more" aria-label="Increase the default gap by half a point"' + (base >= MAX ? ' disabled' : '') + '>+</button></div>' +
@@ -15126,7 +15136,7 @@ box.querySelector('output').textContent = c.typed ? 'Typed offer' : under(cut);
 input.setAttribute('aria-valuetext', aria(cut));
 input.style.setProperty('--pv-pos', cut / MAX * 100 + '%');
 box.querySelector('[data-u3-act="pv:reset"]').disabled = !model.pref.custom && cut === model.pref.base;
-box.querySelector('[data-u3-act="pv:default"]').disabled = cut === model.pref.base || !!c.typed;
+box.querySelector('[data-u3-act="pv:default"]').disabled = cut === model.pref.base || cut < liftOf(model.quote.lift) || !!c.typed;
 }
 function css() {
 return [
@@ -15958,6 +15968,7 @@ R + '.u3-sechd{display:flex;align-items:center;justify-content:space-between;gap
 R + '.u3-sechd h2{font:700 18px/1.25 var(--u3-display);letter-spacing:-.02em}',
 R + '.u3-sechd .u3-link{min-height:44px;margin:-6px 0;font-size:13px}',
 R + '.u3-tot{padding:13px 14px 8px}',
+R + '.u3-rawstep{margin:8px 0 4px;font-size:13px;color:' + C('text2') + '}' + R + '.u3-rawstep span{display:block;margin-top:8px}' + R + '.u3-rawstep span i{font-style:normal}',
 R + '.u3-tothd{display:flex;justify-content:space-between;gap:6px 12px;align-items:baseline}' + R + '.u3-tothd>.u3-eyebrow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' + R + '.u3-totn{flex:none;font-size:14px}',
 R + '.u3-tot .u3-hero{margin-top:4px}',
 R + '.u3-sub1{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:12px;padding-top:12px;border-top:1px solid ' + C('ice-line') + ';font-size:14px}',
@@ -17420,6 +17431,12 @@ var h = '<div class="u3-sechd"><h2>Raw cards · ' + (raw.cards || 0) + '</h2>' +
 h += '<section class="u3-card u3-plist" data-u3="raw-list">' + arr(raw.rows).map(function (r) { return rawSheetRow(r, hidden); }).join('') + '</section>';
 return h;
 }
+function rawStep(raw, hidden) {
+var s = !hidden && raw && !raw.held ? raw.step : null;
+if (!s || !(s.haveCents > 0) || !(s.atCents > s.haveCents)) return '';
+var d = function (c) { return '$' + Math.floor(c / 100).toLocaleString('en-US'); }, words = d(s.haveCents) + ' of ' + d(s.atCents) + ' raw for <i data-u3-pct="1">' + s.pct + '%</i>';
+return '<div class="u3-rawstep" data-u3="rawstep">' + meter(Math.floor(s.haveCents / s.atCents * 100), 'none') + '<span class="u3-num">' + words + '</span></div>';
+}
 function sheetTotal(v, raw, hidden, label, foot) {
 var t = v.totals || { count: 0, costed: 0, costCents: 0, bothCostCents: 0, bothMarketCents: 0, marketCents: 0, pct: null };
 var hasS = arr(v.cards).length > 0, hasR = !!(raw && arr(raw.rows).length);
@@ -17440,6 +17457,7 @@ var h = '<section class="u3-block u3-tot" data-u3="total"><div class="u3-tothd">
 var lines = [!hidden && (known || market) ? '<span class="u3-num" data-u3="total-market">' + (pct ? '<i data-u3-pct="1">' + esc(pct) + '</i> of ' : '') + esc(usd(pct ? known : market)) + ' market</span>' : '', both ? part('Slabs', usd(slabPay) || '$0', sPct, 'sheet-total') : '', both || (hasR && !rawKnown && hasS) ? (rawKnown ? part('Raw', usd(raw.payCents) || '$0', rPct, 'raw-total') : '<span data-u3="raw-total">Raw <b role="status">' + (raw.unavailable ? 'Pricing unavailable' : raw.held ? 'No price yet' : 'Checking prices...') + '</b></span>') : '',
 hasS && t.costed < t.count ? '<span>' + t.costed + ' of ' + t.count + ' slabs with a price</span>' : '', hasR && raw.picks ? '<span>' + raw.picks + ' raw to pick a version</span>' : ''].filter(Boolean);
 if (lines.length) h += '<div class="u3-parts">' + lines.join('') + '</div>';
+h += rawStep(raw, hidden);
 if (hasR && raw.held && !hidden) h += '<p class="u3-mnote u3-old" role="status" data-u3="rawheld">' + esc(raw.held) + '</p>';
 return h + (foot || '') + '</section>';
 }
@@ -20078,12 +20096,15 @@ row.pct = tier.pct;
 row.payoutCents = payoutCents;
 row.lineCents = payoutCents * (row.quantity || 0);
 row.rateName = rateName;
+if (tier.pct !== tiers[0].pct) row.stepPts = tier.pct - tiers[0].pct;
 payouts.push(row.lineCents);
 }
 totals.payoutCents = money.sumCents(payouts);
 totals.lotTierPct = tier.pct;
 totals.lotTierLabel = rangeLabel;
 totals.bigLot = bigLot;
+const next = tiers.find((t) => t.from * 100 > tierMarketCents && t.pct > tier.pct);
+totals.nextStep = next ? { haveCents: tierMarketCents, atCents: Math.round(next.from * 100), pct: next.pct } : null;
 if (bigLot) {
 totals.bigLotNote = "This lot's total is " + wholeDollars(tierMarketCents) + ' - over our '
 + rangeLabel.replace('+', '') + ' tier. We\'ll price it at ' + tier.pct + '% for now and have someone '
@@ -21815,7 +21836,7 @@ return String(Math.round(p * c) / 100) + '%';
 }
 function offerFigures(row) {
 if (!row || row.outcome !== 'priced' || !(row.basisCents > 0)) return null;
-return { basis: row.basisCents, rate: row.pct * (row.condPct == null ? 100 : row.condPct) / 100, payCents: row.lineCents };
+return { basis: row.basisCents, rate: row.pct * (row.condPct == null ? 100 : row.condPct) / 100, payCents: row.lineCents, lift: (row.stepPts || 0) * (row.condPct == null ? 100 : row.condPct) / 100 };
 }
 function linePctWords(row) {
 var t = linePct(row);
@@ -22975,7 +22996,7 @@ const steps = readLotTiers(settings.lotTiers) || [];
 const top = Math.min(APP_SINGLES_PCT, ...steps.map((t) => t.pct));
 const more = typeof up === 'number' && up > 0 && up <= 10 ? up : 0;
 const cap = (v) => (typeof v === 'number' && isFinite(v) ? Math.min(100, Math.min(v, top) + more) : v);
-const out = Object.assign({}, settings, { lotTiers: null });
+const out = Object.assign({}, settings, { lotTiers: more || up === null || !steps.length ? null : steps });
 if (Array.isArray(settings.rates)) out.rates = settings.rates.map((r) => (r && typeof r === 'object' ? Object.assign({}, r, { pct: cap(r.pct) }) : r));
 if (typeof settings.japanesePct === 'number') out.japanesePct = Math.min(100, Math.min(settings.japanesePct, APP_SINGLES_PCT) + more);
 return out;
@@ -25832,7 +25853,8 @@ o.offerAddedAt = line.addedAt;
 o.paidKey = 'r:l:' + line.paidId;
 if (o.payCents != null) {
 o.offerBasis = row.basisCents;
-o.offerPct = (flow.offerFigures(row) || {}).rate;
+var ofig = flow.offerFigures(row) || {};
+o.offerPct = ofig.rate; o.offerLift = ofig.lift;
 }
 o.pctWords = flow.linePctWords ? flow.linePctWords(row) : ''; o.marketCents = line.marketCents == null ? null : line.marketCents;
 o.rejectionNote = flow.rejectionNote(row, line, settings);
@@ -25891,7 +25913,7 @@ var prc = flow.priceFor(card, psel, liveMap);
 var prow = flow.pickQuote(all, { card: card, printing: psel, condition: oo.condition, quantity: oo.quantity, lineKey: null }, prc, payBy());
 o.marketCents = prc.market == null ? null : prc.market;
 var pfig = flow.offerFigures(prow);
-if (pfig) { o.payCents = pfig.payCents; o.payText = flow.fmt(pfig.payCents); o.offerBasis = pfig.basis; o.offerRate = pfig.rate; }
+if (pfig) { o.payCents = pfig.payCents; o.payText = flow.fmt(pfig.payCents); o.offerBasis = pfig.basis; o.offerRate = pfig.rate; o.offerLift = pfig.lift; }
 else if (prow && prow.held) o.held = prow.why;
 else if (prow) { o.notBought = true; o.ask = !!prow.ask; o.why = flow.whyNot({ card: card, printing: psel, condition: oo.condition, quantity: oo.quantity }, prc, prow, settings); }
 }
@@ -26079,13 +26101,14 @@ var row = byKey[line.key], lp = flow.linePay(row);
 return { id: 'l:' + line.key, buy: line.buy || 0, name: motion ? motion.displayName(line.name, line.num) : line.name, num: line.num ? String(line.num) : '', set: flow.setTitle(line.setName) || line.setAbbr || '',
 imageUrl: line.productId ? flow.imageUrl(line.productId) : '', lang: line.lang === 'ja' ? 'JP' : line.kind === 'magic' ? 'MTG' : 'EN',
 printing: line.printing ? flow.printingLabel(line.printing) : '', condition: line.condition, quantity: line.quantity,
-paidKey: 'r:l:' + line.paidId, offerAddedAt: line.addedAt, offerBasis: row && row.outcome === 'priced' ? row.basisCents : null, offerPct: row && row.outcome === 'priced' ? (flow.offerFigures(row) || {}).rate : null,
+paidKey: 'r:l:' + line.paidId, offerAddedAt: line.addedAt, offerBasis: row && row.outcome === 'priced' ? row.basisCents : null, offerPct: row && row.outcome === 'priced' ? (flow.offerFigures(row) || {}).rate : null, offerLift: row && row.outcome === 'priced' ? (flow.offerFigures(row) || {}).lift : 0,
 payText: priced ? lp.text : ratesState === 'failed' ? 'No price' : 'Pricing...', buying: priced ? !!lp.buying : true, ask: !!lp.ask, held: lp.held || '', pick: priced ? !!lp.pick : false, payCents: row && row.outcome === 'priced' ? row.lineCents : null,
 rejectionNote: flow.rejectionNote(row, line, settings),
 marketCents: line.marketCents == null ? null : line.marketCents * line.quantity, pctWords: flow.linePctWords && priced ? flow.linePctWords(row) : '' };
 });
 var t = priced ? priced.totals : null;
 return { rows: rows, sheet: rawCurrent() ? rawBound : '', of: rawBound, hidden: sellerHidden(), priced: !!priced, unavailable: !priced && ratesState === 'failed', cards: lines.reduce(function (a, l) { return a + l.quantity; }, 0),
+step: t && lines.length && !heldWords() ? t.nextStep || null : null,
 held: lines.length ? heldWords() : '', payCents: t && lines.length && !heldWords() ? t.payoutCents : null, marketCents: heldWords() ? lines.reduce(function (a, l) { return a + (l.marketCents || 0) * l.quantity; }, 0) : t ? t.acceptedMarketCents : null, picks: window.SinglesList ? window.SinglesList.exportBlockers(lines).length : 0 };
 }
 function csvCell(v) {
@@ -28056,7 +28079,7 @@ on_(el.edit, 'click', function (ev) { if (ev && ev.target === el.edit) { closeDi
 on_(el['to-list'], 'click', function (ev) {
 var t = ev.target && ev.target.closest ? ev.target.closest('[data-to]') : null;
 if (!t) return;
-if (toPanel) { toPicked = t.getAttribute('data-to'); renderPicker(); panelSaveWords(); return; }
+if (toPanel) { toPicked = t.getAttribute('data-to'); renderPicker(); panelSaveWords(); panelSum(); return; }
 toChosen({ id: t.getAttribute('data-to') });
 });
 on_(el['to-form'], 'submit', function (ev) {
@@ -28710,7 +28733,7 @@ return toPanel.read(t);
 }
 function panelSum() {
 if (!toPanel || !el['to-sum']) return;
-var c = panelCost(), html = toPanel.hidden || !toPanel.sum ? '' : toPanel.sum(c.cents);
+var c = panelCost(), html = toPanel.hidden || !toPanel.sum ? '' : toPanel.sum(c.cents, toPicked || newCardSheet().id || '');
 if (el['to-err']) { el['to-err'].hidden = !c.error; el['to-err'].textContent = c.error || ''; }
 el['to-sum'].innerHTML = html;
 el['to-sum'].hidden = !html;
@@ -33096,8 +33119,14 @@ var scannerSettings = null;
 var rawPoints = 0;
 function noteRawPoints(j) {
 var n = j && typeof j.rawPoints === 'number' && j.rawPoints > 0 && j.rawPoints <= 10 ? j.rawPoints : 0;
-if (n === rawPoints) return;
 rawPoints = n;
+tellRaw();
+}
+var rawTold = null;
+function rawUp() { return scannerKnown ? rawPoints : null; }
+function tellRaw() {
+if (rawUp() === rawTold) return;
+rawTold = rawUp();
 try { SinglesPane.pointsMoved(); } catch (e) { }
 try { if (window.SearchPane && SearchPane.pointsMoved) SearchPane.pointsMoved(); } catch (e) { }
 }
@@ -33267,6 +33296,7 @@ return false;
 });
 }
 function sheetsMoved() {
+tellRaw();
 if (sheetsAttempt) settleSheets(sheetsAttempt, false);
 try { if (heldMoved()) heldRedraw(); else repaintForSheets(); } catch (e) { }
 if (resumed && session) { try { resumeAveragePolls(); } catch (e2) { } }
@@ -36933,7 +36963,7 @@ if (!line || line.kind !== 'line' || !line.buying || line.pick || !(line.payCent
 out.dest = 'sheet'; out.payCents = line.payCents; out.qty = line.quantity || 1;
 var book = ux3PvBook(), q = PreviewOffer.raw(line);
 if (book && q) {
-var pref = book.read(q.key), c = PreviewOffer.comparison(q, pref.cut, pref.exact);
+var pref = book.read(q.key, q.lift), c = PreviewOffer.comparison(q, pref.cut, pref.exact);
 if (c) { out.quote = q; out.offerCents = c.offer; out.typed = !!c.typed; out.payPct = c.payPct; out.offerPct = c.offerPct; out.basisCents = q.basis; out.cut = pref.cut; out.overPay = Math.max(0, (pref.exact || 0) - out.payCents); }
 }
 } catch (e) { }
@@ -37085,7 +37115,7 @@ if (typeof PreviewOffer === 'undefined') return null;
 var id = viewer().id;
 if (!id) return null;
 if (typeof IOPDemo !== 'undefined' && IOPDemo.state && IOPDemo.state.active) id = 'demo:' + id;
-var rawFirst = rawPoints > 0 ? 5 : 0;
+var rawFirst = 5;
 if (!ux3PvStore || ux3PvStore.uid !== id || ux3PvFirst !== rawFirst) {
 var storage = null;
 try { storage = window.localStorage; } catch (err) { }
@@ -37190,8 +37220,8 @@ ux3Render();
 });
 }
 }
-function ux3SetGap(book, gap, key) {
-if (/^r:/.test(key || '')) return book.setDefault(gap, key);
+function ux3SetGap(book, gap, key, lift) {
+if (/^r:/.test(key || '')) return book.setDefault(gap, key, lift);
 var was = book.read().base, ok = book.setDefault(gap, key);
 try { setAdjust(gap ? -gap : 0, was !== gap); } catch (e) { }
 return ok;
@@ -37269,7 +37299,7 @@ return t;
 }
 function ux3PvModel(book, quote, prefKey) {
 if (!book || !quote) return null;
-return ux3PvRows[quote.key] = { quote: quote, prefKey: prefKey || quote.key, pref: book.read(prefKey || quote.key), old: ux3OldOf(quote) };
+return ux3PvRows[quote.key] = { quote: quote, prefKey: prefKey || quote.key, pref: book.read(prefKey || quote.key, quote.lift), old: ux3OldOf(quote) };
 }
 function ux3OldRates(kind) {
 try {
@@ -37301,7 +37331,7 @@ var keys = [];
 raw.slides.forEach(function (s) {
 if (s.kind === 'check') {
 if (s.payCents == null || s.off) return;
-var cq = PreviewOffer.raw({ id: s.id, kind: 'line', buying: true, pick: false, offerAddedAt: 'c:' + (s.productId || '') + ':' + (s.printing || ''), offerBasis: s.offerBasis, offerPct: s.offerRate, payCents: s.payCents, quantity: s.quantity });
+var cq = PreviewOffer.raw({ id: s.id, kind: 'line', buying: true, pick: false, offerAddedAt: 'c:' + (s.productId || '') + ':' + (s.printing || ''), offerBasis: s.offerBasis, offerPct: s.offerRate, offerLift: s.offerLift, payCents: s.payCents, quantity: s.quantity });
 if (cq) { keys.push(cq.key); s.pv = ux3PvModel(book, cq); }
 return;
 }
@@ -37330,7 +37360,7 @@ var book = ux3PvBook();
 if (!book || sellerMode) return null;
 var rr = SinglesPane.v3(), sl = rr && rr.slides ? rr.slides.filter(function (s) { return s.id === sid; })[0] : null;
 if (!sl || sl.kind !== 'check') return null;
-var pref = book.read('r:' + sl.id + ':c:' + (sl.productId || '') + ':' + (sl.printing || ''));
+var pref = book.read('r:' + sl.id + ':c:' + (sl.productId || '') + ':' + (sl.printing || ''), sl.offerLift);
 if (!pref || !pref.custom) return null;
 var had = {};
 rr.slides.forEach(function (s) { if (s.kind === 'line') had[s.id] = true; });
@@ -37343,7 +37373,7 @@ var book = ux3PvBook(), rr = SinglesPane.v3();
 var nl = rr && rr.slides ? rr.slides.filter(function (s) { return s.kind === 'line' && !c.had[s.id]; })[0] : null;
 if (!book || !nl) return;
 var to = 'r:' + nl.id + ':' + nl.offerAddedAt;
-if (c.pref.exact) book.setExact(to, c.pref.exact, nl.quantity || 1); else book.set(to, c.pref.cut);
+if (c.pref.exact) book.setExact(to, c.pref.exact, nl.quantity || 1); else book.set(to, c.pref.cut, nl.offerLift);
 } catch (e) { }
 }
 function ux3RawQtyBefore(sid) {
@@ -37385,7 +37415,7 @@ var model = ux3PvOf(el);
 if (!model) return;
 if (ev.type === 'input' || Number(el.value) === model.pref.cut) { PreviewOffer.paint(el, model); return; }
 var focus = document.activeElement === el, key = model.prefKey || model.quote.key;
-if (!ux3PvStore.set(key, Number(el.value))) ux3Toast('Not saved. Free up space on this phone.');
+if (!ux3PvStore.set(key, Number(el.value), model.quote.lift)) ux3Toast('Not saved. Free up space on this phone.');
 else ux3Render();
 if (focus && ux3.root) {
 var next = ux3.root.querySelector('.pv-offer input.pv-range');
@@ -37426,9 +37456,9 @@ var model = ux3PvOf(el);
 if (!model) return;
 var key = model.quote.key;
 if (act === 'pv:down' || act === 'pv:up') {
-var val = book.read(model.prefKey || key).cut + (act === 'pv:up' ? 0.5 : -0.5);
-if (!PreviewOffer.points(val)) return;
-saved = book.set(model.prefKey || key, val);
+var val = book.read(model.prefKey || key, model.quote.lift).cut + (act === 'pv:up' ? 0.5 : -0.5);
+if (val < 0 || (act === 'pv:up' && val > 20)) return;
+saved = book.set(model.prefKey || key, val, model.quote.lift);
 }
 if (act === 'pv:price') { window.__pvPriceOpen = window.__pvPriceOpen === key ? '' : key; window.__pvPriceErr = ''; ux3Render(); ux3OpenBox('[data-pv-priceform] input'); return; }
 if (act === 'pv:seller') { try { setSellerMode(true); } catch (eS) { } ux3Render(); return; }
@@ -37447,7 +37477,7 @@ document.body.appendChild(sv);
 return;
 }
 if (act === 'pv:reset') saved = book.reset(model.prefKey || key);
-if (act === 'pv:default') saved = ux3SetGap(book, model.pref.cut, model.prefKey || key);
+if (act === 'pv:default') saved = ux3SetGap(book, model.pref.cut, model.prefKey || key, model.quote.lift);
 if (act === 'pv:raw') {
 ux3PvRawOpen = ux3PvRawOpen === key ? '' : key;
 if (ux3PvRawOpen && ux3.tab === 'scan') ux3.stop = 'full';
@@ -38467,7 +38497,7 @@ if (pd && pd.cents == null && est[String(c.cert)] != null) { pd.est = est[String
 var canPrice = !c.lockChip && !c.lot && !c.bad;
 c.tools = ux3Fold({ id: c.key, paid: pd ? Object.assign(pd, { id: pkey }) : null, sheetPrice: canPrice ? { open: !!(tl && tl.kind === 'rowprice' && tl.key === c.key), err: tl && tl.kind === 'rowprice' && tl.key === c.key ? tl.err || '' : '' } : null });
 });
-try { var pvB = ux3PvBook(); if (m.rawSheet && pvB) arr0(m.rawSheet.rows).forEach(function (r) { var q = PreviewOffer.raw({ id: r.id, kind: 'line', buying: r.buying, pick: r.pick, offerAddedAt: r.offerAddedAt, offerBasis: r.offerBasis, offerPct: r.offerPct, payCents: r.payCents, quantity: r.quantity }); if (q) { r.pv = ux3PvModel(pvB, q); r.pvOpen = r.pv.quote.key === ux3PvRawOpen; } }); } catch (ePv) { }
+try { var pvB = ux3PvBook(); if (m.rawSheet && pvB) arr0(m.rawSheet.rows).forEach(function (r) { var q = PreviewOffer.raw({ id: r.id, kind: 'line', buying: r.buying, pick: r.pick, offerAddedAt: r.offerAddedAt, offerBasis: r.offerBasis, offerPct: r.offerPct, offerLift: r.offerLift, payCents: r.payCents, quantity: r.quantity }); if (q) { r.pv = ux3PvModel(pvB, q); r.pvOpen = r.pv.quote.key === ux3PvRawOpen; } }); } catch (ePv) { }
 if (m.rawSheet) arr0(m.rawSheet.rows).forEach(function (r) { var pd = ux3PaidModel(r.paidKey), re = shares.raws[r.id]; if (pd && pd.cents == null && re != null) { pd.est = re; if (pd.open && !pd.draft) pd.draft = (re / 100).toFixed(2); } if (pd) r.tools = ux3Fold({ id: 'r:' + r.id, paid: Object.assign(pd, { id: r.paidKey }) }); });
 }
 } catch (eS) { }
@@ -39787,17 +39817,17 @@ return { name: [t.card, t.number].filter(Boolean).join(' '), imageUrl: CardView.
 price: hide ? '' : skip ? 'Not added' : money(it.costCents),
 detail: hide ? '' : skip ? 'Cert starts with 0' : it.marketCents ? Ux2.pctText(Math.round(it.costCents / it.marketCents * 1000) / 10) + ' of ' + money(it.marketCents).replace(/\.00$/, '') : '' };
 });
-var say = function (c) { return (c < 0 ? '-' : '') + money(Math.abs(c)); }, raws = ux3PileRaws(), rawPay = null, rawOn = '';
+var say = function (c) { return (c < 0 ? '-' : '') + money(Math.abs(c)); }, raws = ux3PileRaws(), rawPay = null, rawOn = '', rawAt = '';
 if (raws) {
 try { var rv = SinglesPane.v3(), pbk = ux3Piles(); rawPay = pbk && pbk.holds(rv.seller) ? null : rv.payCents; } catch (e1) { rawPay = null; }
-try { rawOn = SheetPane.v3().open.name; } catch (e2) { rawOn = ''; }
+try { var opn = SheetPane.v3().open; rawOn = opn.name; rawAt = opn.id; } catch (e2) { rawOn = ''; }
 }
-var rawIn = typeof rawPay === 'number', sumAll = total + (rawIn ? rawPay : 0);
-ux3.addRaw = rawIn;
+ux3.addRaw = typeof rawPay === 'number';
 return {
 host: ux3.root, rows: rows, hidden: hide, carry: true, raws: raws, note: raws ? (raws === 1 ? 'The raw card' : 'The ' + raws + ' raw cards') + ' in this pile ' + (raws === 1 ? 'goes' : 'go') + ' to the same sheet.' + (rawOn ? (raws === 1 ? ' It is on ' : ' They are on ') + rawOn + ' now.' : '') : '',
 read: function (text) { var r = PreviewOffer.parseCost(text); return { cents: r.error || r.empty ? null : r.cents, error: r.error || '' }; },
-sum: function (cost) {
+sum: function (cost, target) {
+var rawIn = typeof rawPay === 'number' && !!rawAt && target === rawAt, sumAll = total + (rawIn ? rawPay : 0);
 var net = cost === null || cost === undefined ? null : sumAll - cost;
 return '<div class="u3-sum"><span>Expected payout' + (raws || added > 1 ? ', ' + added + (added === 1 ? ' slab' : ' slabs') + (rawIn ? ' and ' + raws + ' raw' : '') : '') + '</span><b>' + say(sumAll) + '</b></div>' + (net === null ? '' : '<div class="u3-sum"><span>Expected profit' + (raws && !rawIn ? ', slabs only' : '') + '</span><b data-tone="' + (net < 0 ? 'neg' : 'pos') + '">' + say(net) + '</b></div>');
 }
@@ -42598,7 +42628,7 @@ if (!session) return false;
 var r = roleState();
 return r === 'owner' || (r === 'sourcer' && acctSingles());
 },
-rawPoints: function () { return rawPoints; },
+rawPoints: rawUp,
 remembers: function () { return tabRemembers('singles'); },
 inApp: function () { return bridge.isAvailable(); },
 isSourcer: function () { return isSourcer(); },
