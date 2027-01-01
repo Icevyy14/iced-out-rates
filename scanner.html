@@ -15473,6 +15473,8 @@ typeof PreviewOffer !== 'undefined' ? PreviewOffer.css().split('\n').filter(func
 '.u3-lkalert{position:absolute;left:12px;right:12px;top:calc(5px + env(safe-area-inset-top,0px));z-index:9;pointer-events:auto;background:' + C('surface3') + ';border:1.5px solid ' + C('ice') + ';border-radius:var(--u3-r-md);padding:6px 4px 6px 14px;min-height:56px;font-size:13.5px;font-weight:650;line-height:1.3;display:flex;align-items:center;gap:6px;box-shadow:0 10px 26px rgba(0,0,0,.45)}.u3-lkalert[hidden]{display:none}.u3-lkalert[data-tone=ok]{border-color:' + C('pos') + '}.u3-lkalert[data-tone=bad]{border-color:' + C('neg') + '}.u3-lkalert>span{flex:1;min-width:0;overflow-wrap:anywhere}.u3-lkalert>button{flex:none;width:44px;min-height:44px;display:grid;place-items:center;color:' + C('text2') + '}',
 '.u3-root[data-tab=scan][data-stop=min] .u3-toast{bottom:calc(var(--u3-tabh) + 38px);pointer-events:none}',
 '@supports (-webkit-touch-callout:none){#ux3-root input,#ux3-root select,#ux3-root textarea{font-size:16px!important}}',
+'.u3-root[data-tab="scan"]{box-shadow:0 -120px 0 var(--sc-page,' + C('bg') + '),0 -240px 0 var(--sc-page,' + C('bg') + ')}',
+'.u3-root[data-kb][data-kbcut] .u3-sbody .u3-acts:has(>[data-u3-act="manual"]){visibility:hidden}',
 '.u3-root:not([data-tab="scan"]) .u3-cam,.u3-root:not([data-tab="scan"]) .u3-sheet{display:none}.u3-root[data-tab="scan"] .u3-main{display:none}.u3-root [hidden]{display:none!important}',
 '.u3-togrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:56px}.u3-togrow span{flex:1}.u3-togrow b{display:block;font-size:14.5px;font-weight:600}.u3-togrow small{display:block;font-size:12.5px;color:' + C('text2') + ';margin-top:1px}',
 '.u3-tog{width:46px;height:28px;border-radius:14px;background:' + C('surface3') + ';border:1px solid ' + C('line2') + ';position:relative;flex:none;display:block}.u3-tog u{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:' + C('text2') + ';transition:transform 160ms ease-out}',
@@ -36521,6 +36523,7 @@ ux3.root.addEventListener('contextmenu', ux3NoMenu);
 ux3.root.addEventListener('selectstart', ux3NoSelect);
 ux3.root.addEventListener('dragstart', ux3NoMenu);
 ux3.root.addEventListener('scroll', function () { if (!ux3.root || (!ux3.root.scrollTop && !ux3.root.scrollLeft)) return; ux3.root.scrollTop = 0; ux3.root.scrollLeft = 0; var vv = window.visualViewport; if (ux3.kb) ux3ShowTyping(vv ? vv.offsetTop + vv.height : window.innerHeight || 0); });
+ux3.root.addEventListener('scroll', ux3KbRow, true);
 ux3.root.addEventListener('focusin', ux3Viewport);
 ux3.root.addEventListener('focusout', function () { setTimeout(ux3Viewport, 60); });
 try { window.addEventListener('resize', ux3Align); window.addEventListener('resize', function () { ux3Viewport(true); ux3Icons(); }); if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () { ux3Icons(true); }); window.addEventListener('online', ux3Touch); window.addEventListener('offline', ux3Touch); if (window.visualViewport) { window.visualViewport.addEventListener('resize', ux3Viewport); window.visualViewport.addEventListener('scroll', ux3Viewport); } } catch (e) { }
@@ -38871,7 +38874,14 @@ vis = Math.min(bh, Math.max(gh, vis));
 } else ux3.snaps = { min: gh, peek: vis, half: vis + 140, full: vis + 280 };
 } catch (e) { ux3.snaps = { min: 30, peek: vis, half: vis + 140, full: vis + 280 }; }
 box.style.setProperty('--u3-vis', Math.round(vis) + 'px');
+ux3KbRow();
 try { var tools = ux3.root.querySelector('.u3-toolrow'); if (tools && ux3.root.toggleAttribute) ux3.root.toggleAttribute('data-toolroom', tools.getBoundingClientRect().bottom + 8 <= box.parentNode.getBoundingClientRect().top + box.offsetTop + box.offsetHeight - vis); } catch (e) { }
+}
+function ux3KbRow() {
+try {
+var body = ux3.parts.sheet, b = ux3.kb && body && body.querySelector ? body.querySelector('.u3-acts>[data-u3-act="manual"]') : null;
+ux3.root.toggleAttribute('data-kbcut', !!b && b.parentNode.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom + 1);
+} catch (e) { }
 }
 function ux3Count() {
 var el = null;
@@ -40004,6 +40014,7 @@ else { ux3.root.style.removeProperty('--u3-vh'); ux3.root.style.removeProperty('
 if (!kb && (kbChanged || ux3.root.scrollTop || ux3.root.scrollLeft)) { try { ux3.root.scrollTop = 0; ux3.root.scrollLeft = 0; if (document.scrollingElement) { document.scrollingElement.scrollTop = 0; } window.scrollTo(0, 0); } catch (e) { } }
 if (kbChanged || force === true) ux3Render();
 if ((typing && kb && (kbChanged || moved)) || (panel && (moved || (force && force.type === 'focusin')))) ux3ShowTyping(top + vh);
+if (kb || kbChanged) ux3KbRow();
 if (kbChanged) ux3Resize();
 } catch (e) { }
 }
