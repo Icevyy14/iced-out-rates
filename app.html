@@ -10207,12 +10207,6 @@ if (typeof n === 'number' && n % 1 === 0 && n >= 0 && n <= 500) return sheet;
 return Object.assign({}, sheet, { clvCapPct: 0 });
 }
 function noSteps(sheet) { return sheet && sheet.lotTiers ? Object.assign({}, sheet, { lotTiers: null }) : sheet; }
-function lotStepsLine(what, steps) {
-var s = (Array.isArray(steps) ? steps : []).filter(function (t) { return t && Number(t.pct) > 0; });
-if (!s.length) return '';
-var d = function (v) { return '$' + Number(v).toLocaleString('en-US'); };
-return what + ' on consignment: ' + (s.length === 1 ? s[0].pct + '%' : s.map(function (t, i) { return t.pct + '% ' + (i ? 'from ' + d(t.from) : 'under ' + d(t.to)); }).join(', ')) + '.';
-}
 function offerFor(card, choice, ctx) {
 var c = normalizeChoice(choice);
 var held = ctx.held && ctx.held[c.rule === 'consignor' ? 'consignor' : 'normal'];
@@ -10391,7 +10385,6 @@ NEEDS_AVG_OFF: NEEDS_AVG_OFF,
 HELD_TEXT: HELD_TEXT,
 trendingDownOf: trendingDownOf,
 scannerSheetOf: scannerSheetOf,
-lotStepsLine: lotStepsLine,
 RULES: RULES,
 MODES: MODES,
 FLAT_BASES: FLAT_BASES,
@@ -14687,16 +14680,18 @@ return result;
 }
 return api;
 }
-function create(storage, uid) {
+function create(storage, uid, rawStart) {
 if (typeof uid !== 'string' || !uid.trim()) return null;
-return accountStore(storage, scopeKey(uid), s => offers(s, uid), ['set', 'setExact', 'resize', 'setDefault', 'reset', 'keep', 'setDest']);
+return accountStore(storage, scopeKey(uid), s => offers(s, uid, rawStart), ['set', 'setExact', 'resize', 'setDefault', 'reset', 'keep', 'setDest']);
 }
-function offers(storage, uid) {
+function offers(storage, uid, rawStart) {
 const name = scopeKey(uid);
 let saved;
 try { saved = JSON.parse(storage.getItem(name)); } catch (_) { }
 let base = saved && points(saved.base) ? saved.base : DEFAULT;
-let rawBase = saved && points(saved.rawBase) ? saved.rawBase : RAW_DEFAULT;
+const rawFirst = points(rawStart) ? rawStart : RAW_DEFAULT;
+let rawSet = !!(saved && points(saved.rawBase) && (saved.rawSet === true || saved.rawBase > 0));
+let rawBase = rawSet ? saved.rawBase : rawFirst;
 const baseOf = key => (/^r:/.test(key || '') ? rawBase : base);
 const edits = Object.create(null);
 const exact = Object.create(null), ratios = Object.create(null);
@@ -14724,7 +14719,7 @@ dests[key] = d;
 return save();
 }
 function save() {
-try { storage.setItem(name, JSON.stringify({ base, rawBase, edits, exact, dests, ratios })); return true; }
+try { storage.setItem(name, JSON.stringify(Object.assign({ base, rawBase: rawSet ? rawBase : RAW_DEFAULT, edits, exact, dests, ratios }, rawSet ? { rawSet: true } : null))); return true; }
 catch (_) { return false; }
 }
 function read(key) {
@@ -14762,7 +14757,7 @@ return save();
 }
 function setDefault(cut, key) {
 if (!points(cut)) return false;
-if (/^r:/.test(key || '')) rawBase = cut; else base = cut;
+if (/^r:/.test(key || '')) { rawBase = cut; rawSet = true; } else base = cut;
 if (key) { delete edits[key]; delete exact[key]; delete ratios[key]; }
 return save();
 }
@@ -14895,12 +14890,12 @@ const EX_BASIS = 50000, EX_RATE = 92, EX_PAID = 46000;
 function exampleOf(base) { return comparison(quote('ex', EX_BASIS, EX_RATE, EX_PAID, 1), base); }
 function pointsText(n) { return n + (n === 1 ? ' point' : ' points'); }
 function exampleLine(c, base) { return c.payPct + '% \u2212 ' + pointsText(base) + ' = ' + c.offerPct + '%'; }
-function defaultCard(base) {
+function defaultCard(base, rawBase) {
 const c = exampleOf(base);
 if (!c) return '';
 return '<section class="u3-card pv-defcard" data-u3="pv-default" data-pv-default="1" aria-label="Default offer">' +
 '<div class="pv-dhead"><b>Default offer</b><output>' + under(base) + '</output></div>' +
-'<p class="pv-dtext">Slabs start this many points below our rate. Raw cards start at our rate. You can adjust each card separately.</p>' +
+'<p class="pv-dtext">Slabs start this many points below our rate. ' + (points(rawBase) && rawBase > 0 ? 'Raw cards start ' + pointsText(rawBase) + ' below our rate.' : 'Raw cards start at our rate.') + ' You can adjust each card separately.</p>' +
 '<div class="pv-slider"><button type="button" data-u3-act="pv:less" aria-label="Reduce the default gap by half a point"' + (base <= 0 ? ' disabled' : '') + '>\u2212</button>' +
 '<input class="pv-range" data-pv-defrange="1" type="range" min="0" max="' + MAX + '" step=".5" value="' + base + '" aria-label="Default offer, points below our rate" aria-valuetext="' + aria(base) + '" style="--pv-pos:' + base / MAX * 100 + '%">' +
 '<button type="button" data-u3-act="pv:more" aria-label="Increase the default gap by half a point"' + (base >= MAX ? ' disabled' : '') + '>+</button></div>' +
@@ -18109,7 +18104,7 @@ return h;
 RENDER.settings = function (m) {
 m = m || {};
 var h = header('Settings', { logo: m.logo || true, right: CALC_DISC + '<button type="button" class="u3-disc" data-u3-act="settings:cancel" aria-label="Close settings and go back">' + icon('close') + '</button>' }) + strips(m) + '<div class="u3-scroll" data-u3="settings">';
-if (isNum(m.pvBase) && !m.hidden) h += PreviewOffer.defaultCard(m.pvBase);
+if (isNum(m.pvBase) && !m.hidden) h += PreviewOffer.defaultCard(m.pvBase, m.pvRaw);
 h += '<button type="button" class="u3-card u3-prof" data-u3-act="account" data-u3="profile"><span class="u3-pen"><img src="' + esc(m.logo || 'vendor/brand/crown-penguin-256.webp') + '" alt="" onerror="this.style.display=\'none\'"></span><span class="tx"><b>' + esc(m.name || 'Your account') + '</b><small>' + esc(m.role || 'Signed in') + '</small></span>' + icon('chevron', 18) + '</button>';
 var cam = '';
 if (m.scanModes && arr(m.scanModes.list).length) {
@@ -21704,7 +21699,7 @@ var by = excludedBy(settings, line);
 if (by) return 'Not on the buy list: the rate sheet leaves out ' + by + '.';
 }
 var words = {
-'under the minimum': 'Under our ' + Money.fmt(orElse(settings ? settings.minMarketCents : null, 100)) + ' per-card minimum.',
+'under the minimum': 'We do not buy this card at its price.',
 'condition not bought': 'We are not buying this condition right now.',
 'outside our current ranges': 'Outside what the rate sheet buys right now (set era, card type or price range).',
 };
@@ -21751,7 +21746,7 @@ function rejectionNote(row, line, settings) {
 if (row && row.held) return row.why;
 if (row && row.ask) return ASK_NOTE;
 if (!row || row.outcome !== 'rejected' || !line || !settings) return '';
-if (row.why === 'under the minimum') return 'Below ' + fmt(orElse(settings.minMarketCents, 100)) + ' per card';
+if (row.why === 'under the minimum') return 'Not bought at this price';
 if (row.why === 'condition not bought') return 'Condition outside buy list';
 if (row.why !== 'outside our current ranges') return whyText(row.why, line, settings);
 var groups = (settings.excludeGroups || []).filter(function (g) {
@@ -22974,14 +22969,15 @@ japaneseMaxMarketCents: readJapaneseMaxMarketCents(src.japaneseMaxMarketCents),
 };
 }
 const APP_SINGLES_PCT = 85;
-function underSheet(settings) {
+function underSheet(settings, up) {
 if (!settings || typeof settings !== 'object') return settings;
 const steps = readLotTiers(settings.lotTiers) || [];
 const top = Math.min(APP_SINGLES_PCT, ...steps.map((t) => t.pct));
-const cap = (v) => (typeof v === 'number' && isFinite(v) ? Math.min(v, top) : v);
-const out = Object.assign({}, settings, { lotTiers: null, consignSteps: steps.length ? steps : null });
+const more = typeof up === 'number' && up > 0 && up <= 10 ? up : 0;
+const cap = (v) => (typeof v === 'number' && isFinite(v) ? Math.min(100, Math.min(v, top) + more) : v);
+const out = Object.assign({}, settings, { lotTiers: null });
 if (Array.isArray(settings.rates)) out.rates = settings.rates.map((r) => (r && typeof r === 'object' ? Object.assign({}, r, { pct: cap(r.pct) }) : r));
-if (typeof settings.japanesePct === 'number') out.japanesePct = Math.min(settings.japanesePct, APP_SINGLES_PCT);
+if (typeof settings.japanesePct === 'number') out.japanesePct = Math.min(100, Math.min(settings.japanesePct, APP_SINGLES_PCT) + more);
 return out;
 }
 window.SinglesPrice = {
@@ -23059,6 +23055,7 @@ var flow = null, motion = null, live = null, text = null, deck = null;
 var idx = null, bookInfo = null, bookFailed = false, bookLoading = null;
 var jaIdx = null, jaLoading = null, jaTriedAt = 0;
 var mtgIdx = null, mtgLoading = null, mtgTriedAt = 0;
+var sheetWas = null;
 var settings = null, ratesState = 'loading', ratesAsking = false, ratesAt = 0, ratesSavedAt = null, heldDrawn = '', heldCopy = null;
 function heldWords() { try { return settings && window.RateWeek && window.RateWeek.held(ratesSavedAt, now()) ? window.RateWeek.WORDS.none : ''; } catch (e) { return ''; } }
 function payBy() {
@@ -24255,14 +24252,22 @@ ratesAsking = true;
 if (!settings) ratesState = 'loading';
 (api ? getJson(api.replace(/\/+$/, '') + '/singles') : Promise.reject(new Error('no rates address'))).then(function (raw) {
 var next = window.SinglesPrice.validateSettings(raw);
-if (next) next = window.SinglesPrice.underSheet(next);
-if (next) { settings = next; ratesState = 'live'; ratesSavedAt = raw.updatedAt || null; } else if (!settings) ratesState = 'failed';
+if (next) { sheetWas = next; settings = ownSheet();
+ratesState = 'live'; ratesSavedAt = raw.updatedAt || null; } else if (!settings) ratesState = 'failed';
 }, function () {
 if (!settings) ratesState = 'failed';
 }).then(function () { ratesAsking = false; ratesAt = now(); ensureJaBook(); ensureMtgBook(); if (settings && pile && flow.reassume(pile, cardOfLine, liveMap, settings)) commitPile(); render(); if (!on) { try { if (host && typeof host.rawChanged === 'function') host.rawChanged(); } catch (e) { } } });
 }
 ensureJaBook();
 ensureMtgBook();
+}
+function ownSheet() { var up = 0; try { up = host && typeof host.rawPoints === 'function' ? host.rawPoints() : 0; } catch (e) { } return window.SinglesPrice.underSheet(sheetWas, up); }
+function pointsMoved() {
+if (!sheetWas) return;
+settings = ownSheet();
+if (pile && flow && flow.reassume(pile, cardOfLine, liveMap, settings)) commitPile();
+render();
+if (!on) { try { if (host && typeof host.rawChanged === 'function') host.rawChanged(); } catch (e) { } }
 }
 function buyLanguages() { return settings && settings.buyLanguages ? settings.buyLanguages : 'english'; }
 function scopeNow() { return flow.scanScope(buyLanguages(), getKey(SCOPE_KEY)); }
@@ -26597,10 +26602,7 @@ games: gamesInfo, gameSwitch: gameSwitch,
 v3Sheet: function (act, kind) { return act === 'text' ? v3SheetText(kind) : v3Sheet(); },
 v3Trouble: function () { return on && one() ? v3Trouble : ''; },
 ratesSaved: function () { return settings ? ratesSavedAt : false; },
-lotSteps: function () {
-if (!settings && !ratesAsking && ratesState !== 'failed') { try { ensureData(); } catch (e) { } }
-return settings && !settings.paused && !heldWords() ? settings.consignSteps : null;
-},
+pointsMoved: pointsMoved,
 backoff: function () { try { return live && live.photoBackoffUntil ? live.photoBackoffUntil() : null; } catch (e) { return null; } },
 };
 })();
@@ -30097,6 +30099,7 @@ var registered = false, active = false;
 var books = { en: null, ja: null, mtg: null };
 var loading = { en: null, ja: null, mtg: null };
 var failed = { en: false, ja: false, mtg: false };
+var sheetWas = null, sheetTurn = 0;
 var settings = null, ratesState = 'idle', ratesAt = 0, ratesSavedAt = null, ratesAsking = false;
 var offers = new Map();
 var offerKey = '';
@@ -30151,7 +30154,9 @@ showPrices: pricesAllowed() && !!settings && !heldWords(),
 live: live || null, liveOrBook: window.SinglesLive && typeof window.SinglesLive.liveOrBook === 'function' ? window.SinglesLive.liveOrBook : null,
 };
 }
-function currentOfferKey() { return (kit().showPrices ? 'p' : 'h') + '|' + ratesAt; }
+function ownSheet() { var up = 0; try { up = host && typeof host.rawPoints === 'function' ? host.rawPoints() : 0; } catch (e) { } return window.SinglesPrice.underSheet(sheetWas, up); }
+function pointsMoved() { if (!sheetWas) return; settings = ownSheet(); sheetTurn += 1; render(); v3Ping(); }
+function currentOfferKey() { return (kit().showPrices ? 'p' : 'h') + '|' + ratesAt + '|' + sheetTurn; }
 function offerOf(card) {
 var k = kit();
 var key = currentOfferKey();
@@ -30220,8 +30225,8 @@ ratesAsking = true;
 if (!settings) ratesState = 'loading';
 getJson(api + '/singles').then(function (raw) {
 var next = window.SinglesPrice.validateSettings(raw);
-if (next) next = window.SinglesPrice.underSheet(next);
-if (next) { settings = next; ratesState = 'live'; ratesAt = Date.now(); ratesSavedAt = raw.updatedAt || null; } else if (!settings) ratesState = 'failed';
+if (next) { sheetWas = next; settings = ownSheet();
+ratesState = 'live'; ratesAt = Date.now(); ratesSavedAt = raw.updatedAt || null; } else if (!settings) ratesState = 'failed';
 }, function () { if (!settings) ratesState = 'failed'; }).then(function () {
 ratesAsking = false;
 if (B.showJapanese(true, settings)) loadBook('ja');
@@ -30698,7 +30703,7 @@ window.IOPPanes.register('search', { el: root, enter: enter, leave: leave, title
 register();
 document.addEventListener('iop:panes-ready', register);
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', register);
-return { ratesSaved: function () { return settings ? ratesSavedAt : false; }, ratesTick: function () { if (heldWords()) loadSheet(false); }, attach: attach, refresh: refresh, enter: enter, leave: leave, register: register, isActive: function () { return active; }, place: place, restore: restore, v3: v3, v3Card: v3Card, v3Add: v3Add };
+return { ratesSaved: function () { return settings ? ratesSavedAt : false; }, ratesTick: function () { if (heldWords()) loadSheet(false); }, attach: attach, pointsMoved: pointsMoved, refresh: refresh, enter: enter, leave: leave, register: register, isActive: function () { return active; }, place: place, restore: restore, v3: v3, v3Card: v3Card, v3Add: v3Add };
 })();
 </script>
 
@@ -32106,7 +32111,7 @@ shellReady: call('shellReady', false), show: call('show'), hide: call('hide'), s
 rawAllowed: call('rawAllowed', false), readsBarcodes: call('readsBarcodes', true), cameraState: call('cameraState'), say: call('say'),
 slabTaken: call('slabTaken'), barcodeSeen: call('barcodeSeen'), slabTick: call('slabTick'), guide: call('guide', null), busy: call('busy', false), slabsChanged: call('slabsChanged'),
 trayUp: call('trayUp'), backWanted: call('backWanted', false), back: call('back', false),
-rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null), backoff: call('backoff', null), ratesSaved: call('ratesSaved', false), lotSteps: call('lotSteps', null),
+rawCount: call('rawCount', 0), trayShows: call('trayShows', null), isUp: call('isUp', false), v3: call('v3', null), backoff: call('backoff', null), ratesSaved: call('ratesSaved', false), pointsMoved: call('pointsMoved', null),
 games: call('games', null), gameSwitch: call('gameSwitch', null),
 nextSeller: call('nextSeller', false), awayRaws: call('awayRaws', []), peek: call('peek'),
 };
@@ -32766,7 +32771,7 @@ applyScanMode();
 if (oneScreen()) syncOneScreen(); else if (nativePanelWanted()) showPanelIfReady(); else autoCamera();
 refreshFlight = null;
 setTimeout(function () { lookupResume(10); pendResume(20); }, 800);
-scannerSettings = null; scannerKnown = false;
+scannerSettings = null; scannerKnown = false; noteRawPoints(null);
 onViewerChanged(true);
 loadScannerSheet().then(repaintForSheets);
 }
@@ -32934,7 +32939,7 @@ renderAuthState();
 userSigningOut = false;
 renderAccount();
 applyScanMode();
-scannerSettings = null; scannerKnown = false;
+scannerSettings = null; scannerKnown = false; noteRawPoints(null);
 loadScannerSheet().then(repaintForSheets);
 if (was && was.access_token && SB_URL && !(opts && opts.gone)) {
 try {
@@ -33088,6 +33093,14 @@ sheetsMoved();
 });
 }
 var scannerSettings = null;
+var rawPoints = 0;
+function noteRawPoints(j) {
+var n = j && typeof j.rawPoints === 'number' && j.rawPoints > 0 && j.rawPoints <= 10 ? j.rawPoints : 0;
+if (n === rawPoints) return;
+rawPoints = n;
+try { SinglesPane.pointsMoved(); } catch (e) { }
+try { if (window.SearchPane && SearchPane.pointsMoved) SearchPane.pointsMoved(); } catch (e) { }
+}
 var scannerKnown = false;
 var ownRead = 0, ownApplied = 0;
 function acceptScannerSheet(j, read) {
@@ -33098,12 +33111,13 @@ return true;
 }
 function loadScannerSheet(retried) {
 var read = ++ownRead;
-if (!session || !session.access_token) { ownApplied = read; scannerSettings = null; scannerKnown = true; sheetsMoved(); return Promise.resolve(); }
+if (!session || !session.access_token) { ownApplied = read; scannerSettings = null; scannerKnown = true; noteRawPoints(null); sheetsMoved(); return Promise.resolve(); }
 var tok = session.access_token;
 function settle(j) {
 var sheet = j && j.settings ? j : null;
 if (!session || session.access_token !== tok || !acceptScannerSheet(sheet, read)) return;
 if (j) noteRole(tok, j);
+noteRawPoints(j);
 scannerSettings = sheet && sheet.settings;
 scannerSavedAt = sheet && sheet.updatedAt || null;
 keepSaved(); scannerKnown = true; sheetsMoved();
@@ -33148,9 +33162,10 @@ if (viewer().id !== who) return;
 var pub = currentSheet(got[0], publicSavedAt, settings) ? got[0] : null;
 var own = got[1] && acceptScannerSheet(got[1], read) ? got[1] : null;
 var pubNew = !!pub && (pub.updatedAt || null) !== publicSavedAt, ownNew = !!own && (own.updatedAt || null) !== scannerSavedAt;
-var pubMoved = pubNew || (!!pub && !settings), ownMoved = ownNew || (!!own && !scannerSettings), ownGone = gone && !!scannerSettings && acceptScannerSheet(null, read);
+var pubMoved = pubNew || (!!pub && !settings), ownMoved = ownNew || (!!own && (!scannerSettings || JSON.stringify(own.settings.rates) !== JSON.stringify(scannerSettings.rates))), ownGone = gone && !!scannerSettings && acceptScannerSheet(null, read);
 if (pubMoved) { settings = pub.settings; consignorSettings = pub.settings; publicSavedAt = pub.updatedAt || null; }
 if (ownMoved) { scannerSettings = own.settings; scannerSavedAt = own.updatedAt || null; }
+if (own) noteRawPoints(own); else if (ownGone) noteRawPoints(null);
 if (ownGone) { scannerSettings = null; scannerSavedAt = null; }
 if (!pubMoved && !ownMoved && !ownGone) return;
 keepSaved();
@@ -37055,7 +37070,7 @@ if (ph.kind === 'paused') { nd.state = 'not'; nd.stateText = 'Locking is paused'
 if (ph.kind === 'queueable') { nd.stateText = 'Can be queued for 3 AM'; return; }
 if (ph.kind === 'blocked' || ph.kind === 'error') { nd.state = 'not'; nd.stateText = 'Not lockable'; nd.reason = ph.status || ''; }
 }
-var ux3PvStore = null, ux3PvRows = Object.create(null), ux3PvRawOpen = '';
+var ux3PvStore = null, ux3PvFirst = 0, ux3PvRows = Object.create(null), ux3PvRawOpen = '';
 function ux3MoneyWrite(open, save) {
 var book = open();
 if (!book) return;
@@ -37070,10 +37085,11 @@ if (typeof PreviewOffer === 'undefined') return null;
 var id = viewer().id;
 if (!id) return null;
 if (typeof IOPDemo !== 'undefined' && IOPDemo.state && IOPDemo.state.active) id = 'demo:' + id;
-if (!ux3PvStore || ux3PvStore.uid !== id) {
+var rawFirst = rawPoints > 0 ? 5 : 0;
+if (!ux3PvStore || ux3PvStore.uid !== id || ux3PvFirst !== rawFirst) {
 var storage = null;
 try { storage = window.localStorage; } catch (err) { }
-ux3PvStore = PreviewOffer.create(storage, id);
+ux3PvStore = PreviewOffer.create(storage, id, rawFirst); ux3PvFirst = rawFirst;
 ux3PvRows = Object.create(null);
 ux3PvRawOpen = '';
 }
@@ -37910,7 +37926,7 @@ var sh = pricingRates();
 if (!sh || sh.paused || !Array.isArray(sh.rates)) return null;
 var sport = { onepiece: 'one_piece', basketball: 'nba', football: 'nfl', baseball: 'mlb', hockey: 'nhl' }[catKey] || catKey;
 var rows = sh.rates.filter(function (r) { return r && r.sport === sport && Number(r.pct) > 0 && hasNumber(r.from); }).sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
-return rows.length ? { rows: rows, open: !!ux3.unlOpen, notes: [OfferRules.lotStepsLine('Singles', sport === 'pokemon' && SinglesPane.rawAllowed() ? SinglesPane.lotSteps() : null)] } : null;
+return rows.length ? { rows: rows, open: !!ux3.unlOpen } : null;
 } catch (e) { return null; }
 }
 function ux3OpenModel() {
@@ -38591,7 +38607,7 @@ try { role = barRole(); } catch (e) { role = ''; }
 var m = { name: ux3Name() || 'Your account', role: role === 'owner' ? 'Owner' : role === 'sourcer' ? 'Sourcer' : 'Signed in', hall: ux3Hall(), theme: ux3Theme(), hidden: !!sellerMode, offline: ux3Offline(), scanModes: base.scanModes, sound: base.sound, rawScope: base.rawScope,
 adjust: base.adjust, adjustText: base.adjust === null || base.adjust === undefined ? '' : Ux2.adjustText(base.adjust), version: ux3VersionText(), armedOut: ux3.armedOut, sync: null, ext: extModel(), canDelete: !!sessionUsername(),
 offerCut: null };
-if (pvBook) m.pvBase = pvBook.read().base;
+if (pvBook) { m.pvBase = pvBook.read().base; m.pvRaw = pvBook.read('r:*').base; }
 m.testMode = ux3TestAllowed();
 m.homeGuide = !!(window.IOPHomeGuide && window.IOPHomeGuide.available());
 try { m.games = SinglesPane.rawAllowed() ? SinglesPane.games() : null; } catch (eG) { m.games = null; }
@@ -42582,6 +42598,7 @@ if (!session) return false;
 var r = roleState();
 return r === 'owner' || (r === 'sourcer' && acctSingles());
 },
+rawPoints: function () { return rawPoints; },
 remembers: function () { return tabRemembers('singles'); },
 inApp: function () { return bridge.isAvailable(); },
 isSourcer: function () { return isSourcer(); },
@@ -42665,6 +42682,7 @@ return false;
 try {
 if (window.SearchPane) SearchPane.attach({
 showPrices: function () { if (!session) return false; var r = roleState(); return r === 'owner' || (r === 'sourcer' && acctSingles()); },
+rawPoints: function () { return rawPoints; },
 moved: function () { try { savePlace(); } catch (e) { } }
 });
 } catch (e) { }
