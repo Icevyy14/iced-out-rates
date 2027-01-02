@@ -5126,11 +5126,19 @@ return { min: r.min, max: r.max, minGrade: 7, certRule: 'seven', cap: r.cap, use
 return null;
 }
 function seedSheet(storage, nowMs) {
-var cur = null;
+var cur = null, i;
+var priced = function (r) { var s = EXTRAS.filter(function (c) { return c.cert === r.cert; })[0]; if (s) { r.mv = s.marketC; r.cost = Math.round(s.marketC * 80 / 100); r.hist = [{ at: r.at, cost: r.cost }]; } return r; };
 try { cur = storage.getItem(SHEETS_KEY); } catch (e) { return false; }
-if (cur) return false;
+if (cur) {
+try {
+var was = JSON.parse(cur), n = 0;
+was.sheets.forEach(function (s) { s.rows.forEach(function (r) { if (s.id === 'demo-sheet' && SHEET_CERTS.indexOf(r.cert) >= 0 && !(r.cost >= 0) && !(r.hist && r.hist.length)) { priced(r); n++; } }); });
+if (n) storage.setItem(SHEETS_KEY, JSON.stringify(was));
+} catch (e) { }
+return false;
+}
 var rows = [];
-for (var i = 0; i < SHEET_CERTS.length; i++) rows.push({ cert: SHEET_CERTS[i], grader: 'psa', at: nowMs - (SHEET_CERTS.length - i) * 600000 });
+for (i = 0; i < SHEET_CERTS.length; i++) rows.push(priced({ cert: SHEET_CERTS[i], grader: 'psa', at: nowMs - (SHEET_CERTS.length - i) * 600000 }));
 try { storage.setItem(SHEETS_KEY, JSON.stringify({ version: 2, open: 'demo-sheet', sheets: [{ id: 'demo-sheet', name: 'Demo sheet', created: nowMs, rows: rows }] })); } catch (e) { return false; }
 return true;
 }
@@ -27375,7 +27383,7 @@ out.push({
 rid: ridOf(r.key), key: r.key, cert: r.cert, grader: r.grader || null,
 sheetId: s.id, sheetName: s.name,
 mvCents: r.mv ? r.mv : null, costCents: r.cost == null ? null : r.cost,
-lotId: r.lotId || null, at: r.at || 0, last: last, tx: tx,
+lotId: r.lotId || null, by: r.by || null, at: r.at || 0, last: last, tx: tx,
 });
 });
 });
@@ -29008,7 +29016,7 @@ if (t.bothMarketCents > 0) t.pct = (t.bothCostCents / t.bothMarketCents) * 100;
 return t;
 }
 function v3Card(c) {
-return { key: c.key, rid: c.rid, cert: String(c.cert), grader: c.grader || '', listId: c.sheetId, listName: c.sheetName, costCents: c.costCents, mvCents: c.mvCents, at: c.at, last: c.last, lot: !!c.lotId,
+return { key: c.key, rid: c.rid, cert: String(c.cert), grader: c.grader || '', listId: c.sheetId, listName: c.sheetName, costCents: c.costCents, mvCents: c.mvCents, at: c.at, last: c.last, by: c.by || null, lot: !!c.lotId,
 tx: c.tx.map(function (t) { return { at: t.at, kind: t.kind, cents: t.cents == null ? null : t.cents }; }) };
 }
 function v3Model() {
@@ -36429,7 +36437,7 @@ if (lockAdj <= price.payoutCents) return price;
 var tri = ux3IsOwner() ? item.lockRatePct : null;
 if (tri !== null && tri !== undefined && isFinite(Number(tri)) && typeof price.pct === 'number' && Number(tri) <= price.pct + OfferCut.offerCutPoints(ownerOfferCut())) return price;
 var row = price.row && typeof price.row === 'object' ? Object.assign({}, price.row, { label: ux3IsOwner() ? 'Triumph lock rate (higher than our rate)' : 'Your lock payout (higher than our rate)' }) : price.row;
-return Object.assign({}, price, { payoutCents: lockAdj, pct: lockPctAdj, basis: 'lock', basisCents: lockMkt > 0 ? lockMkt : price.basisCents, rateName: 'Triumph lock', row: row, lockRate: true, lockCents: cents, lockPct: pct, adjusted: lockAdj !== cents ? adjPts : 0 });
+return Object.assign({}, price, { payoutCents: lockAdj, pct: lockPctAdj, basis: 'lock', basisCents: lockMkt > 0 ? lockMkt : price.basisCents, rateName: 'Triumph lock', row: row, lockRate: true, list: price, lockCents: cents, lockPct: pct, adjusted: lockAdj !== cents ? adjPts : 0 });
 }
 function plReprice() {
 if (!plOn()) return;
@@ -36524,6 +36532,7 @@ return '<span class="status-pill st-unknown sc-chip-lock" data-kind="' + esc(row
 }
 function wireLock() {
 var lkAllocResume = function () {
+if (!document.hidden && ux3.on && ux3.tab === 'sheet' && plOn() && lkView() && !ux3Offline()) lkLoadLocks(false, true);
 if (!lkAllocWatching()) { lkAllocStop(); return; }
 if (!lk.alloc || Date.now() - lk.allocAt >= LK_ALLOC_OPEN_MS) lkLoadAlloc(true);
 lkAllocStart();
@@ -36878,11 +36887,39 @@ q = PreviewOffer.typedPay('s:' + key, basis, pay);
 var hand = !!ovr && !!fg.fig.payEdited;
 return { pay: pay, quote: q, hand: hand, real: real };
 }
+function ux3SheetItem(c) {
+var e = c && c.price && c.price.lockRate && c.price.list ? Object.assign({}, c, { price: c.price.list }) : c, fg = ux2BatchFigures(e);
+if (!fg.has) return null;
+return { cert: c.cert, grader: c.grader, marketCents: typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null, costCents: fg.shown.payoutCents };
+}
+function ux3TakenPay(card) {
+try {
+if (!lkView() || portalHeld()) return null;
+var ck = Certs.certKey(String(card.cert)), g = String(card.grader || '').toLowerCase(), q = null;
+var same = function (x) { return Certs.certKey(String(x.cert)) === ck && (!g || !x.grader || String(x.grader).toLowerCase() === g); };
+var li = plOn() ? ux3ItemOf(pileMetaKey(g || 'psa', ck)) : null;
+if (lk.data && (lk.dataAt || !li)) q = arr0(lk.data.queued).concat(LockMode.locksInScope(arr0(lk.data.locks).filter(function (l) { return !l.payoutStatus && same(l); }), Date.now(), 'week')).filter(same).map(function (x) { return { d: x.yourDollars, m: x.marketValue }; })[0] || null;
+else {
+if (li && !li.error && li.mine === 'queued') q = { d: li.youGetDollars, m: li.marketValue };
+}
+return q && Number(q.d) > 0 ? { taken: true, pay: Math.round(Number(q.d) * 100), mv: Number(q.m) > 0 ? Math.round(Number(q.m) * 100) : null } : null;
+} catch (e) { return null; }
+}
+function ux3OpenPay(card) {
+if (card.lot) return null;
+var q = ux3TakenPay(card);
+if (q) return q;
+var pf = ux3PileFor(Certs.certKey(String(card.cert)));
+if (!pf || (card.grader && String(pf.c.grader).toLowerCase() !== String(card.grader).toLowerCase()) || !(pf.c.price && pf.c.price.lockRate && pf.c.price.list)) return null;
+var was = ux2BatchFigures(pf.c), it = ux3SheetItem(pf.c);
+return it && was.has && card.costCents === was.shown.payoutCents && it.costCents !== card.costCents ? { pay: it.costCents, mv: it.marketCents } : null;
+}
 function ux3OwnerLocks() {
 try {
-if (!ux3.on || !ux3IsOwner() || !lkView() || lk.data || lk.dataBusy || ux3Offline() || Date.now() - (lk.locksAsked || 0) < 60000) return;
+var mine = function () { return ux3.on && (ux3IsOwner() || (ux3.tab === 'sheet' && plOn())); };
+if (!mine() || !lkView() || lk.data || lk.dataBusy || ux3Offline() || Date.now() - (lk.locksAsked || 0) < 60000) return;
 lk.locksAsked = Date.now();
-setTimeout(function () { if (ux3.on && ux3IsOwner() && !lk.data) lkLoadLocks(false, true); }, 0);
+setTimeout(function () { if (mine() && !lk.data) lkLoadLocks(false, true); }, 0);
 } catch (e) { }
 }
 function ux3LockedRec(key) {
@@ -38230,7 +38267,12 @@ o.payoutReview = payout.status === 'awaiting_approval';
 o.lockChip = 'Locked';
 o.derived = true;
 } else {
-if (o.costCents === null || o.costCents === undefined) { if (f && f.pay != null && !portalHeld() && typeof f.pw === 'number' && f.u === (viewer().id || '') && !RateWeek.portalOld(f.pw, lk.win, Date.now())) { o.costCents = f.pay; o.derived = true; } }
+if ((o.costCents === null || o.costCents === undefined) && plOn() && !/^Locked/i.test(String(o.listName || list.name || ''))) {
+var mineRow = ux3PileFor(Certs.certKey(String(o.cert))), ours = mineRow && (!o.grader || String(mineRow.c.grader).toLowerCase() === String(o.grader).toLowerCase()) ? ux3SheetItem(mineRow.c) : null;
+if (ours) { o.costCents = ours.costCents; o.derived = true; }
+} else if (o.costCents === null || o.costCents === undefined) { if (f && f.pay != null && !portalHeld() && typeof f.pw === 'number' && f.u === (viewer().id || '') && !RateWeek.portalOld(f.pw, lk.win, Date.now())) { o.costCents = f.pay; o.derived = true; } }
+var open = ux3OpenPay(o);
+if (open) { o.taken = !!open.taken; if (!open.taken) o.corrected = true; o.costCents = open.pay; if (open.mv > 0) o.mvCents = open.mv; }
 if (f && f.lc) o.lockChip = f.lc;
 }
 if ((o.mvCents === null || o.mvCents === undefined)) o.why = f && f.at ? (f.miss || 'No market value yet') : (lkLocks(lk.mode) && !ux3Offline() ? 'Looking up the value' : 'No market value yet');
@@ -38471,6 +38513,18 @@ if (!out) ux3.ask = null;
 else if (out.kind !== 'raw') { try { var gsNow = ux3ProvSync(); out.googleLate = !!gsNow && !gsNow.current(out.sid); } catch (eG) { out.googleLate = true; } }
 return out;
 }
+function ux3KeepCorrected(visit) {
+arr0(visit && visit.cards).forEach(function (c) {
+if (!c.corrected || !(c.costCents > 0) || !c.by || !viewer().id || c.by !== window.SheetBook.loginTag(viewer().id)) return;
+var paid = arr0(c.tx).filter(function (t) { return t.kind === 'paid' || t.kind === 'cleared'; });
+if (paid.length !== 1 || paid[0].kind !== 'paid') return;
+ux3.corrected = ux3.corrected || {};
+var id = visit.id + '|' + c.key + '|' + c.costCents;
+if (ux3.corrected[id]) return;
+ux3.corrected[id] = true;
+setTimeout(function () { try { if (SheetPane.v3().open.id === visit.id) SheetPane.v3('setcost', c.key, (c.costCents / 100).toFixed(2)); else delete ux3.corrected[id]; } catch (e) { } }, 0);
+});
+}
 function ux3SheetModel() {
 var raw = null;
 try { raw = SheetPane.v3(); } catch (e) { raw = null; }
@@ -38483,7 +38537,8 @@ var rawAll = null;
 try { rawAll = ux3RawSheet(); if (ux3RawOfOther(rawAll, raw.open)) { m.rawAway = true; rawAll = null; } m.rawSheet = rawAll && rawAll.rows && rawAll.rows.length ? rawAll : null; } catch (e) { m.rawSheet = null; }
 m.piles = null;
 var everyCard = null;
-try { ux3FillRows((raw.open && raw.open.cards) || [], m.titles); m.visit = ux3WithFacts(raw.open, m.titles); } catch (e) { }
+if (raw.open && arr0(raw.open.cards).length) ux3OwnerLocks();
+try { ux3FillRows((raw.open && raw.open.cards) || [], m.titles); m.visit = ux3WithFacts(raw.open, m.titles); ux3KeepCorrected(m.visit); } catch (e) { }
 arr0(m.coll && m.coll.cards).forEach(function (c) { var kf = rowFacts[Certs.certKey(String(c.cert))]; if (kf && kf.t && !m.titles[c.cert]) m.titles[c.cert] = kf.t; });
 try { pile.list().forEach(function (c) { var mt = pileMeta[pileMetaKey(c.grader, c.certKey)]; var u = mt && mt.facts ? CardView.photoSrc(mt.facts.imageUrl) : ''; if (u) lkPhotoNote({ cert: c.cert != null ? c.cert : c.certKey, imageUrl: u }); }); } catch (e) { }
 m.photos = lkPhotos.map;
@@ -38494,7 +38549,7 @@ var shares = ux3BuyShares(m.visit && m.visit.id, everyCard, m.rawSheet && m.rawS
 arr0(m.visit && m.visit.cards).forEach(function (c) {
 var pkey = 'c:' + (c.grader || '') + ':' + c.cert, pd = ux3PaidModel(pkey), tl = ux3.tool;
 if (pd && pd.cents == null && est[String(c.cert)] != null) { pd.est = est[String(c.cert)]; if (pd.open && !pd.draft) pd.draft = (pd.est / 100).toFixed(2); }
-var canPrice = !c.lockChip && !c.lot && !c.bad;
+var canPrice = !c.lockChip && !c.lot && !c.bad && !c.taken;
 c.tools = ux3Fold({ id: c.key, paid: pd ? Object.assign(pd, { id: pkey }) : null, sheetPrice: canPrice ? { open: !!(tl && tl.kind === 'rowprice' && tl.key === c.key), err: tl && tl.kind === 'rowprice' && tl.key === c.key ? tl.err || '' : '' } : null });
 });
 try { var pvB = ux3PvBook(); if (m.rawSheet && pvB) arr0(m.rawSheet.rows).forEach(function (r) { var q = PreviewOffer.raw({ id: r.id, kind: 'line', buying: r.buying, pick: r.pick, offerAddedAt: r.offerAddedAt, offerBasis: r.offerBasis, offerPct: r.offerPct, offerLift: r.offerLift, payCents: r.payCents, quantity: r.quantity }); if (q) { r.pv = ux3PvModel(pvB, q); r.pvOpen = r.pv.quote.key === ux3PvRawOpen; } }); } catch (ePv) { }
@@ -38571,8 +38626,8 @@ m.title = row && row.name ? row.name : kn && kn.card || ''; m.number = row ? row
 m.grade = row && row.grade ? String(row.grade).replace(/^[A-Za-z]+\s+/, '') : kg === null || kg === undefined ? '' : String(kg);
 m.imageUrl = (row && row.imageUrl) || (function () { try { return lkPhotoOf(c.cert) || ''; } catch (e) { return ''; } })();
 if (!m.title) m.title = (c.grader ? String(c.grader).toUpperCase() + ' ' : '') + 'cert ' + c.cert;
-var payout = ux3LockPayout(c), cost = payout ? payout.pay : c.costCents;
-var review = payout && payout.status === 'awaiting_approval', mv = payout && payout.mv > 0 ? payout.mv : c.mvCents;
+var payout = ux3LockPayout(c), openPay = payout ? null : ux3OpenPay(c), cost = payout ? payout.pay : openPay ? openPay.pay : c.costCents;
+var review = payout && payout.status === 'awaiting_approval', mv = payout && payout.mv > 0 ? payout.mv : openPay && openPay.mv > 0 ? openPay.mv : c.mvCents;
 m.head = { label: payout ? 'Lock payout' : 'Payout', text: review ? 'Payout under review' : cost == null ? 'No price yet' : Ux3.usd(cost),
 pct: cost == null ? '' : Ux3.pctOf(cost, mv), market: mv ? Ux3.usd(mv) : '' };
 m.facts = [{ label: 'Market value', value: mv ? Ux3.usd(mv) : '', sub: mv === c.mvCents ? 'when added' : 'when locked' }, { label: 'Added', value: Ux3.dayText(c.at), sub: c.listName + (c.lot ? ', part of a lot' : '') }];
@@ -39240,6 +39295,7 @@ ux3Resize();
 }
 if ((tab === 'home' || tab === 'open' || tab === 'scan' || tab === 'locks') && lkView()) lkLoadAlloc(false);
 if ((tab === 'home' || tab === 'locks') && lkView()) lkLoadLocks(false);
+else if (tab === 'sheet' && plOn() && lkView()) lkLoadLocks(false, true);
 if (lkAllocV3()) lkAllocStart();
 ux3Render();
 });
@@ -39771,10 +39827,10 @@ ux3SheetStill(key);
 }
 function ux3SheetStill(key) {
 try {
-var e = pileEntry(key), side = e && ux3Sheeted(e) ? ux3SheetSide(key, e) : null;
-if (!side) return;
+var e = pileEntry(key), side = e && ux3Sheeted(e) ? ux3SheetItem(e) : null;
+if (!side || !(side.costCents > 0) || sellerMode) return;
 var row = SheetPane.v3().coll.cards.filter(function (c) { return c.key === String(e.certKey); })[0];
-if (!row || row.lot || typeof row.costCents !== 'number' || row.costCents === side.pay || /^Locked/.test(String(row.listName || ''))) return;
+if (!row || row.lot || typeof row.costCents !== 'number' || row.costCents === side.costCents || /^Locked/.test(String(row.listName || ''))) return;
 ux3Toast('The Sheet still has ' + money(row.costCents) + '. Change it there.');
 } catch (eS) { }
 }
@@ -39859,8 +39915,7 @@ if (state !== 'addable') {
 if (state === 'unpriced') left++;
 return;
 }
-var mk = typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null;
-items.push({ cert: c.cert, grader: c.grader, marketCents: mk, costCents: fg.shown.payoutCents });
+items.push(ux3SheetItem(c));
 keys.push(key);
 }); }
 if (!own) collect();
@@ -39906,7 +39961,7 @@ if (r.bad) parts.push(r.bad + ' not certs');
 if (left) parts.push(left + ' not taken, left off');
 if (r.added && !single) { try { ux3RawBy(r.sheet.id, ux3RawSheet()); } catch (eP) { } }
 var note = r.added ? 'Added ' + r.added + (r.added === 1 ? ' card' : ' cards') + (r.raw ? ' and ' + r.raw + ' raw' : '') + ' to ' + r.sheet.name : 'Nothing was added';
-if (r.added && !lkOn()) {
+if (r.added && !lkOn() && !sellerMode) {
 var recorded = 0, shownPay = 0;
 items.forEach(function (it, i) { recorded += it.costCents; var pm2 = ux3CardMoney(keys[i]); shownPay += pm2.payCents === null ? it.costCents : pm2.payCents; });
 if (recorded !== shownPay) note += '. On the Sheet ' + (items.length === 1 ? 'the slab is ' : 'the slabs are ') + money(recorded);
@@ -40910,8 +40965,7 @@ var key = pileMetaKey(c.grader, c.certKey);
 if (ux3Sheeted(c) || ux2.rmPending[key]) return;
 var fg = ux2BatchFigures(c);
 if (!fg.has) { left++; return; }
-var mk = typeof fg.fig.marketCents === 'number' && fg.fig.marketCents > 0 ? fg.fig.marketCents : null;
-items.push({ cert: c.cert, grader: c.grader, marketCents: mk, costCents: fg.shown.payoutCents });
+items.push(ux3SheetItem(c));
 keys.push(key);
 });
 if (!items.length) { ux2Say({ kind: 'dup', text: 'Nothing to add yet' }); return; }
